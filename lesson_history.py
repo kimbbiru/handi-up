@@ -128,6 +128,7 @@ def main():
     cli=argparse.ArgumentParser()
     cli.add_argument("--scopes",type=int,default=4);cli.add_argument("--videos",type=int,default=120)
     cli.add_argument("--workers",type=int,default=3)
+    cli.add_argument("--metrics-only",action="store_true")
     args=cli.parse_args();upper=datetime.now(c.KST).date()
     lower=upper.replace(year=upper.year-10,day=min(upper.day,28) if upper.month==2 else upper.day)
     state=json.loads(gzip.decompress(STATE.read_bytes())) if STATE.exists() else {"scopes":{},"pending":{},"rejected":[]}
@@ -153,6 +154,14 @@ def main():
         # Persist accepted records before marking candidates resolved.
         atomic(LIBRARY,(PREFIX.encode()+packed(sorted(library.values(),key=lambda r:(r["published"],r["id"]),reverse=True))+b";\n"))
         atomic(STATE,gzip.compress(packed(state),mtime=0))
+    if args.metrics_only:
+        if os.environ.get("YOUTUBE_API_KEY"):
+            from youtube_history_api import refresh_metrics
+            refresh_metrics(os.environ["YOUTUBE_API_KEY"],library,base,upper)
+            save()
+            if known.get("lessons"):
+                atomic(c.OUTPUT,c.PREFIX.encode()+packed(known)+b";\n")
+        return
     if os.environ.get("YOUTUBE_API_KEY"):
         from youtube_history_api import run
         for key in list(pending):
