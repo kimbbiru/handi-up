@@ -367,6 +367,7 @@ function syncDisplay() {
 }
 let refreshing = false;
 function refreshArchive() {
+  refreshScheduleIfDue();
   if (refreshing) return;
   refreshing=true; const script=document.createElement("script");
   script.src="archive.js?refresh="+Date.now();

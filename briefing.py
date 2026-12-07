@@ -6,6 +6,9 @@ from html.parser import HTMLParser
 import json
 from pathlib import Path
 import re
+import ssl
+import subprocess
+from urllib.error import URLError
 from urllib.parse import urljoin, urlsplit
 from urllib.request import Request, urlopen
 
@@ -122,6 +125,7 @@ def tour(division):
             row["entryPortal"] = "https://www.pbatour.org/ko/pba/apply/index"
             if href.split("=",1)[-1] in ("275","276"):
                 row["entryUntil"] = "2026-11-20"
+                row["entryDeadline"] = "2026-11-20T16:00:00+09:00"
             rows.append(row)
     return rows
 
@@ -165,8 +169,52 @@ def clubs():
             apply_path = path.removesuffix("/detail")+"/apply"
             if apply_path in Page(html).links:
                 item["entryUrl"] = base+apply_path
+                action = re.search(r'<a\b[^>]*\bhref="'+re.escape(apply_path)+r'"[^>]*>(.*?)</a>',html,re.S)
+                label = plain(action[1]) if action else ""
+                if label in ("참가하기","참가 신청"):
+                    item["entryState"] = "open"
+                elif label == "대기 신청":
+                    item["entryState"] = "waitlist"
+            deadline = re.search(r'참가마감시간\s*(\d{4})년\s*(\d+)월\s*(\d+)일\s*(\d{1,2}):(\d{2})',plain(html))
+            if deadline:
+                cutoff = datetime(*map(int,deadline.groups()),tzinfo=timezone(timedelta(hours=9)))
+                item.update(entryUntil=cutoff.date().isoformat(),entryDeadline=cutoff.isoformat())
             result.append(item)
     return result
+
+ENTRY_BOARD = "https://result.sports.or.kr/BI/INF101.do"
+
+def read_entry_board():
+    try:
+        return read(ENTRY_BOARD)
+    except URLError as exc:
+        if not isinstance(exc.reason,ssl.SSLCertVerificationError):
+            raise
+        # The system HTTP client may have additional trusted CA certificates.
+        try:
+            response = subprocess.run(["curl","--fail","--silent","--show-error","--max-time","16",ENTRY_BOARD],
+                                      check=True,capture_output=True,timeout=20)
+        except subprocess.SubprocessError as error:
+            raise OSError("Official entry board unavailable") from error
+        return response.stdout.decode("utf-8")
+
+def entry_board(html):
+    rows = []
+    zone = timezone(timedelta(hours=9))
+    for tr in re.findall(r'<tr\b[^>]*>(.*?)</tr>',html,re.S|re.I):
+        cells = [plain(cell) for cell in re.findall(r'<td\b[^>]*>(.*?)</td>',tr,re.S|re.I)]
+        if len(cells)!=6 or re.search(r'포켓|스누커|잉글리시|10볼|9볼',cells[1]): continue
+        dates = re.fullmatch(r'(\d{4}\.\d{2}\.\d{2})\s*~\s*(\d{4}\.\d{2}\.\d{2})',cells[3])
+        period = re.fullmatch(r'(\d{2}\.\d{2}\.\d{2} \d{2}:\d{2})\s*~\s*(\d{2}\.\d{2} \d{2}:\d{2})',cells[4])
+        if not dates or not period: continue
+        opening = datetime.strptime(period[1],"%y.%m.%d %H:%M").replace(tzinfo=zone)
+        cutoff = datetime.strptime(str(opening.year)+"."+period[2],"%Y.%m.%d %H:%M").replace(tzinfo=zone)
+        if cutoff<opening: cutoff=cutoff.replace(year=cutoff.year+1)
+        row = event(cells[1],dates[1].replace(".","-"),dates[2].replace(".","-"),cells[2],ENTRY_BOARD,["KBF 대회"])
+        row.update(entryUrl=ENTRY_BOARD,entryFrom=opening.isoformat(),entryUntil=cutoff.date().isoformat(),entryDeadline=cutoff.isoformat(),
+                   entryState={"모집중":"open","모집완료":"closed","모집예정":"upcoming"}.get(cells[5],"unknown"))
+        rows.append(row)
+    return rows
 
 def calendar(key,now):
     if key in ("PBA","LPBA"):
@@ -175,6 +223,8 @@ def calendar(key,now):
         rows = international()
     elif key=="KBF":
         rows = federation(now)
+    elif key=="대한체육회":
+        rows = entry_board(read_entry_board())
     else:
         rows = clubs()
     if not rows: raise ValueError("No dated events: "+key)
@@ -238,7 +288,7 @@ def main():
     tasks = [("ranks",k,ranking,(k,v,now)) for k,v in RANKS.items()]
     tasks += [("news",k,articles,(k,v,now,data["news"].get(k,{}))) for k,v in PUBLISHERS.items()]
     data.setdefault("calendar",{})
-    tasks += [("calendar",k,calendar,(k,now)) for k in ("PBA","LPBA","KBF","UMB","대대당구")]
+    tasks += [("calendar",k,calendar,(k,now)) for k in ("PBA","LPBA","KBF","UMB","대대당구","대한체육회")]
     with ThreadPoolExecutor(max_workers=3) as pool:
         jobs = [(kind,k,pool.submit(fn,*args)) for kind,k,fn,args in tasks]
         for kind,k,job in jobs:

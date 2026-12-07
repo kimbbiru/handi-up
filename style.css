@@ -35,3 +35,12 @@ nav{min-width:0;max-width:100%;overflow-x:auto;white-space:nowrap;scrollbar-widt
 .dayCard>small,.dayRange,.dayEmpty{color:var(--muted);font-size:.82rem}.dayEmpty{margin-top:14px}.dayCard h4{margin:3px 0 7px;font-size:1.03rem}.dayVenue{font-size:.91rem}
 .dayActions{display:flex;gap:8px 14px;align-items:center;flex-wrap:wrap;margin-top:9px}.entryLink{display:inline-block;background:#354a31;color:#e3f9cb;border-radius:6px;padding:7px 11px;font-size:.84rem;font-weight:700}
 @media(max-width:760px){.calendarLayout{grid-template-columns:1fr;gap:12px}.calendarSheet,.dayDetails{padding:12px}.monthArrow,.todayButton{min-width:44px;min-height:44px}.calendarDay{align-items:center;min-height:49px;padding:3px 0;gap:2px}.monthGrid{gap:3px}.entryLink,.dayActions a{display:inline-flex;align-items:center;min-height:44px}}
+.scheduleSwitches,.calendarKey,.dateKinds{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+.openOnly{font-weight:750}.openOnly[aria-pressed=true]{background:#c9f56b;color:#162208}
+.calendarKey{margin:2px 0 12px}.calendarKey span,.dateKinds span{font-size:.8rem;font-weight:700}
+.deadlineTally{color:#ffbc86;font-size:.7rem;line-height:1.2}.calendarDay .eventTally,.calendarDay .deadlineTally{white-space:nowrap}
+.calendarDay:has(.deadlineTally){border-bottom:2px solid #e9a16d}.dateKinds{margin-bottom:5px}
+.entryNote,.eventRow .entryNote{color:#f1c9a5;font-size:.82rem;margin-top:4px}
+.entrySummary{color:var(--accent);margin:4px 0 12px;font-size:.87rem}
+.eventTitle{display:block;color:var(--ink);font-weight:750}.eventTitle:hover{text-decoration:underline}.eventRow>.entryLink{justify-self:start}
+@media(max-width:600px){.calendarDay{min-height:60px}.eventRow>div{grid-column:1/-1}.eventRow>.entryLink{grid-column:1/-1}.calendarDay .eventTally,.calendarDay .deadlineTally{font-size:.67rem}}
