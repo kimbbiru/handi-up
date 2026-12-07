@@ -2,6 +2,7 @@
 
 const $ = id => document.getElementById(id);
 const storagePrefix = "solo-handicap-up.v1.";
+const scheduleProfileKey = storagePrefix + "schedule-profile";
 function catalogue() {
   const entries = new Map(STARTER_LESSONS.map(item => [item.id,item]));
   for (const item of window.HANDI_ARCHIVE?.lessons || []) entries.set(item.id,item);
@@ -346,8 +347,16 @@ $("reset").onclick = () => { clearFilters(); render(); };
 $("heroAction").onclick = () => $("library").scrollIntoView({block:"start"});
 $("find").onclick = event => {event.preventDefault(); $("q").focus(); $("library").scrollIntoView({block:"start"});};
 $("close").onclick = () => $("editor").close();
-window.addEventListener("hashchange",() => { clearFilters(); render(); });
-window.addEventListener("storage",() => { loadLibrary(); render(); });
+window.addEventListener("hashchange",() => {
+  clearFilters();
+  if (page()==="schedule") restoreScheduleProfile();
+  render();
+});
+window.addEventListener("storage",event => {
+  if (event.key!==null && !event.key.startsWith(storagePrefix)) return;
+  if (page()==="schedule" && (event.key===scheduleProfileKey || event.key===null)) restoreScheduleProfile();
+  loadLibrary(); render();
+});
 $("year").onchange = () => { selection.year=$("year").value; render(); };
 const stamp = value => new Intl.DateTimeFormat("ko-KR",{timeZone:"Asia/Seoul",month:"short",day:"numeric",hour:"2-digit",minute:"2-digit",hour12:false}).format(new Date(value));
 function syncDisplay() {
@@ -380,4 +389,5 @@ $("reread").onclick=refreshArchive;
 setInterval(()=>{if(!document.hidden) refreshArchive();},300000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden) refreshArchive();});
 if (location.protocol !== "file:" && "serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(()=>{});
+if (page()==="schedule") restoreScheduleProfile();
 loadLibrary(); render(); syncDisplay();

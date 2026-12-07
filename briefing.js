@@ -1,6 +1,24 @@
 "use strict";
 const infoState = {ranking:"PBA",schedule:"전체",news:"전체",purpose:"전체",period:"진행·예정",region:"",scheduleMode:"달력",day:"",openOnly:false};
-const entryFilters = {region:"",individual:"",team:"",division:"기본"};
+const defaultEntryFilters = {region:"",individual:"",team:"",division:"기본"};
+const entryFilters = {...defaultEntryFilters};
+const entryRegions = ["강원","경기","경남","경북","광주","대구","대전","부산","서울","세종","울산","인천","전남","전북","제주","충남","충북","해외","지역 미확인"];
+let savedEntryProfile=null;
+function validEntryProfile(profile){
+ const score=value=>typeof value==="string" && (value==="" || (/^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value))));
+ return profile && (profile.region==="" || entryRegions.includes(profile.region))
+  && ["기본","여성"].includes(profile.division) && score(profile.individual) && score(profile.team);
+}
+function restoreScheduleProfile(){
+ savedEntryProfile=null;
+ try{
+  const record=JSON.parse(localStorage.getItem(scheduleProfileKey));
+  if(validEntryProfile(record))savedEntryProfile={region:record.region,individual:record.individual,team:record.team,division:record.division};
+ }catch{ /* An unreadable profile opens the default calendar. */ }
+ Object.assign(entryFilters,savedEntryProfile||defaultEntryFilters);
+ Object.assign(infoState,{openOnly:!!savedEntryProfile,scheduleMode:savedEntryProfile?"목록":"달력",
+  schedule:"전체",purpose:"전체",period:"진행·예정",region:"",day:""});
+}
 const rankLabels = {"PBA":"PBA","LPBA":"LPBA","KBF 남자":"KBF 전문선수 남자","KBF 여자":"KBF 전문선수 여자","UMB 남자":"UMB 3쿠션 남자","UMB 여자":"UMB 3쿠션 여자"};
 const officialRanks = {
  PBA:"https://www.pbatour.org/ko/stats/ranking_point/index?leagueCode=PBA1",
@@ -129,7 +147,7 @@ function matchesEntryFilters(event){
  return (!entryFilters.region || (event.region||"지역 미확인")===entryFilters.region)
   && matchesHandicap(entryFilters.individual,individual) && matchesHandicap(entryFilters.team,event.team);
 }
-function entryFilterControls(events,display){
+function entryFilterControls(display){
  const form=element("fieldset","entryFilterBox");
  form.append(element("legend","","지역·핸디 조건"));
  const fields=element("div","entryFields");
@@ -143,10 +161,7 @@ function entryFilterControls(events,display){
   select.onchange=()=>{entryFilters[key]=select.value;display();};
   field(label,select);
  }
- const now=Date.now(),today=kstDay.format(now);
- const regions=new Set(events.filter(e=>registration(e,today,now)==="신청 가능").map(e=>e.region||"지역 미확인"));
- if(entryFilters.region)regions.add(entryFilters.region);
- dropdown("개최 지역","region",[["전체 지역",""],...[...regions].sort((a,b)=>a.localeCompare(b,"ko")).map(r=>[r,r])]);
+ dropdown("개최 지역","region",[["전체 지역",""],...entryRegions.map(r=>[r,r])]);
  dropdown("개인 핸디 기준","division",[["기본","기본"],["여성","여성"]]);
  for(const [key,label] of [["individual","개인 핸디"],["team","팀 합산 핸디"]]){
   const input=element("input");input.type="number";input.inputMode="numeric";input.min="1";input.step="1";
@@ -155,9 +170,31 @@ function entryFilterControls(events,display){
   field(label,input);
  }
  const reset=button("조건 초기화","chip",()=>{
-  Object.assign(entryFilters,{region:"",individual:"",team:"",division:"기본"});showBriefing("schedule");
+  Object.assign(entryFilters,defaultEntryFilters);showBriefing("schedule");
  });
  fields.append(reset);form.append(fields,element("small","subtle","핸디를 입력하면 해당 점수의 출전 조건이 확인된 대회만 표시합니다."));
+ const controls=element("div","profileActions");
+ controls.append(button("내 조건 저장","chip",()=>{
+  const profile={...entryFilters};
+  for(const key of ["individual","team"])if(profile[key]!=="")profile[key]=String(Number(profile[key]));
+  if(!validEntryProfile(profile)){notify("핸디는 1 이상의 정수로 입력하세요.");return;}
+  try{
+   localStorage.setItem(scheduleProfileKey,JSON.stringify(profile));
+   savedEntryProfile=profile;Object.assign(entryFilters,profile);showBriefing("schedule");
+   notify("내 조건을 이 브라우저에 저장했습니다.");
+  }catch{notify("내 조건을 저장할 수 없습니다. 브라우저 저장 설정을 확인하세요.");}
+ }));
+ if(savedEntryProfile){
+  const p=savedEntryProfile;
+  const summary=[p.region||"전체 지역",p.division==="여성"?"여성 기준":"",p.individual&&"개인 "+p.individual+"점",p.team&&"팀 합산 "+p.team+"점"].filter(Boolean);
+  controls.append(element("small","subtle","저장된 내 조건 · "+summary.join(" · ")),button("저장된 조건 삭제","chip",()=>{
+   try{
+    localStorage.removeItem(scheduleProfileKey);savedEntryProfile=null;Object.assign(entryFilters,defaultEntryFilters);
+    showBriefing("schedule");notify("이 브라우저에 저장된 대회 조건을 삭제했습니다.");
+   }catch{notify("저장된 조건을 삭제할 수 없습니다. 브라우저 저장 설정을 확인하세요.");}
+  }));
+ }else controls.append(element("small","subtle","이 브라우저에 저장하면 다음 방문부터 내 조건에 맞는 접수 중 대회가 먼저 열립니다."));
+ form.append(controls);
  return form;
 }
 function dayDetails(events,day,today){
@@ -251,7 +288,7 @@ function scheduleView(data,out){
  const events=scheduleEvents(data);
  const gyeonggiNotice="https://www.gbpa.or.kr/club/competition_view.php?bc_id=429&cb_id=cb_goyang";
  events.push({name:"경기도의장배 전국 3쿠션 당구대회",start:"2026-12-09",end:"2026-12-11",place:"경기 시흥 · 탑클래스당구클럽 등 (세부 종목별 요강 확인)",groups:["KBF 지역","지역 협회"],audiences:["선수 출전","동호인 참가"],url:gyeonggiNotice,entryUrl:gyeonggiNotice,entryUntil:"2026-11-30",entryDeadline:"2026-11-30T23:00:00+09:00"});
- if(infoState.openOnly)out.append(entryFilterControls(events,display));
+ if(infoState.openOnly)out.append(entryFilterControls(display));
  const summaryLine=element("p","entrySummary");summaryLine.setAttribute("role","status");out.append(summaryLine);
  const list=element("div",isCalendar?"calendarLayout":"events");out.append(list);
  function display(){
