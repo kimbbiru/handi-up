@@ -6,17 +6,18 @@
   <link rel="stylesheet" href="style.css">
   <meta name="theme-color" content="#101619">
   <link rel="manifest" href="./app.webmanifest"><link rel="apple-touch-icon" href="./icon-192.png">
-  <script defer src="lessons.js"></script><script defer src="history.js"></script><script defer src="archive.js"></script><script defer src="collection-updates.js"></script><script defer src="runtime.js"></script><script defer src="briefing-data.js"></script><script defer src="briefing.js"></script><script defer src="broadcasts.js"></script><script defer src="app.js"></script>
+  <script defer src="lessons.js"></script><script defer src="history.js"></script><script defer src="archive.js"></script><script defer src="collection-updates.js"></script><script defer src="runtime.js"></script><script defer src="briefing-data.js"></script><script defer src="social-data.js"></script><script defer src="briefing.js"></script><script defer src="broadcasts.js"></script><script defer src="app.js"></script>
 </head>
 <body>
   <header><div class="bar"><a class="brand" href="#short" aria-label="나혼자만핸디업 숏폼 레슨관"><i aria-hidden="true"></i>나혼자만핸디업</a>
-    <nav aria-label="주 메뉴"><a href="#short">숏폼</a><a href="#long">롱폼</a><a href="#saved">연습함 <span id="savedCount">0</span></a><a href="#tournaments">대회</a><a href="#live">LIVE</a><a href="#ranking">랭킹</a><a href="#schedule">대회 스케줄</a><a href="#news">뉴스</a></nav>
+    <nav aria-label="주 메뉴"><a href="#short">숏폼</a><a href="#long">롱폼</a><a href="#saved">연습함 <span id="savedCount">0</span></a><a href="#tournaments">대회</a><a href="#live">LIVE</a><a href="#ranking">랭킹</a><a href="#schedule">대회 스케줄</a><a href="#news">뉴스</a><a href="#social">SNS</a></nav>
     <a href="#library" id="find" class="find">⌕ &nbsp; 레슨 찾기</a></div></header>
   <main>
     <section id="pinnedEvents" hidden aria-label="찜한 대회"></section>
     <section id="broadcasts" hidden aria-labelledby="broadcastTitle">
       <div class="sectionTop"><h1 id="broadcastTitle"></h1><p id="broadcastStatus" role="status"></p></div>
       <p id="broadcastHelp"></p>
+      <div class="broadcastSearch"><label for="broadcastQuery">선수명·대회명 검색</label><input id="broadcastQuery" type="search" placeholder="예: 김가영, 세계선수권" aria-controls="broadcastGroups"><span id="broadcastCount" role="status"></span></div>
       <div class="replayToolbar"><div id="broadcastFilters" class="chips" aria-label="대회 분류"></div>
         <label class="lessonOrder" id="replayOrderLabel" hidden>대회 내 정렬 <select id="replayOrder"><option value="time">최근 경기순</option><option value="round">라운드순 (결승부터)</option></select></label>
       </div>

@@ -4,6 +4,8 @@ const tournamentFeed = (() => {
   const cached = {}, lastRead = {}, busy = {}, expanded = new Map();
   let active = "", league = "", lastLayout = "";
   let replayOrder = "time";
+  const queries = {archive:"", live:""};
+  const searchText = value => value.normalize("NFKC").toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu,"");
   let nextOriginCheck = 0;
   const formats = ["전체", "PBA", "LPBA", "KBF", "UMB", "장애인", "기타"];
   const stale = data => !data || !(Date.now() - Date.parse(data.checked) < 180000);
@@ -70,15 +72,24 @@ const tournamentFeed = (() => {
       ? (expired ? "중계 상태 갱신 대기" : live ? "중계 확인" : "다시보기 갱신") + " · "+time(data.checked)+" (한국시간)"
         +(error ? " · 최신 목록을 불러오지 못했습니다." : warnings.length ? " · 일부 출처 확인 지연" : "")
       : error ? "영상 목록을 불러오지 못했습니다." : "영상 목록을 확인하고 있습니다.";
-    const signature = JSON.stringify([active,league,replayOrder,data?.checked,expired,error,[...expanded]]);
+    const query = queries[active].trim();
+    const words = query.split(/\s+/).map(searchText).filter(Boolean);
+    const signature = JSON.stringify([active,league,query,replayOrder,data?.checked,expired,error,[...expanded]]);
     if (lastLayout===signature) return;
     lastLayout=signature;
     const groups=new Map();
+    let count=0;
     for (const row of expired ? [] : data?.items || []) {
       if (league && !row.leagues.includes(league)) continue;
+      if (query) {
+        const fields=[row.event,row.title].map(searchText);
+        if (!words.length || !words.every(word=>fields.some(field=>field.includes(word)))) continue;
+      }
       if (!groups.has(row.event)) groups.set(row.event,[]);
       groups.get(row.event).push(row);
+      count++;
     }
+    $("broadcastCount").textContent=query && data && !expired ? groups.size+"개 대회 · "+count+"개 영상" : "";
     const sections=[];
     for (const [name,rows] of groups) {
       const section=element("section","matchGroup"), head=element("div","matchHeading");
@@ -107,6 +118,7 @@ const tournamentFeed = (() => {
       sections.push(section);
     }
     if (!sections.length && data) sections.push(element("p","matchEmpty",expired ? "최근 중계 상태를 확인하고 있습니다."
+      : query && data.items.length ? "이 분류에는 검색어와 일치하는 경기가 없습니다."
       : live ? (warnings.length ? "확인된 출처에서 진행 중인 대회 중계가 없습니다." : "현재 진행 중인 대회 중계가 없습니다.")
       : "이 분류에 등록된 대회 영상이 없습니다."));
     $("broadcastGroups").replaceChildren(...sections);
@@ -159,6 +171,9 @@ const tournamentFeed = (() => {
     $("broadcasts").hidden=!mode;
     if (!mode) return;
     $("broadcastTitle").textContent=mode==="live" ? "LIVE" : "대회 다시보기";
+    const input=$("broadcastQuery");
+    input.value=queries[mode];
+    input.oninput=()=>{queries[mode]=input.value;draw();};
     $("replayOrderLabel").hidden=mode==="live";
     $("replayOrder").value=replayOrder;
     $("replayOrder").onchange=event=>{replayOrder=event.target.value;draw();};

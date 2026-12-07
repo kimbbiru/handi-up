@@ -1,5 +1,5 @@
 "use strict";
-const infoState = {ranking:"PBA",schedule:"전체",news:"전체",purpose:"전체",period:"진행·예정",region:"",scheduleMode:"달력",day:"",openOnly:false};
+const infoState = {ranking:"PBA",schedule:"전체",news:"전체",social:"전체",purpose:"전체",period:"진행·예정",region:"",scheduleMode:"달력",day:"",openOnly:false};
 const defaultEntryFilters = {region:"",individual:"",team:"",division:"기본"};
 const entryFilters = {...defaultEntryFilters};
 const entryRegions = ["강원","경기","경남","경북","광주","대구","대전","부산","서울","세종","울산","인천","전남","전북","제주","충남","충북","해외","지역 미확인"];
@@ -430,9 +430,32 @@ function scheduleView(data,out){
   directory.append(section);
  }
 }
+function socialView(_data,out){
+ const feed=window.HANDI_SOCIAL || {items:[],feeds:{}};
+ const platforms=["인스타그램","페이스북","X","스레드"];
+ choices($("briefFilters"),["전체",...platforms],"social","social");
+ const selected=infoState.social;
+ const items=feed.items.filter(row=>selected==="전체" || row.platform===selected)
+   .sort((a,b)=>Date.parse(b.date)-Date.parse(a.date));
+ const checks=Object.entries(feed.feeds).filter(([name])=>selected==="전체" || selected===name);
+ const last=checks.map(([,status])=>status.checked).sort().pop();
+ const delayed=checks.filter(([,status])=>status.failures.length).map(([name])=>name);
+ out.append(element("p","subtle socialStatus",items.length+"건 · 6시간마다 확인"+(last?" · 최근 확인 "+stamp(last)+" (한국시간)":"")
+   +(delayed.length?" · 일부 출처 확인 지연 ("+delayed.join(", ")+")":"")));
+ const grid=element("div","newsGrid socialGrid");
+ for(const row of items){
+   const link=sourceLink("",row.url,"newsCard socialCard");
+   const date=kstDay.format(new Date(row.date));
+   link.append(element("small","",row.platform+" · "+date),element("h3","",row.title),
+     element("p","",row.source==="대한당구연맹" ? "대한당구연맹 · 원문 보기 ↗" : "Google 뉴스 경유 · 게시물 보기 ↗"));
+   grid.append(link);
+ }
+ out.append(grid);
+ if(!items.length)out.append(element("p","matchEmpty","아직 수집된 공개 당구 소식이 없습니다."));
+}
 function showBriefing(route){
  const data=window.HANDI_BRIEFING||{ranks:{},news:{},calendar:{}};
- $("briefTitle").textContent={ranking:"선수 랭킹",schedule:"대회 스케줄",news:"당구 뉴스"}[route];
+ $("briefTitle").textContent={ranking:"선수 랭킹",schedule:"대회 스케줄",news:"당구 뉴스",social:"당구 SNS 소식"}[route];
  const out=$("briefContent");out.replaceChildren();
- ({ranking:rankingView,schedule:scheduleView,news:newsView})[route](data,out);
+ ({ranking:rankingView,schedule:scheduleView,news:newsView,social:socialView})[route](data,out);
 }

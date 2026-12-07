@@ -83,9 +83,12 @@ jobs:
         if: env.MODE == 'regular'
         continue-on-error: true
         run: /usr/bin/python3 briefing.py
+      - name: Collect public billiards social posts
+        if: env.MODE == 'regular'
+        run: python3 social.py
       - name: Save verified records and collection progress
         run: |
-          git add -- archive.js history.js history-state.json.gz collection-updates.js thumbs/ briefing-data.js pardus-poster-cache.json
+          git add -- archive.js history.js history-state.json.gz collection-updates.js thumbs/ briefing-data.js social-data.js pardus-poster-cache.json
           if ! git diff --cached --quiet; then
             git -c user.name="Lesson archive" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "Refresh verified 3-cushion lessons"
             git pull --rebase origin main
@@ -97,7 +100,7 @@ jobs:
           mkdir site
           cp index.html app.js archive.js history.js lessons.js collection-updates.js briefing.js briefing-data.js style.css app.webmanifest icon-192.png icon-512.png sw.js site/
           cp -R thumbs site/
-          cp broadcasts.js site/
+          cp broadcasts.js social-data.js site/
           gzip -dc broadcast-seed.json.gz > site/broadcast-archive.json
           echo 'window.HANDI_SCHEDULED = true;' > site/runtime.js
       - uses: actions/upload-pages-artifact@v4

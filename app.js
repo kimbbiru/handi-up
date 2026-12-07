@@ -92,7 +92,7 @@ function loadLibrary() {
   } catch { notify("브라우저 저장소를 사용할 수 없습니다."); }
   lessons = [...videos.values()].sort(compareLessons);
 }
-function page() { return ["short","long","saved","ranking","schedule","news","tournaments","live"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "short"; }
+function page() { return ["short","long","saved","ranking","schedule","news","social","tournaments","live"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "short"; }
 function selectedFormat() { return page() === "saved" ? selection.savedFormat : page(); }
 function videoUrl(item) {
   return "https://www.youtube.com/" + (item.format === "short" ? "shorts/" : "watch?v=") + item.id;
@@ -238,7 +238,7 @@ function render() {
   for (const link of document.querySelectorAll("nav a")) {
     if (link.hash === "#"+route) link.setAttribute("aria-current","page"); else link.removeAttribute("aria-current");
   }
-  const brief = ["ranking","schedule","news"].includes(route);
+  const brief = ["ranking","schedule","news","social"].includes(route);
   const broadcast = route==="tournaments" || route==="live";
   $("library").hidden = $("sync").hidden = $("find").hidden = brief || broadcast;
   $("briefing").hidden = !brief;
@@ -422,7 +422,9 @@ async function refreshArchive() {
   refreshScheduleIfDue();
   if (refreshing) return;
   refreshing=true;
-  const results=await Promise.all(["archive.js","history.js","collection-updates.js"].map(file=>new Promise(resolve=>{
+  const files=["archive.js","history.js","collection-updates.js"];
+  if(page()==="social") files.push("social-data.js");
+  const results=await Promise.all(files.map(file=>new Promise(resolve=>{
     const script=document.createElement("script");script.src=file+"?refresh="+Date.now();
     for(const type of ["load","error"])script.addEventListener(type,()=>{script.remove();resolve(type==="load");},{once:true});
     document.head.append(script);
