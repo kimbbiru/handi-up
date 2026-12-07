@@ -6,6 +6,78 @@ const tournamentFeed = (() => {
   let replayOrder = "time";
   const queries = {archive:"", live:""};
   const searchText = value => value.normalize("NFKC").toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu,"");
+  const favorites = {player:new Map(), event:new Map()};
+  const favoritePrefix = "solo-handicap-up.v1.broadcast-favorite.";
+  let onlyFavorites = false;
+
+  function loadFavorites() {
+    for (const [kind,names] of Object.entries(favorites)) {
+      names.clear();
+      const prefix = favoritePrefix + kind + ".";
+      try {
+        for (const key of Object.keys(localStorage)) {
+          if (!key.startsWith(prefix)) continue;
+          const name = localStorage.getItem(key);
+          if (name && key === prefix + searchText(name)) names.set(searchText(name),name);
+        }
+      } catch { /* Browsing remains available when storage is disabled. */ }
+    }
+  }
+
+  function changeFavorite(kind,name,save) {
+    const id = searchText(name);
+    if (!id) { notify("선수 이름을 입력해 주세요."); return false; }
+    const key = favoritePrefix + kind + "." + id;
+    try {
+      if (save) localStorage.setItem(key,name);
+      else localStorage.removeItem(key);
+    } catch { notify("이 브라우저에서 찜 목록을 저장할 수 없습니다."); return false; }
+    loadFavorites();
+    updateFavorites();
+    notify(name + (save ? " 찜했습니다." : " 찜을 해제했습니다."));
+    return true;
+  }
+
+  function updateFavorites() {
+    $("watchTotals").textContent = "선수 "+favorites.player.size+"명 · 대회 "+favorites.event.size+"개";
+    const chips = [];
+    for (const [kind,names] of Object.entries(favorites)) {
+      const label = kind === "player" ? "선수" : "대회";
+      for (const name of [...names.values()].sort((a,b)=>a.localeCompare(b,"ko"))) {
+        const chip = button(label+" · "+name+" ×","chip",()=>changeFavorite(kind,name,false));
+        chip.setAttribute("aria-label",label+" "+name+" 찜 해제");
+        chips.push(chip);
+      }
+    }
+    $("watchList").replaceChildren(...chips);
+    lastLayout = "";
+    draw();
+  }
+
+  function openFavorites() {
+    loadFavorites();
+    onlyFavorites = favorites.player.size + favorites.event.size > 0;
+    if (onlyFavorites) queries[active] = "";
+    $("watchPlayerForm").reset();
+    $("watchManager").open = false;
+    const ranks = Object.values(window.HANDI_BRIEFING?.ranks || {});
+    const names = new Set(ranks.flatMap(rank=>(rank.rows || []).map(row=>row[1])).filter(Boolean));
+    $("watchNames").replaceChildren(...[...names].sort((a,b)=>a.localeCompare(b,"ko")).map(name=>new Option(name,name)));
+    $("watchPlayerForm").onsubmit = event => {
+      event.preventDefault();
+      if (changeFavorite("player",$("watchPlayer").value.trim(),true)) $("watchPlayerForm").reset();
+    };
+    $("watchAll").onclick = () => { onlyFavorites=false; draw(); };
+    $("watchOnly").onclick = () => { onlyFavorites=true; draw(); };
+    updateFavorites();
+  }
+
+  window.addEventListener("storage",event=>{
+    if (active && (event.key === null || event.key.startsWith(favoritePrefix))) {
+      loadFavorites();
+      updateFavorites();
+    }
+  });
   let nextOriginCheck = 0;
   const formats = ["전체", "PBA", "LPBA", "KBF", "UMB", "장애인", "기타"];
   const stale = data => !data || !(Date.now() - Date.parse(data.checked) < 180000);
@@ -74,13 +146,20 @@ const tournamentFeed = (() => {
       : error ? "영상 목록을 불러오지 못했습니다." : "영상 목록을 확인하고 있습니다.";
     const query = queries[active].trim();
     const words = query.split(/\s+/).map(searchText).filter(Boolean);
-    const signature = JSON.stringify([active,league,query,replayOrder,data?.checked,expired,error,[...expanded]]);
+    const signature = JSON.stringify([active,league,query,onlyFavorites,replayOrder,data?.checked,expired,error,[...expanded]]);
     if (lastLayout===signature) return;
     lastLayout=signature;
+    $("watchAll").setAttribute("aria-pressed",String(!onlyFavorites));
+    $("watchOnly").setAttribute("aria-pressed",String(onlyFavorites));
+    const players = [...favorites.player.keys()];
     const groups=new Map();
     let count=0;
     for (const row of expired ? [] : data?.items || []) {
       if (league && !row.leagues.includes(league)) continue;
+      if (onlyFavorites && !favorites.event.has(searchText(row.event))) {
+        const title = searchText(row.title);
+        if (!players.some(name=>title.includes(name))) continue;
+      }
       if (query) {
         const fields=[row.event,row.title].map(searchText);
         if (!words.length || !words.every(word=>fields.some(field=>field.includes(word)))) continue;
@@ -89,11 +168,14 @@ const tournamentFeed = (() => {
       groups.get(row.event).push(row);
       count++;
     }
-    $("broadcastCount").textContent=query && data && !expired ? groups.size+"개 대회 · "+count+"개 영상" : "";
+    $("broadcastCount").textContent=(query || onlyFavorites) && data && !expired ? groups.size+"개 대회 · "+count+"개 영상" : "";
     const sections=[];
     for (const [name,rows] of groups) {
       const section=element("section","matchGroup"), head=element("div","matchHeading");
-      head.append(element("h2","",name),element("span","",rows.length+"개 경기 영상"));
+      const saved = favorites.event.has(searchText(name));
+      const star = button(saved ? "★ 찜함" : "☆ 대회 찜","chip",()=>changeFavorite("event",name,!saved),saved);
+      star.setAttribute("aria-label",name+(saved ? " 찜 해제" : " 대회 찜"));
+      head.append(element("h2","",name),star,element("span","",rows.length+"개 경기 영상"));
       const grid=element("div","matchGrid"), key=active+"/"+name, limit=expanded.get(key)||4;
       if (live) {
         grid.append(...rows.slice(0,limit).map(r=>matchCard(r,true)));
@@ -118,7 +200,9 @@ const tournamentFeed = (() => {
       sections.push(section);
     }
     if (!sections.length && data) sections.push(element("p","matchEmpty",expired ? "최근 중계 상태를 확인하고 있습니다."
+      : onlyFavorites && !favorites.player.size && !favorites.event.size ? "선수나 대회를 찜하면 여기에 경기가 표시됩니다."
       : query && data.items.length ? "이 분류에는 검색어와 일치하는 경기가 없습니다."
+      : onlyFavorites ? (live ? "현재 목록에 찜한 선수나 대회의 생중계가 없습니다." : "현재 분류에 찜한 선수나 대회의 영상이 없습니다.")
       : live ? (warnings.length ? "확인된 출처에서 진행 중인 대회 중계가 없습니다." : "현재 진행 중인 대회 중계가 없습니다.")
       : "이 분류에 등록된 대회 영상이 없습니다."));
     $("broadcastGroups").replaceChildren(...sections);
@@ -170,6 +254,7 @@ const tournamentFeed = (() => {
     active=mode; league=""; lastLayout=""; expanded.clear();
     $("broadcasts").hidden=!mode;
     if (!mode) return;
+    openFavorites();
     $("broadcastTitle").textContent=mode==="live" ? "LIVE" : "대회 다시보기";
     const input=$("broadcastQuery");
     input.value=queries[mode];

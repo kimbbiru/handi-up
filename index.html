@@ -11,12 +11,23 @@
 <body>
   <header><div class="bar"><a class="brand" href="#short" aria-label="나혼자만핸디업 숏폼 레슨관"><i aria-hidden="true"></i>나혼자만핸디업</a>
     <nav aria-label="주 메뉴"><a href="#short">숏폼</a><a href="#long">롱폼</a><a href="#saved">연습함 <span id="savedCount">0</span></a><a href="#tournaments">대회</a><a href="#live">LIVE</a><a href="#ranking">랭킹</a><a href="#schedule">대회 스케줄</a><a href="#news">뉴스</a><a href="#social">SNS</a></nav>
-    <a href="#library" id="find" class="find">⌕ &nbsp; 레슨 찾기</a></div></header>
+    <a href="#library" id="find" class="find">⌕ &nbsp; 레슨 찾기</a><button id="installHelp" class="chip" type="button" aria-haspopup="dialog" hidden>앱 설치 안내</button></div></header>
   <main>
     <section id="pinnedEvents" hidden aria-label="찜한 대회"></section>
     <section id="broadcasts" hidden aria-labelledby="broadcastTitle">
       <div class="sectionTop"><h1 id="broadcastTitle"></h1><p id="broadcastStatus" role="status"></p></div>
       <p id="broadcastHelp"></p>
+      <div class="watchViews chips" role="group" aria-label="경기 보기">
+        <button id="watchAll" type="button" class="chip">전체 경기</button><button id="watchOnly" type="button" class="chip">찜한 경기</button>
+      </div>
+      <details id="watchManager"><summary>선수·대회 찜 관리 <span id="watchTotals"></span></summary>
+        <div class="watchBody"><form id="watchPlayerForm"><label for="watchPlayer">선수 이름</label>
+          <input id="watchPlayer" type="text" list="watchNames" placeholder="예: 김가영" required maxlength="100"><datalist id="watchNames"></datalist>
+          <button type="submit" class="chip">선수 찜</button></form>
+          <p class="subtle">선수는 영상 제목에 나온 이름으로 찾습니다. 대회는 목록에서 대회명 옆의 별을 누르세요.</p>
+          <div id="watchList" class="chips" aria-label="찜 목록"></div>
+        </div>
+      </details>
       <div class="broadcastSearch"><label for="broadcastQuery">선수명·대회명 검색</label><input id="broadcastQuery" type="search" placeholder="예: 김가영, 세계선수권" aria-controls="broadcastGroups"><span id="broadcastCount" role="status"></span></div>
       <div class="replayToolbar"><div id="broadcastFilters" class="chips" aria-label="대회 분류"></div>
         <label class="lessonOrder" id="replayOrderLabel" hidden>대회 내 정렬 <select id="replayOrder"><option value="time">최근 경기순</option><option value="round">라운드순 (결승부터)</option></select></label>
@@ -46,6 +57,12 @@
       </section></div>
   </main>
   <footer><b>나혼자만핸디업</b><span>3쿠션 레슨 아카이브</span></footer>
+  <dialog id="installGuide" aria-labelledby="installTitle"><form method="dialog">
+    <h2 id="installTitle">홈 화면에 앱 설치하기</h2>
+    <section><h3>안드로이드 · Chrome</h3><p>이 페이지를 Chrome에서 열고 메뉴(⋮) → 홈 화면에 추가 → 설치를 누르세요. 메뉴에 ‘앱 설치’가 보이면 바로 선택하세요.</p></section>
+    <section><h3>아이폰 · Safari</h3><p>Safari에서 공유 버튼을 누르세요. 페이지 메뉴 안에 있을 수도 있습니다. ‘홈 화면에 추가’를 선택하고, ‘웹 앱으로 열기’가 보이면 켠 뒤 ‘추가’를 누르세요.</p></section>
+    <button class="primary" value="close">닫기</button>
+  </form></dialog>
   <dialog id="editor" aria-labelledby="formTitle"><form id="form"><div class="formHead"><h2 id="formTitle">영상 등록</h2><button type="button" id="close" aria-label="닫기">×</button></div>
     <label>유튜브 링크<input id="url" type="text" required placeholder="YouTube 또는 Shorts 링크 붙여넣기"></label>
     <div id="preview" hidden><img id="thumb" alt="태그 확인용 영상 썸네일"><div><strong>썸네일 문구</strong><p>화면에 보이는 기술명이나 핵심 문구를 기록하세요.</p><input id="caption" aria-label="썸네일 문구" maxlength="500" placeholder="예: 절반 두께, 키스 피하기"></div></div>

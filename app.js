@@ -436,5 +436,15 @@ $("reread").onclick=refreshArchive;
 setInterval(()=>{if(!document.hidden) refreshArchive();},300000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden) refreshArchive();});
 if (location.protocol !== "file:" && "serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(()=>{});
+const appDisplay = matchMedia("(display-mode: standalone), (display-mode: minimal-ui), (display-mode: window-controls-overlay)");
+function updateInstallHelp(){
+  const installedView = appDisplay.matches || navigator.standalone === true;
+  $("installHelp").hidden = installedView;
+  if (installedView && $("installGuide").open) $("installGuide").close();
+}
+$("installHelp").onclick = () => $("installGuide").showModal();
+appDisplay.addEventListener("change",updateInstallHelp);
+window.addEventListener("pageshow",updateInstallHelp);
+updateInstallHelp();
 if (page()==="schedule") restoreScheduleProfile();
 loadLibrary(); render(); syncDisplay();

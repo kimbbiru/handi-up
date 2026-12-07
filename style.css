@@ -64,3 +64,7 @@ nav{min-width:0;max-width:100%;overflow-x:auto;white-space:nowrap;scrollbar-widt
 .broadcastSearch label{font-weight:650;color:var(--ink,white)}.broadcastSearch input{max-width:100%;min-width:0;flex:0 1 25rem;padding:11px 14px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:inherit;font:inherit}
 .socialStatus{margin:12px 0 18px}.socialCard{padding:12px 2px}.socialCard h3{overflow-wrap:anywhere;line-height:1.5}.socialCard p{margin-top:14px}
 @media(max-width:600px){.broadcastSearch label{width:100%}.socialGrid{grid-template-columns:1fr}}
+#installHelp{flex-shrink:0;white-space:nowrap;font-size:.82rem}.watchViews{margin:16px 0 10px}#watchManager{max-width:54rem}#watchTotals{margin-left:8px;color:var(--muted);font-size:.81rem}.watchBody{padding:0 14px 14px}.watchBody p{margin:8px 0}
+#watchPlayerForm{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:4px 0}#watchPlayer{width:min(18rem,100%);flex:0 1 18rem}#watchList .chip{overflow-wrap:anywhere;text-align:left}.matchHeading .chip{font-size:.83rem}
+#installGuide h3{margin:4px 0;font-size:1rem}#installGuide p{line-height:1.65}#installGuide .primary{justify-self:end}
+@media(max-width:600px){#installHelp{margin-left:8px;font-size:.76rem;min-height:34px}#find[hidden]+#installHelp{margin-left:auto}#watchPlayerForm label{width:100%}#watchPlayer{flex:1 1 8em;min-width:0}}
