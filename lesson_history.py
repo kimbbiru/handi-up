@@ -158,6 +158,8 @@ def main():
         for key in list(pending):
             if key in ignore:pending.pop(key)
         run(os.environ["YOUTUBE_API_KEY"],state,library,base,rejected,lower,upper,relevant,QUERIES,save)
+        if known.get("lessons"):
+            atomic(c.OUTPUT,c.PREFIX.encode()+packed(known)+b";\n")
         return
     if retry and datetime.fromisoformat(retry)>now:print("Source requests paused through",retry);return
     todo=[j for j in jobs if j[0] not in scopes][:args.scopes]

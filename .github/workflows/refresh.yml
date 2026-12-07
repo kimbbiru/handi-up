@@ -21,6 +21,7 @@ jobs:
       - name: Check tournament poster date and fee rules
         run: python3 -m unittest test_pardus_posters
       - name: Install lesson and tournament poster OCR
+        if: github.event_name != 'push' || !contains(github.event.head_commit.message, '[publish only]')
         run: sudo apt-get update -qq && sudo apt-get install -y tesseract-ocr tesseract-ocr-kor tesseract-ocr-eng python3-pil
       - name: Collect new public lessons
         if: github.event_name != 'push'
@@ -33,6 +34,9 @@ jobs:
           echo "partial=$rc" >> "$GITHUB_OUTPUT"
           /usr/bin/python3 briefing.py
       - name: Backfill ten years of public lessons
+        id: history
+        continue-on-error: true
+        if: github.event_name != 'push' || !contains(github.event.head_commit.message, '[publish only]')
         env:
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
         run: |
@@ -40,6 +44,7 @@ jobs:
             python3 lesson_history.py --scopes 8 --videos 450
           fi
       - name: Save verified records and collection progress
+        if: github.event_name != 'push' || !contains(github.event.head_commit.message, '[publish only]')
         run: |
           python3 history_thumbnails.py
           git add -- archive.js history.js history-state.json.gz thumbs/ briefing-data.js pardus-poster-cache.json
@@ -61,6 +66,7 @@ jobs:
     outputs:
       pages_artifact: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
       partial: ${{ steps.collect.outputs.partial }}
+      history_result: ${{ steps.history.outcome }}
   deploy:
     needs: build
     runs-on: ubuntu-latest
@@ -76,5 +82,5 @@ jobs:
         with:
           artifact_name: ${{ needs.build.outputs.pages_artifact }}
       - name: Report incomplete source checks
-        if: needs.build.outputs.partial == '2'
+        if: needs.build.outputs.partial == '2' || needs.build.outputs.history_result == 'failure'
         run: exit 2

@@ -4,9 +4,18 @@ const $ = id => document.getElementById(id);
 const storagePrefix = "solo-handicap-up.v1.";
 const scheduleProfileKey = storagePrefix + "schedule-profile";
 function catalogue() {
-  const entries = new Map((window.HANDI_HISTORY || []).map(item => [item.id,item]));
-  for(const item of STARTER_LESSONS)entries.set(item.id,item);
-  for (const item of window.HANDI_ARCHIVE?.lessons || []) entries.set(item.id,item);
+  const entries = new Map(STARTER_LESSONS.map(item => [item.id,item]));
+  for (const source of [window.HANDI_HISTORY || [], window.HANDI_ARCHIVE?.lessons || []]) {
+    for (const item of source) {
+      const previous = entries.get(item.id);
+      entries.set(item.id, previous ? {
+        ...previous, ...item,
+        shots: unique([...previous.shots, ...item.shots]),
+        topics: unique([...previous.topics, ...item.topics]),
+        caption: item.caption || previous.caption
+      } : item);
+    }
+  }
   return entries;
 }
 let starter = catalogue();
@@ -382,8 +391,10 @@ function syncDisplay() {
   $("syncDetail").textContent = scheduled
     ? "6시간마다 확인합니다. "+(Date.now()>next.getTime()+3600000 ? "예정 시각이 지났습니다. 마지막 결과 기준 " : "다음 확인 예정 ")+stamp(next)+" (한국시간)."
     : "6시간 자동 수집을 준비했습니다. 수집기를 활성화하면 다음 확인 시각이 표시됩니다.";
-  const pending = Object.keys(a.pending || {}).length;
-  if (pending) $("syncDetail").textContent += " 원본 확인 대기 "+pending+"개.";
+  const pending = Object.keys(a.pending || {}).filter(id=>!starter.has(id)).length;
+  const historyCount = window.HANDI_HISTORY?.length || 0;
+  if (historyCount) $("syncDetail").textContent += " 지난 10년 공개 레슨 수집분 "+historyCount.toLocaleString("ko-KR")+"편.";
+  if (pending) $("syncDetail").textContent += " 신규 목록 원본 확인 대기 "+pending+"개.";
 }
 let refreshing = false;
 async function refreshArchive() {

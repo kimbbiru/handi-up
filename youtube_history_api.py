@@ -5,7 +5,7 @@ import time
 from calendar import monthrange
 from datetime import date, datetime, timedelta
 from urllib.error import HTTPError
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, urlencode, urlparse
 from urllib.request import Request, urlopen
 
 import collect as c
@@ -35,6 +35,28 @@ def duration(value):
         return 0
     hours, minutes, seconds = (int(v or 0) for v in match.groups())
     return hours * 3600 + minutes * 60 + seconds
+
+
+def refresh_metrics(key, library, base, upper):
+    stale = (upper - timedelta(days=27)).isoformat()
+    rows = dict(library)
+    rows.update(base)
+    candidates = [r for r in rows.values() if str(r.get("viewsChecked", ""))[:10] < stale]
+    candidates.sort(key=lambda r: (r.get("apiStatsAttempt", ""), r.get("viewsChecked", ""), r["id"]))
+    candidates = candidates[:4000]
+    for i in range(0, len(candidates), 50):
+        batch = {r["id"]: r for r in candidates[i:i + 50]}
+        data = get(key, "videos", part="statistics,contentDetails", id=",".join(batch))
+        for item in data.get("items", []):
+            row = batch[item["id"]]
+            views = item.get("statistics", {}).get("viewCount")
+            seconds = duration(item.get("contentDetails", {}).get("duration", ""))
+            if views is not None:
+                row.update(views=int(views), viewsChecked=upper.isoformat())
+            if seconds:
+                row["seconds"] = seconds
+        for row in batch.values():
+            row["apiStatsAttempt"] = upper.isoformat()
 
 
 def run(key, state, library, base, rejected, lower, upper, relevant, queries, save):
@@ -135,10 +157,13 @@ def run(key, state, library, base, rejected, lower, upper, relevant, queries, sa
             refresh[cid] = checked_at.isoformat()
 
     def search_jobs():
-        for year in range(lower.year, upper.year + 1):
-            for query in queries:
+        for query in queries:
+            for year in range(lower.year, upper.year + 1):
                 task = f"search/{year}/{query}"
                 yield task, query, max(lower, date(year, 1, 1)), min(upper, date(year, 12, 31))
+        for query in queries:
+            for year in range(lower.year, upper.year + 1):
+                task = f"search/{year}/{query}"
                 if task in dense:
                     for month in range(1, 13):
                         start = max(lower, date(year, month, 1))
@@ -163,12 +188,27 @@ def run(key, state, library, base, rejected, lower, upper, relevant, queries, sa
                     break
         save()
     except ApiError as exc:
-        if str(exc) not in ("quotaExceeded", "dailyLimitExceeded"):
+        if str(exc) not in ("quotaExceeded", "dailyLimitExceeded", "rateLimitExceeded", "userRateLimitExceeded"):
             save()
             raise
         search_quota = False
         print("Historical search quota reached, retaining search cursors.")
     try:
+        refresh_metrics(key, library, base, upper)
+        retry = state.get("retryAt")
+        if not retry or datetime.fromisoformat(retry) <= checked_at:
+            for vid in list(unresolved)[:24]:
+                if c.cooldown.is_set():
+                    break
+                try:
+                    target = urlparse(c.fetch("https://www.youtube.com/shorts/" + vid, redirect_only=True))
+                except (OSError, RuntimeError, ValueError):
+                    continue
+                if target.hostname in ("www.youtube.com", "youtube.com", "m.youtube.com"):
+                    if target.path == "/shorts/" + vid:
+                        candidate(vid, "short")
+                    elif target.path == "/watch" and parse_qs(target.query).get("v") == [vid]:
+                        candidate(vid, "long")
         recent_uploads()
         deadline = time.monotonic() + 3600
         iterations = 0
@@ -194,7 +234,7 @@ def run(key, state, library, base, rejected, lower, upper, relevant, queries, sa
                 save()
                 print("Upload scan", iterations, "pages/batches;", len(library), "lessons", flush=True)
     except ApiError as exc:
-        if str(exc) not in ("quotaExceeded", "dailyLimitExceeded", "rateLimitExceeded"):
+        if str(exc) not in ("quotaExceeded", "dailyLimitExceeded", "rateLimitExceeded", "userRateLimitExceeded"):
             raise
         print("Official API paused:", str(exc))
     finally:
