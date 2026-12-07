@@ -44,8 +44,10 @@ jobs:
           echo 'window.HANDI_SCHEDULED = true;' > site/runtime.js
       - uses: actions/upload-pages-artifact@v4
         with:
+          name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
           path: site
     outputs:
+      pages_artifact: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
       partial: ${{ steps.collect.outputs.partial }}
   deploy:
     needs: build
@@ -59,6 +61,8 @@ jobs:
     steps:
       - uses: actions/deploy-pages@v4
         id: deployment
+        with:
+          artifact_name: ${{ needs.build.outputs.pages_artifact }}
       - name: Report incomplete source checks
         if: needs.build.outputs.partial == '2'
         run: exit 2
