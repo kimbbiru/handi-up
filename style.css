@@ -44,3 +44,8 @@ nav{min-width:0;max-width:100%;overflow-x:auto;white-space:nowrap;scrollbar-widt
 .entrySummary{color:var(--accent);margin:4px 0 12px;font-size:.87rem}
 .eventTitle{display:block;color:var(--ink);font-weight:750}.eventTitle:hover{text-decoration:underline}.eventRow>.entryLink{justify-self:start}
 @media(max-width:600px){.calendarDay{min-height:60px}.eventRow>div{grid-column:1/-1}.eventRow>.entryLink{grid-column:1/-1}.calendarDay .eventTally,.calendarDay .deadlineTally{font-size:.67rem}}
+.entryFilterBox{min-width:0;margin:16px 0;padding:12px 16px 14px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.entryFilterBox legend{padding:0 6px;font-weight:700}.entryFields{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin-bottom:9px}
+.entryFields label{display:grid;gap:4px;color:var(--muted);font-size:.85rem}.entryFields input,.entryFields select{box-sizing:border-box;min-width:0;width:9rem;max-width:100%;min-height:42px;padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);font:inherit}
+.entryFacts{display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 10px;margin:8px 0;font-size:.85rem;line-height:1.5}.entryFacts dt{color:var(--muted)}.entryFacts dd{margin:0;overflow-wrap:anywhere}
+@media(max-width:600px){.entryFields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.entryFields input,.entryFields select{width:100%;font-size:16px}.entryFields button{justify-self:start}}

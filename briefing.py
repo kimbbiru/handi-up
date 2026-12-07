@@ -153,6 +153,41 @@ def international():
         rows.append(row)
     return rows
 
+def region_name(place):
+    token = place.split()[0] if place.strip() else ""
+    provinces = {"충청북도":"충북","충청남도":"충남","전라북도":"전북","전라남도":"전남",
+                 "전북특별자치도":"전북","경상북도":"경북","경상남도":"경남"}
+    short = provinces.get(token, token[:2])
+    if short in "서울 경기 부산 대구 인천 광주 대전 울산 세종 강원 충북 충남 전북 전남 경북 경남 제주".split():
+        return short
+    return "해외" if token in ("일본","중국","베트남","튀르키예","이집트","프랑스","독일","네덜란드","벨기에","미국") else ""
+
+def club_terms(html):
+    visible = plain(re.sub(r'<script\b[^>]*>.*?</script>', ' ', html, flags=re.S|re.I))
+    terms = {}
+    section = re.search(r'출전 자격 안내\s*(.*?)\s*(?:핸디 적용|대회 기타 구성)',visible)
+    style = re.search(r'경기 구분\s*(.*?)\s*출전 자격 안내',visible)
+    if section:
+        text = section[1]
+        caption = text.replace("출전 조건 ", "기본 ").replace("핸디 인증 있음","핸디 인증 필요")
+        caption = re.sub(r'\s+(여성|팀 합산 핸디|핸디 인증)', r' · \1',caption)
+        terms["eligibility"] = ((style[1]+" · ") if style else "") + re.sub(r'(\d)\s+점',r'\1점',caption)
+        for label,key in (("출전 조건","individual"),("여성","women"),("팀 합산 핸디","team")):
+            bounds = re.search(re.escape(label)+r'\s*((?:\d+\s*점\s*(?:이상|이하)\s*)+)(?=여성|팀 합산|핸디 인증|$)',text)
+            if bounds:
+                terms[key] = {("min" if kind=="이상" else "max"):int(n)
+                              for n,kind in re.findall(r'(\d+)\s*점\s*(이상|이하)',bounds[1])}
+    fee = re.search(r'참가비\s*(무료|[\d,]+\s*원)(?:\s*(1인당|인당|팀당))?',visible)
+    if fee:
+        terms["fee"] = re.sub(r'\s+','',fee[1])
+        if fee[2]:
+            terms["fee"] += " ("+fee[2]+")"
+        elif style and style[1]=="개인":
+            terms["fee"] += " (1인)"
+        elif style and style[1] in ("팀전","복식/스카치") and terms["fee"] not in ("0원","무료"):
+            terms["fee"] += " (1인·팀 기준 미표기)"
+    return terms
+
 def clubs():
     base = "https://xn--2e0b78huaa.com"
     links = [x for x in dict.fromkeys(Page(read(base+"/")).links) if re.fullmatch(r'/competitions/[a-zA-Z0-9]+/detail',x)]
@@ -166,6 +201,8 @@ def clubs():
                 return datetime.fromisoformat(row[key].replace("Z","+00:00")).astimezone(timezone(timedelta(hours=9))).date().isoformat()
             place = row.get("location",{})
             item = event(row["name"].strip(),day("startDate"),day("endDate") if row.get("endDate") else day("startDate"),(place.get("address",{}).get("addressLocality","")+" "+place.get("name","")).strip(),base+path,["당구장·동호인"])
+            item["region"] = region_name(place.get("address",{}).get("addressRegion",""))
+            item.update(club_terms(html))
             apply_path = path.removesuffix("/detail")+"/apply"
             if apply_path in Page(html).links:
                 item["entryUrl"] = base+apply_path
@@ -211,7 +248,7 @@ def entry_board(html):
         cutoff = datetime.strptime(str(opening.year)+"."+period[2],"%Y.%m.%d %H:%M").replace(tzinfo=zone)
         if cutoff<opening: cutoff=cutoff.replace(year=cutoff.year+1)
         row = event(cells[1],dates[1].replace(".","-"),dates[2].replace(".","-"),cells[2],ENTRY_BOARD,["KBF 대회"])
-        row.update(entryUrl=ENTRY_BOARD,entryFrom=opening.isoformat(),entryUntil=cutoff.date().isoformat(),entryDeadline=cutoff.isoformat(),
+        row.update(region=region_name(cells[2]),entryUrl=ENTRY_BOARD,entryFrom=opening.isoformat(),entryUntil=cutoff.date().isoformat(),entryDeadline=cutoff.isoformat(),
                    entryState={"모집중":"open","모집완료":"closed","모집예정":"upcoming"}.get(cells[5],"unknown"))
         rows.append(row)
     return rows
