@@ -1,0 +1,34 @@
+name: Tournament replays and live coverage
+on:
+  schedule:
+    - cron: '11 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - broadcasts.py
+      - broadcast_feed.py
+      - broadcast-seed.json.gz
+      - .github/workflows/broadcasts.yml
+jobs:
+  feed:
+    name: ${{ matrix.mode }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [archive, live]
+    concurrency:
+      group: tournament-feed-${{ matrix.mode }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v6
+      - run: python3 -m unittest test_broadcasts
+      - name: Check sources and publish feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+        run: python3 broadcast_feed.py "${{ matrix.mode }}"

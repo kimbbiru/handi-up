@@ -92,7 +92,7 @@ function loadLibrary() {
   } catch { notify("브라우저 저장소를 사용할 수 없습니다."); }
   lessons = [...videos.values()].sort(compareLessons);
 }
-function page() { return ["short","long","saved","ranking","schedule","news"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "short"; }
+function page() { return ["short","long","saved","ranking","schedule","news","tournaments","live"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "short"; }
 function selectedFormat() { return page() === "saved" ? selection.savedFormat : page(); }
 function videoUrl(item) {
   return "https://www.youtube.com/" + (item.format === "short" ? "shorts/" : "watch?v=") + item.id;
@@ -239,8 +239,11 @@ function render() {
     if (link.hash === "#"+route) link.setAttribute("aria-current","page"); else link.removeAttribute("aria-current");
   }
   const brief = ["ranking","schedule","news"].includes(route);
-  $("library").hidden = $("sync").hidden = $("find").hidden = brief;
+  const broadcast = route==="tournaments" || route==="live";
+  $("library").hidden = $("sync").hidden = $("find").hidden = brief || broadcast;
   $("briefing").hidden = !brief;
+  tournamentFeed.open(broadcast ? (route==="live" ? "live" : "archive") : "");
+  if (broadcast) { document.querySelector(".hero").hidden = true; return; }
   if (brief) {
     document.querySelector(".hero").hidden = true;
     showBriefing(route);

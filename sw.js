@@ -1,5 +1,5 @@
 const cacheName = "handiup-" + new URL(self.registration.scope).pathname + "-v3";
-const shell = ["index.html","style.css","app.js","archive.js","history.js","collection-updates.js","runtime.js","lessons.js","briefing.js","briefing-data.js","app.webmanifest","icon-192.png","icon-512.png","thumbs/hero-carom.webp"];
+const shell = ["index.html","style.css","app.js","archive.js","history.js","collection-updates.js","runtime.js","lessons.js","briefing.js","broadcasts.js","briefing-data.js","app.webmanifest","icon-192.png","icon-512.png","thumbs/hero-carom.webp"];
 self.addEventListener("install",event => {
   event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(shell)).then(()=>self.skipWaiting()));
 });
