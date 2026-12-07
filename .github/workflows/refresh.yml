@@ -1,26 +1,64 @@
-name: Import verified archive
+name: Collect lessons and publish the archive
 on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
   push:
     branches: [main]
-    paths: [.github/workflows/refresh.yml]
-permissions:
-  contents: write
+
+concurrency:
+  group: handi-archive-pages
+  cancel-in-progress: false
+
 jobs:
-  import:
+  build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pages: read
     steps:
       - uses: actions/checkout@v6
-      - name: Import the verified release files
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Install Korean thumbnail OCR
+        if: github.event_name != 'push'
+        run: sudo apt-get update -qq && sudo apt-get install -y tesseract-ocr-kor
+      - name: Collect new public lessons
+        if: github.event_name != 'push'
+        id: collect
+        shell: bash
         run: |
-          set -euo pipefail
-          bundle="$RUNNER_TEMP/handi-up.zip"
-          gh api repos/kimbbiru/handi-up/git/blobs/72af18ed4a14f7211f0692c5108d3ac618642b07 --jq .content | base64 -d > "$bundle"
-          echo "75da5a15b302f6107d5d9e0583d4605b98f84ad1771c44f673d934591d8ec78e  $bundle" | sha256sum -c -
-          unzip -oq "$bundle" -x '.github/*'
-          git add -- README.md *.js *.py *.cjs *.png *.css *.html *.webmanifest thumbs/
+          rc=0
+          python3 collect.py || rc=$?
+          if [[ "$rc" != 0 && "$rc" != 2 ]]; then exit "$rc"; fi
+          echo "partial=$rc" >> "$GITHUB_OUTPUT"
+          git add -- archive.js thumbs/
           if ! git diff --cached --quiet; then
-            git -c user.name="Lesson archive" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "Import the 3-cushion lesson archive"
-            git push origin HEAD:main
+            git -c user.name="Lesson archive" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "Refresh verified 3-cushion lessons"
+            git push
           fi
+      - uses: actions/configure-pages@v5
+      - name: Assemble website
+        run: |
+          mkdir site
+          cp index.html app.js archive.js lessons.js style.css app.webmanifest icon-192.png icon-512.png sw.js site/
+          cp -R thumbs site/
+          echo 'window.HANDI_SCHEDULED = true;' > site/runtime.js
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+    outputs:
+      partial: ${{ steps.collect.outputs.partial }}
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment
+      - name: Report incomplete source checks
+        if: needs.build.outputs.partial == '2'
+        run: exit 2
