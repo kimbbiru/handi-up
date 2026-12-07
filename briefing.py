@@ -240,6 +240,33 @@ def pardus_date(match,posted):
 
 POSTER_HOST_FIELDS = ("posterOrganizer", "posterOperator")
 
+def apply_reviewed_editions(feed):
+    """Attach checked schedules to their exact announcement IDs, including reposts."""
+    editions = json.loads((ROOT / "reviewed-tournaments.json").read_text("utf-8"))
+    for edition in editions:
+        primary = edition["postId"]
+        ids = {primary, *edition["reposts"]}
+        article_numbers = {str(i) for i in ids}
+        facts = edition["facts"]
+        matches = [row for row in feed["items"] if row.get("postId") in ids]
+        notices = [n for n in feed["notices"] if n["url"].rsplit("/", 1)[-1] in article_numbers]
+        # A new date in a subsequent bulletin takes precedence over this review.
+        if any(row["start"] != facts["start"] for row in matches):
+            continue
+        original = next((r for r in matches if r["postId"] == primary), {})
+        url = f"https://cafe.naver.com/pardus/{primary}"
+        row = {**facts, **original, "postId": primary, "url": url,
+               "stableId": original.get("stableId") or edition.get("stableId") or f"notice-{primary}",
+               "name": facts["name"], "place": facts["place"], "groups": ["당구장·동호인"],
+               "audiences": ["동호인 참가"]}
+        if original.get("entryUntil") and original["entryUntil"] != facts.get("entryUntil"):
+            row.pop("entryDeadline", None)
+            if original.get("entryDeadline"):
+                row["entryDeadline"] = original["entryDeadline"]
+        feed["items"] = [r for r in feed["items"] if r not in matches] + [row]
+        feed["notices"] = [n for n in feed["notices"] if n not in notices]
+    return feed
+
 def pardus(now,previous):
     today=datetime.fromisoformat(now).date()
     zone=timezone(timedelta(hours=9))
@@ -365,7 +392,7 @@ def pardus(now,previous):
             if not any(r["stableId"]==row["stableId"] for r in dated.values()):
                 dated[row["stableId"]]=row
     posters.finish()
-    return dict(checked=now,items=list(dated.values()),notices=list(notices.values()))
+    return apply_reviewed_editions(dict(checked=now,items=list(dated.values()),notices=list(notices.values())))
 
 def read_entry_board():
     try:

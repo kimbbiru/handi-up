@@ -102,7 +102,9 @@ function registration(e,today,now=Date.now()){
 }
 function deadlineText(e){
  if(!e.entryUntil)return "마감일 미공개";
- const hhmm=e.entryDeadline ? new Intl.DateTimeFormat("ko-KR",{timeZone:"Asia/Seoul",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(new Date(e.entryDeadline)) : "";
+ const cutoff=e.entryDeadline && new Date(e.entryDeadline);
+ let hhmm=cutoff ? new Intl.DateTimeFormat("ko-KR",{timeZone:"Asia/Seoul",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(cutoff) : "";
+ if(hhmm==="00:00" && kstDay.format(cutoff)>e.entryUntil)hhmm="24:00";
  return "신청 마감 "+e.entryUntil+(hhmm?" "+hhmm:"");
 }
 const eventPinPrefix="solo-handicap-up.v1.event-pin.";
@@ -268,6 +270,11 @@ function entryFacts(event){
  const facts=element("dl","entryFacts");
  for(const [label,value] of [["참가 자격",event.eligibility],["참가비",event.fee]]){
   facts.append(element("dt","",label),element("dd","",value||"주최처 요강 확인"));
+ }
+ if(event.entryNote)facts.append(element("dt","","접수 안내"),element("dd","",event.entryNote));
+ if(event.rulesUrl){
+  const link=element("dd");link.append(sourceLink("일정·접수 요강 ↗",event.rulesUrl));
+  facts.append(element("dt","","대회 요강"),link);
  }
  if(event.posterUrl){
   const source=element("dd");source.append(sourceLink(event.posterNote?"포스터 원문 ↗":"게시판 대표 이미지 ↗",event.posterUrl));

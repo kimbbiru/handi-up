@@ -2,6 +2,7 @@ from datetime import date
 import unittest
 
 from pardus_posters import extract
+from briefing import apply_reviewed_editions
 
 
 class PosterFieldsTest(unittest.TestCase):
@@ -32,6 +33,21 @@ class PosterFieldsTest(unittest.TestCase):
     def test_no_cutoff_time_or_conflicting_price_inferred(self):
         values = self.fields("참가접수 마감일 12월 10일까지\n참가비 3만원\n참가비 5만원")
         self.assertEqual(values, {"entryUntil":"2026-12-10"})
+
+    def test_reviewed_reposts_keep_pins_and_distinguish_draw_from_deadline(self):
+        old = {"postId":1989688,"stableId":"saved-pin","start":"2026-12-18","end":"2026-12-18"}
+        unrelated = {"url":"https://cafe.naver.com/pardus/9999999","name":"행신 옵티머스"}
+        feed = {"items":[old],"notices":[unrelated, {"url":"https://cafe.naver.com/pardus/1988851"}]}
+        apply_reviewed_editions(feed)
+        self.assertEqual(feed["notices"], [unrelated])
+        by_id = {r["postId"]:r for r in feed["items"]}
+        self.assertEqual(by_id[1989688]["stableId"], "saved-pin")
+        self.assertNotIn("entryUntil", by_id[1990270])
+        self.assertEqual(by_id[1987061]["end"], "2027-01-10")
+        self.assertEqual(by_id[1990170]["entryUntil"], "2026-12-09")
+        self.assertEqual(by_id[1990170]["entryDeadline"], "2026-12-10T00:00:00+09:00")
+        apply_reviewed_editions(feed)
+        self.assertEqual(feed["items"], list(by_id.values()))
 
 
 if __name__ == "__main__":
