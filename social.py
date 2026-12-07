@@ -138,7 +138,7 @@ def main():
         sources = [(term, lambda term=term: list(index_rows(label, term))) for term in ("3쿠션", "프로당구")]
         if label == "인스타그램":
             sources.append((KBF, federation_rows))
-            shift = int(datetime.now(timezone.utc).timestamp() // 21600) % len(ACCOUNTS)
+            shift = int(datetime.now(timezone.utc).timestamp() // 3600) % len(ACCOUNTS)
             for account in ACCOUNTS[shift:] + ACCOUNTS[:shift]:
                 sources.append(("@"+account["handle"], lambda account=account: list(account_rows(account))))
         failures = []

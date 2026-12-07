@@ -459,7 +459,7 @@ function socialView(_data,out){
  const checks=Object.entries(feed.feeds).filter(([name])=>selected==="전체" || selected===name || (role && name==="인스타그램"));
  const last=checks.map(([,status])=>status.checked).sort().pop();
  const delayed=checks.filter(([,status])=>current ? status.failures.includes("@"+current.handle) : status.failures.length).map(([name])=>name);
- out.append(element("p","subtle socialStatus",items.length+"건 · 6시간마다 확인"+(last?" · 최근 확인 "+stamp(last)+" (한국시간)":"")
+ out.append(element("p","subtle socialStatus",items.length+"건 · 1시간마다 수집 (매시 41분 예정)"+(last?" · 최근 확인 "+stamp(last)+" (한국시간)":"")
    +(delayed.length?" · 일부 출처 확인 지연 ("+delayed.join(", ")+")":"")));
  function card(row){
    const link=sourceLink("",row.url,"newsCard socialCard");

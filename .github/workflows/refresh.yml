@@ -3,12 +3,19 @@ on:
   schedule:
     - cron: '17 */6 * * *'
     - cron: '2,32 * * * *'
+    - cron: '41 * * * *'
   workflow_dispatch:
+    inputs:
+      social_only:
+        description: 'SNS만 수집하고 배포'
+        type: boolean
+        default: false
   push:
     branches: [main]
 
 concurrency:
   group: handi-archive-pages
+  queue: max
   cancel-in-progress: false
 
 jobs:
@@ -18,12 +25,30 @@ jobs:
       contents: read
     outputs:
       mode: ${{ steps.plan.outputs.mode }}
+      social: ${{ steps.plan.outputs.social }}
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: main
+          ref: ${{ github.event_name == 'push' && github.sha || 'main' }}
+          fetch-depth: 2
       - id: plan
-        run: echo "mode=$(python3 collection_updates.py gate --event "$GITHUB_EVENT_NAME")" >> "$GITHUB_OUTPUT"
+        env:
+          HOURLY_SOCIAL: ${{ github.event.schedule == '41 * * * *' || inputs.social_only }}
+        run: |
+          social=false
+          if [[ "$HOURLY_SOCIAL" == "true" ]]; then
+            mode=social
+            social=true
+          else
+            mode=$(python3 collection_updates.py gate --event "$GITHUB_EVENT_NAME")
+            if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+              social=true
+            elif [[ "$GITHUB_EVENT_NAME" == "push" ]] && ! git diff --quiet HEAD^ HEAD -- social.py instagram-accounts.json .github/workflows/refresh.yml; then
+              social=true
+            fi
+          fi
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "social=$social" >> "$GITHUB_OUTPUT"
   build:
     needs: plan
     if: needs.plan.outputs.mode != 'skip'
@@ -38,8 +63,10 @@ jobs:
         with:
           ref: main
       - name: Snapshot catalogue before collection
+        if: env.MODE != 'social'
         run: python3 collection_updates.py begin --snapshot "$RUNNER_TEMP/catalogue.json"
       - name: Check tournament poster date and fee rules
+        if: env.MODE != 'social'
         run: python3 -m unittest test_pardus_posters test_collection_updates
       - name: Install lesson and tournament poster OCR
         if: env.MODE == 'regular'
@@ -56,6 +83,7 @@ jobs:
           echo "partial=$rc" >> "$GITHUB_OUTPUT"
       - name: Backfill ten years of public lessons
         id: history
+        if: env.MODE != 'social'
         continue-on-error: true
         env:
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
@@ -70,6 +98,7 @@ jobs:
         continue-on-error: true
         run: python3 history_thumbnails.py
       - name: Record six-hour additions
+        if: env.MODE != 'social'
         env:
           RECENT: ${{ steps.collect.outcome }}
           PARTIAL: ${{ steps.collect.outputs.partial }}
@@ -84,13 +113,13 @@ jobs:
         continue-on-error: true
         run: /usr/bin/python3 briefing.py
       - name: Collect public billiards social posts
-        if: env.MODE == 'regular'
+        if: needs.plan.outputs.social == 'true'
         run: python3 social.py
       - name: Save verified records and collection progress
         run: |
           git add -- archive.js history.js history-state.json.gz collection-updates.js thumbs/ briefing-data.js social-data.js pardus-poster-cache.json
           if ! git diff --cached --quiet; then
-            git -c user.name="Lesson archive" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "Refresh verified 3-cushion lessons"
+            git -c user.name="Lesson archive" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "Refresh archive data ($MODE)"
             git pull --rebase origin main
             git push origin HEAD:main
           fi
