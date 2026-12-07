@@ -1,0 +1,202 @@
+"""Refresh the public ranking tables and article previews used by the static site."""
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone, timedelta
+from html import unescape
+from html.parser import HTMLParser
+import json
+from pathlib import Path
+import re
+from urllib.parse import urljoin, urlsplit
+from urllib.request import Request, urlopen
+
+ROOT = Path(__file__).resolve().parent
+FILE = ROOT / "briefing-data.js"
+PREFIX = "window.HANDI_BRIEFING = "
+RANKS = {"PBA":"pba","LPBA":"pba?division=LPBA","KBF 남자":"kbf","KBF 여자":"kbf?division=WOMEN","UMB 남자":"world","UMB 여자":"ladies"}
+PUBLISHERS = {
+    "MK빌리어드뉴스": ("https://mkbn.mk.co.kr/", r"/news/[^/]+/\d+"),
+    "빌리어즈": ("https://www.thebilliards.kr/", r"/news/articleView\.html\?idxno=\d+"),
+    "큐스포츠": ("https://cuesports.kr/", r"/20\d{6}[^/?#]*/?"),
+}
+
+def read(url):
+    req = Request(url, headers={"User-Agent":"Mozilla/5.0 (compatible; HandiUp/1.0)"})
+    with urlopen(req, timeout=16) as response:
+        raw = response.read(4_000_000)
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return raw.decode("cp949", errors="replace")
+
+def plain(s):
+    return " ".join(unescape(re.sub(r"<[^>]+>", " ", s)).split())
+
+class Page(HTMLParser):
+    def __init__(self, html):
+        super().__init__()
+        self.meta = {}
+        self.links = []
+        self.feed(html)
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "meta":
+            self.meta[a.get("property") or a.get("name")] = a.get("content") or ""
+        if tag == "a" and a.get("href"):
+            self.links.append(a["href"])
+
+def ranking(key, route, now):
+    url = "https://records.bqu.kr/rankings/" + route
+    html = read(url)
+    table = re.search(r"<tbody\b[^>]*>(.*?)</tbody>", html, re.S | re.I)
+    rows = []
+    if table:
+        for row in re.findall(r"<tr\b[^>]*>(.*?)</tr>", table[1], re.S | re.I):
+            cells = [plain(v) for v in re.findall(r"<td\b[^>]*>(.*?)</td>", row, re.S | re.I)]
+            if len(cells)==3 and cells[0].isdigit() and cells[2].replace(",","").isdigit():
+                rows.append(cells)
+    edition = re.search(r"기준:\s*([0-9-]+)", html)
+    if not edition or not rows or rows[0][0] != "1":
+        raise ValueError("Ranking table unavailable: " + key)
+    return dict(url=url, edition=edition[1], checked=now, rows=rows)
+
+def topic(text):
+    for label, pattern in [("인터뷰","인터뷰|일문일답"),("산업·장비","당구대(?!회)|용품|신제품|브랜드|용구|큐 제작|후원 협약"),("프로당구","[LP]*PBA|프로당구|팀리그"),("국제대회","월드컵|세계선수권|UMB|세계3쿠션"),("국내·동호인","전국|동호인|협회장|연맹|체육회|도민체전|KBF|한국오픈")]:
+        if re.search(pattern, text, re.I):
+            return label
+    return "당구 소식"
+
+def articles(name, config, now, previous):
+    base, pattern = config
+    urls = []
+    for href in Page(read(base)).links:
+        url = urljoin(base, href).split("#")[0]
+        if urlsplit(url).netloc==urlsplit(base).netloc and re.fullmatch(pattern, url[len(base)-1:]) and url not in urls:
+            urls.append(url)
+    def article(url):
+        try:
+            p = Page(read(url)).meta
+            title = plain(p.get("og:title",""))
+            desc = plain(p.get("og:description") or p.get("description",""))
+            photo = urljoin(url, p.get("og:image","")) if p.get("og:image") else ""
+            if not title or not desc or urlsplit(photo).scheme not in ("http","https"):
+                return None
+            desc = desc[:110].strip()
+            if len(desc)==110: desc = desc.rsplit(" ",1)[0]+"…"
+            stamp = p.get("article:published_time") or p.get("datePublished") or p.get("pubdate") or ""
+            return dict(title=title,url=url,summary=desc,image=photo,date=stamp[:10],topic=topic(title))
+        except (ValueError,OSError):
+            return None
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        result = [v for v in pool.map(article,urls[:12]) if v]
+    if not result:
+        raise ValueError("No article previews: "+name)
+    by_url = {i["url"]:i for i in result}
+    for row in previous.get("items",[]):
+        by_url.setdefault(row["url"],row)
+    return dict(checked=now,items=list(by_url.values())[:24])
+
+def event(name,start,end,place,url,groups):
+    return dict(name=name,start=start,end=end,place=place,url=url,groups=groups)
+
+def tour(division):
+    url = "https://app.pbatour.org/mob/contest_new/admin/pba_info_lst.asp?playerType="+division
+    rows = []
+    for block in re.findall(r'<dl\b[^>]*>(.*?)</dl>',read(url),re.S|re.I):
+        name = re.search(r'<dd class="w_short strong">(.*?)<', block)
+        dates = re.search(r'(\d{4}-\d{2}-\d{2})\s*~\s*(\d{4}-\d{2}-\d{2})',block)
+        if name and dates:
+            rows.append(event(plain(name[1]),dates[1],dates[2],"",url,[division]))
+    return rows
+
+def international():
+    url = "https://www.umb-carom.org/calendar"
+    rows = []
+    year = None
+    for tr in re.findall(r'<tr\b[^>]*>(.*?)</tr>',read(url),re.S|re.I):
+        cells = [plain(v) for v in re.findall(r'<td\b[^>]*>(.*?)</td>',tr,re.S|re.I)]
+        if len(cells)==1 and re.fullmatch(r'[A-Za-z]+ \d{4}',cells[0]):
+            year = cells[0][-4:]
+        if not year or len(cells)!=5 or "3-cushion" not in cells[1].lower(): continue
+        if re.search(r'junior|youth|under.?(17|21|25)',cells[1],re.I): continue
+        d = re.fullmatch(r'(\d+)\s*(\w+)?\s*[-–]\s*(\d+)\s+(\w+)',cells[0])
+        if not d: continue
+        start = datetime.strptime(f"{d[1]} {d[2] or d[4]} {year}","%d %b %Y").date()
+        end = datetime.strptime(f"{d[3]} {d[4]} {year}","%d %b %Y").date()
+        groups = ["UMB 여자"] if re.search("Ladies|Women",cells[1],re.I) else ["UMB 오픈"] if "World Cup" in cells[1] else ["UMB 남자"]
+        rows.append(event(cells[1],start.isoformat(),end.isoformat(),cells[2],url,groups))
+    return rows
+
+def clubs():
+    base = "https://xn--2e0b78huaa.com"
+    links = [x for x in dict.fromkeys(Page(read(base+"/")).links) if re.fullmatch(r'/competitions/[a-zA-Z0-9]+/detail',x)]
+    result = []
+    for path in links[:12]:
+        html = read(base+path)
+        for block in re.findall(r'<script type="application/ld\+json">(.*?)</script>',html,re.S):
+            row = json.loads(block)
+            if row.get("@type")!="SportsEvent" or not row.get("startDate"): continue
+            def day(key):
+                return datetime.fromisoformat(row[key].replace("Z","+00:00")).astimezone(timezone(timedelta(hours=9))).date().isoformat()
+            place = row.get("location",{})
+            result.append(event(row["name"].strip(),day("startDate"),day("endDate") if row.get("endDate") else day("startDate"),(place.get("address",{}).get("addressLocality","")+" "+place.get("name","")).strip(),base+path,["당구장·동호인"]))
+    return result
+
+def calendar(key,now):
+    if key in ("PBA","LPBA"):
+        rows = tour(key)
+    elif key=="UMB":
+        rows = international()
+    elif key=="KBF":
+        rows = federation(now)
+    else:
+        rows = clubs()
+    if not rows: raise ValueError("No dated events: "+key)
+    return dict(checked=now,items=rows)
+
+def federation(now):
+    year = int(now[:4])
+    base = "https://kbfapp.cuesco.net"
+    html = read(base+"/competitions/?selYear="+str(year))
+    rows = {}
+    for block in re.findall(r'<div class="preiod">(.*?)</li>',html,re.S):
+        dateparts = re.search(r'class="month">([^<]+)</p>\s*<p>([^<]+)',block)
+        target = re.search(r'href="/competitions/pList\?pIdx=(\d+)[^"]*"><p class="title">(.*?)</p>',block,re.S)
+        place = re.search(r'class="place">([^<]+)',block)
+        if not dateparts or not target: continue
+        name = plain(target[2])
+        if re.search(r'포켓|스누커|잉글리시',name): continue
+        months, days = [re.findall(r'\d+',v) for v in dateparts.groups()]
+        if not days or not months: continue
+        try:
+            start = datetime(year,int(months[0]),int(days[0])).date().isoformat()
+            end = datetime(year,int(months[-1]),int(days[-1])).date().isoformat()
+        except ValueError:
+            continue
+        if end < start: continue
+        groups = ["KBF 지역"] if re.search(r'시장배|시군|도지사|군수배|회장배|충남|경기도',name) else ["KBF 대회"]
+        if target[1]=="6285": groups = ["KBF 남자","KBF 여자"]
+        url = base+"/competitions/pList?pIdx="+target[1]
+        rows[url] = event(name,start,end,plain(place[1]) if place else "",url,groups)
+    return list(rows.values())
+
+def main():
+    data = json.loads(FILE.read_text("utf-8")[len(PREFIX):].strip().removesuffix(";")) if FILE.exists() else {"ranks":{},"news":{}}
+    now = datetime.now(timezone(timedelta(hours=9))).isoformat(timespec="minutes")
+    tasks = [("ranks",k,ranking,(k,v,now)) for k,v in RANKS.items()]
+    tasks += [("news",k,articles,(k,v,now,data["news"].get(k,{}))) for k,v in PUBLISHERS.items()]
+    data.setdefault("calendar",{})
+    tasks += [("calendar",k,calendar,(k,now)) for k in ("PBA","LPBA","KBF","UMB","대대당구")]
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        jobs = [(kind,k,pool.submit(fn,*args)) for kind,k,fn,args in tasks]
+        for kind,k,job in jobs:
+            try:
+                data[kind][k] = job.result()
+                print(k,len(data[kind][k].get("rows") or data[kind][k]["items"]))
+            except (ValueError,OSError) as error:
+                print("Keeping last data:",k,error)
+    tmp = FILE.with_suffix(".tmp")
+    tmp.write_text(PREFIX+json.dumps(data,ensure_ascii=False,separators=(",",":"))+";\n",encoding="utf-8")
+    tmp.replace(FILE)
+
+if __name__ == "__main__":
+    main()

@@ -123,6 +123,40 @@ def plausible(title,channel):
     if not context and "3쿠션" in channel and tags(clean,TOPICS): context = True
     return bool(context and (TEACH.search(clean) or (specific and tags(clean,TOPICS))))
 
+def public_stats(player, key):
+    details = player.get("videoDetails", {})
+    if details.get("videoId") != key:
+        return {}
+    result = {}
+    for source, field in (("viewCount", "views"), ("lengthSeconds", "seconds")):
+        value = str(details.get(source, ""))
+        if re.fullmatch(r"[0-9]+", value) and (field == "views" or int(value) > 0):
+            result[field] = int(value)
+    return result
+
+def refresh_stats(records, limit):
+    if not records or cooldown.is_set():
+        return
+    checked = datetime.now(KST).isoformat(timespec="seconds")
+    candidates = sorted(records.values(), key=lambda item: (item.get("statsAttempt", ""), item["id"]))[:limit]
+    def read(item):
+        key = item["id"]
+        html = fetch("https://www.youtube.com/watch?v="+key+"&hl=ko").decode()
+        return public_stats(data_var(html, "ytInitialPlayerResponse"), key)
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        tasks = {pool.submit(read, item): item for item in candidates}
+        for job in as_completed(tasks):
+            item = tasks[job]
+            if not cooldown.is_set():
+                item["statsAttempt"] = checked
+            try:
+                stats = job.result()
+            except (ValueError, OSError, RuntimeError):
+                continue
+            item.update(stats)
+            if "views" in stats:
+                item["viewsChecked"] = checked
+
 def inspect_video(key,start,end,baseline):
     if not ID.fullmatch(key): return None
     html = fetch("https://www.youtube.com/watch?v="+key+"&hl=ko").decode()
@@ -149,7 +183,7 @@ def inspect_video(key,start,end,baseline):
     shots,topics = tags(title,SHOTS),tags(title,TOPICS)
     if not shots and not topics: topics = ["종합 레슨"]
     return dict(id=key,title=title,channel=channel,channelId=d["channelId"],format=form,
-                published=posted.isoformat(),seconds=seconds,shots=shots,topics=topics,caption="")
+                published=posted.isoformat(),shots=shots,topics=topics,caption="",**public_stats(p,key))
 
 def enrich(item,base):
     key = item["id"]
@@ -251,6 +285,7 @@ def collect(history,asof):
             if idx%100==0: print("Verified",idx,"/",len(tasks),"accepted",len(records),flush=True)
     for key in seed.keys() & records.keys(): records[key]["tagReview"]="manual"
     windows_ocr(records)
+    refresh_stats(records, 50)
     now = datetime.now(KST).isoformat(timespec="seconds")
     out = {"checked":now,"lastSuccess":last if errors else now,"added":len(new),"mode":"history" if history else "recent",
            "errors":errors,"pending":pending,"retryAt":retry_at,"discoveredThrough":discovered_through,
