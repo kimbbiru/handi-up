@@ -1,0 +1,26 @@
+name: Import verified archive
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/refresh.yml]
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Import the verified release files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bundle="$RUNNER_TEMP/handi-up.zip"
+          gh api repos/kimbbiru/handi-up/git/blobs/72af18ed4a14f7211f0692c5108d3ac618642b07 --jq .content | base64 -d > "$bundle"
+          echo "75da5a15b302f6107d5d9e0583d4605b98f84ad1771c44f673d934591d8ec78e  $bundle" | sha256sum -c -
+          unzip -oq "$bundle" -x '.github/*'
+          git add -- README.md *.js *.py *.cjs *.png *.css *.html *.webmanifest thumbs/
+          if ! git diff --cached --quiet; then
+            git -c user.name="Lesson archive" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "Import the 3-cushion lesson archive"
+            git push origin HEAD:main
+          fi
