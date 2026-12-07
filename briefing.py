@@ -101,11 +101,28 @@ def event(name,start,end,place,url,groups):
 def tour(division):
     url = "https://app.pbatour.org/mob/contest_new/admin/pba_info_lst.asp?playerType="+division
     rows = []
-    for block in re.findall(r'<dl\b[^>]*>(.*?)</dl>',read(url),re.S|re.I):
+    markup = re.sub(r'<!--.*?-->', '', read(url), flags=re.S)
+    for href,block in re.findall(r'<a\s+href="([^"]+)"[^>]*>\s*<dl\b[^>]*>(.*?)</dl>',markup,re.S|re.I):
         name = re.search(r'<dd class="w_short strong">(.*?)<', block)
         dates = re.search(r'(\d{4}-\d{2}-\d{2})\s*~\s*(\d{4}-\d{2}-\d{2})',block)
         if name and dates:
-            rows.append(event(plain(name[1]),dates[1],dates[2],"",url,[division]))
+            source = urljoin(url,href)
+            venue = ""
+            if re.fullmatch(r'/mob/contest_new/admin/contest_result_sur\.asp\?TourCode=\d+',href):
+                try:
+                    detail = read(source)
+                    info = next((h for h in Page(detail).links if re.fullmatch(r'/mob/contest_new/admin/contest_info\.asp\?TourCode=\d+',h) and h.split("=",1)[1]==href.split("=",1)[1]),None)
+                    if info:
+                        source = urljoin(url,info)
+                        match = re.search(r'<span>\s*장소\s*</span>\s*<p>(.*?)</p>',read(source),re.S)
+                        venue = plain(match[1]) if match else ""
+                except OSError:
+                    pass
+            row = event(plain(name[1]),dates[1],dates[2],venue,source,[division])
+            row["entryPortal"] = "https://www.pbatour.org/ko/pba/apply/index"
+            if href.split("=",1)[-1] in ("275","276"):
+                row["entryUntil"] = "2026-11-20"
+            rows.append(row)
     return rows
 
 def international():
@@ -123,7 +140,13 @@ def international():
         start = datetime.strptime(f"{d[1]} {d[2] or d[4]} {year}","%d %b %Y").date()
         end = datetime.strptime(f"{d[3]} {d[4]} {year}","%d %b %Y").date()
         groups = ["UMB 여자"] if re.search("Ladies|Women",cells[1],re.I) else ["UMB 오픈"] if "World Cup" in cells[1] else ["UMB 남자"]
-        rows.append(event(cells[1],start.isoformat(),end.isoformat(),cells[2],url,groups))
+        row = event(cells[1],start.isoformat(),end.isoformat(),cells[2],url,groups)
+        if start.isoformat()=="2026-12-06" and "HURGHADA" in cells[2].upper():
+            row.update(place="이집트 후르가다 · Stella Gardens Resort & Spa",
+                       url="https://www.umb-carom.org/events/308",
+                       entryUrl="https://files.umb-carom.org/Uploads/-1723730479WC%20Hurghada%202026_%20General%20Information_fixed.pdf",
+                       entryUntil="2026-11-16")
+        rows.append(row)
     return rows
 
 def clubs():
@@ -138,7 +161,11 @@ def clubs():
             def day(key):
                 return datetime.fromisoformat(row[key].replace("Z","+00:00")).astimezone(timezone(timedelta(hours=9))).date().isoformat()
             place = row.get("location",{})
-            result.append(event(row["name"].strip(),day("startDate"),day("endDate") if row.get("endDate") else day("startDate"),(place.get("address",{}).get("addressLocality","")+" "+place.get("name","")).strip(),base+path,["당구장·동호인"]))
+            item = event(row["name"].strip(),day("startDate"),day("endDate") if row.get("endDate") else day("startDate"),(place.get("address",{}).get("addressLocality","")+" "+place.get("name","")).strip(),base+path,["당구장·동호인"])
+            apply_path = path.removesuffix("/detail")+"/apply"
+            if apply_path in Page(html).links:
+                item["entryUrl"] = base+apply_path
+            result.append(item)
     return result
 
 def calendar(key,now):
@@ -199,6 +226,9 @@ def federation(now):
         if re.search(r'디비전|생활체육',name): audiences.append("동호인 참가")
         row = event(name,start,end,plain(place[1]) if place else "",url,list(dict.fromkeys(groups)) or ["KBF 대회"])
         row["audiences"] = sorted(set(audiences))
+        if target[1]=="6285":
+            row["entryUrl"] = "https://result.sports.or.kr/BI/INF101.do"
+            row["entryUntil"] = "2026-11-30"
         rows[url] = row
     return list(rows.values())
 
