@@ -164,7 +164,7 @@ def federation(now):
         place = re.search(r'class="place">([^<]+)',block)
         if not dateparts or not target: continue
         name = plain(target[2])
-        if re.search(r'포켓|스누커|잉글리시',name): continue
+        if re.search(r'포켓|스누커|잉글리시|1쿠션',name) and "3쿠션" not in name: continue
         months, days = [re.findall(r'\d+',v) for v in dateparts.groups()]
         if not days or not months: continue
         try:
@@ -173,10 +173,33 @@ def federation(now):
         except ValueError:
             continue
         if end < start: continue
-        groups = ["KBF 지역"] if re.search(r'시장배|시군|도지사|군수배|회장배|충남|경기도',name) else ["KBF 대회"]
-        if target[1]=="6285": groups = ["KBF 남자","KBF 여자"]
         url = base+"/competitions/pList?pIdx="+target[1]
-        rows[url] = event(name,start,end,plain(place[1]) if place else "",url,groups)
+        if url in rows: continue
+        groups = []
+        audiences = []
+        try:
+            details = read(url)
+        except OSError:
+            details = ""
+        divisions = re.findall(r'href="/competitions/info[^"]*"[^>]*>\s*\[([^\]]+)\]',details)
+        for d in divisions:
+            if re.search(r'포켓|스누커|잉글리시|1쿠션',d): continue
+            if "생활체육" in d or "동호인" in d: audiences.append("동호인 참가")
+            if "전문" not in d: continue
+            audiences.append("선수 출전")
+            for gender in ("남자","여자"):
+                if gender[0] in d: groups.append("KBF "+gender)
+        # The federation platform lists only the recreational draws for this mixed event.
+        # The host's published entry notice also lists professional divisions.
+        if target[1]=="6285":
+            groups.extend(["KBF 남자","KBF 여자"])
+            audiences.append("선수 출전")
+        if re.search(r'시장배|도지사|군수배|(?:충남|경기|진도|서울).*연맹회장배',name):
+            groups.extend(["KBF 지역","지역 협회"])
+        if re.search(r'디비전|생활체육',name): audiences.append("동호인 참가")
+        row = event(name,start,end,plain(place[1]) if place else "",url,list(dict.fromkeys(groups)) or ["KBF 대회"])
+        row["audiences"] = sorted(set(audiences))
+        rows[url] = row
     return list(rows.values())
 
 def main():

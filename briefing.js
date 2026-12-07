@@ -75,10 +75,10 @@ function scheduleView(data,out){
  function display(){
   const category=infoState.schedule;
   const selected=events.filter(e=>{
-   const amateur=e.groups.some(g=>["KBF 지역","지역 협회","당구장·동호인"].includes(g));
+   const audiences=e.audiences|| (e.groups.includes("당구장·동호인")?["동호인 참가"]:e.groups.some(g=>/^(L?PBA|UMB)/.test(g))?["선수 출전"]:[]);
    return (category==="전체"||e.groups.includes(category)||category.startsWith("UMB")&&e.groups.includes("UMB 오픈"))
     && (infoState.period==="전체"||(infoState.period==="지난 대회"?e.end<today:e.end>=today))
-    && (infoState.purpose==="전체"||infoState.purpose==="관람"||(infoState.purpose==="동호인 참가"?amateur:!amateur))
+    && (infoState.purpose==="전체"||infoState.purpose==="관람"||audiences.includes(infoState.purpose))
     && (e.name+" "+e.place).toLowerCase().includes(infoState.region.trim().toLowerCase());
   }).sort((a,b)=>infoState.period==="지난 대회"?b.start.localeCompare(a.start):a.start.localeCompare(b.start));
   list.replaceChildren();
