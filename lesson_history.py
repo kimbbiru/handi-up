@@ -156,8 +156,13 @@ def main():
         atomic(STATE,gzip.compress(packed(state),mtime=0))
     if args.metrics_only:
         if os.environ.get("YOUTUBE_API_KEY"):
-            from youtube_history_api import refresh_metrics
-            refresh_metrics(os.environ["YOUTUBE_API_KEY"],library,base,upper)
+            from youtube_history_api import ApiError, LIMITS, refresh_metrics, with_checkpoint
+            request_api = with_checkpoint(os.environ["YOUTUBE_API_KEY"], state.setdefault("official", {}))
+            try:
+                refresh_metrics(request_api,library,base,upper)
+            except ApiError as exc:
+                if str(exc) not in LIMITS:
+                    raise
             save()
             if known.get("lessons"):
                 atomic(c.OUTPUT,c.PREFIX.encode()+packed(known)+b";\n")

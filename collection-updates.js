@@ -1,0 +1,1 @@
+window.HANDI_UPDATES = {"windows":[{"start":"2026-12-07T21:17+09:00","short":16933,"long":13644,"checked":"2026-12-08T01:49+09:00","status":"initial"}],"pauses":[{"scope":"search","until":"2026-12-08T02:03:59+09:00","reason":"rateLimitExceeded"},{"scope":"html","until":"2026-12-08T02:16:50.956080+09:00","reason":"429"}],"lastRegularWindow":"2026-12-07T21:17+09:00"};

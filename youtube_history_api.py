@@ -3,7 +3,9 @@ import json
 import re
 import time
 from calendar import monthrange
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, time as civil_time
+from email.utils import parsedate_to_datetime
+from zoneinfo import ZoneInfo
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlencode, urlparse
 from urllib.request import Request, urlopen
@@ -11,8 +13,53 @@ from urllib.request import Request, urlopen
 import collect as c
 
 
+LIMITS = {"quotaExceeded", "dailyLimitExceeded", "rateLimitExceeded", "userRateLimitExceeded", "429"}
+
+
 class ApiError(Exception):
-    pass
+    def __init__(self, reason, retry_after=None):
+        super().__init__(reason)
+        self.retry_after = retry_after
+
+
+def resume_time(reason, header, attempts, now):
+    if header:
+        try:
+            return now + timedelta(seconds=max(1, int(header)))
+        except ValueError:
+            try:
+                return max(now, parsedate_to_datetime(header).astimezone(c.KST))
+            except (ValueError, TypeError, OverflowError):
+                pass
+    if reason in {"quotaExceeded", "dailyLimitExceeded"}:
+        pacific = ZoneInfo("America/Los_Angeles")
+        tomorrow = now.astimezone(pacific).date() + timedelta(days=1)
+        return datetime.combine(tomorrow, civil_time.min, pacific).astimezone(c.KST)
+    return now + timedelta(minutes=min(360, 15 * 2 ** min(5, attempts - 1)))
+
+
+def with_checkpoint(key, api):
+    pauses = api.setdefault("cooldowns", {})
+
+    def request(endpoint, **params):
+        group = "search" if endpoint == "search" else "data"
+        now = datetime.now(c.KST)
+        wait = pauses.get(group)
+        if wait and now < datetime.fromisoformat(wait["until"]):
+            raise ApiError(wait["reason"])
+        try:
+            result = get(key, endpoint, **params)
+        except ApiError as exc:
+            reason = str(exc)
+            if reason in LIMITS:
+                tries = wait["attempts"] + 1 if wait else 1
+                until = resume_time(reason, exc.retry_after, tries, now)
+                pauses[group] = dict(reason=reason, since=now.isoformat(), until=until.isoformat(), attempts=tries)
+            raise
+        pauses.pop(group, None)
+        return result
+
+    return request
 
 
 def get(key, endpoint, **params):
@@ -26,7 +73,9 @@ def get(key, endpoint, **params):
             reason = json.load(exc)["error"]["errors"][0]["reason"]
         except (KeyError, IndexError, ValueError):
             reason = str(exc.code)
-        raise ApiError(reason) from None
+        if exc.code == 429 and reason not in LIMITS:
+            reason = "429"
+        raise ApiError(reason, exc.headers.get("Retry-After")) from None
 
 
 def duration(value):
@@ -37,7 +86,7 @@ def duration(value):
     return hours * 3600 + minutes * 60 + seconds
 
 
-def refresh_metrics(key, library, base, upper):
+def refresh_metrics(request, library, base, upper):
     stale = (upper - timedelta(days=27)).isoformat()
     rows = dict(library)
     rows.update(base)
@@ -46,7 +95,7 @@ def refresh_metrics(key, library, base, upper):
     candidates = candidates[:4000]
     for i in range(0, len(candidates), 50):
         batch = {r["id"]: r for r in candidates[i:i + 50]}
-        data = get(key, "videos", part="statistics,contentDetails", id=",".join(batch))
+        data = request("videos", part="statistics,contentDetails", id=",".join(batch))
         for item in data.get("items", []):
             row = batch[item["id"]]
             views = item.get("statistics", {}).get("viewCount")
@@ -61,6 +110,7 @@ def refresh_metrics(key, library, base, upper):
 
 def run(key, state, library, base, rejected, lower, upper, relevant, queries, save):
     api = state.setdefault("official", {})
+    request = with_checkpoint(key, api)
     pages = api.setdefault("pages", {})
     page_counts = api.setdefault("pageCounts", {})
     channels = api.setdefault("channels", {})
@@ -81,7 +131,7 @@ def run(key, state, library, base, rejected, lower, upper, relevant, queries, sa
         ids = list(pending)[:50]
         if not ids:
             return
-        response = get(key, "videos", part="snippet,statistics,contentDetails,status", id=",".join(ids))
+        response = request("videos", part="snippet,statistics,contentDetails,status", id=",".join(ids))
         for item in response.get("items", []):
             vid, snippet = item["id"], item["snippet"]
             day = datetime.fromisoformat(snippet["publishedAt"].replace("Z", "+00:00")).astimezone(c.KST).date()
@@ -110,7 +160,7 @@ def run(key, state, library, base, rejected, lower, upper, relevant, queries, sa
 
     def page(task, endpoint, params, form):
         try:
-            data = get(key, endpoint, pageToken=pages.get(task), maxResults=50, **params)
+            data = request(endpoint, pageToken=pages.get(task), maxResults=50, **params)
         except ApiError as exc:
             if str(exc) == "playlistNotFound":
                 pages[task] = False
@@ -144,7 +194,7 @@ def run(key, state, library, base, rejected, lower, upper, relevant, queries, sa
                 if pages.get(playlist) is not False:
                     continue  # The initial scan includes recent uploads.
                 try:
-                    data = get(key, "playlistItems", part="snippet", playlistId=playlist, maxResults=50)
+                    data = request("playlistItems", part="snippet", playlistId=playlist, maxResults=50)
                 except ApiError as exc:
                     if str(exc) != "playlistNotFound":
                         raise
@@ -188,13 +238,13 @@ def run(key, state, library, base, rejected, lower, upper, relevant, queries, sa
                     break
         save()
     except ApiError as exc:
-        if str(exc) not in ("quotaExceeded", "dailyLimitExceeded", "rateLimitExceeded", "userRateLimitExceeded"):
+        if str(exc) not in LIMITS:
             save()
             raise
         search_quota = False
         print("Historical search quota reached, retaining search cursors.")
     try:
-        refresh_metrics(key, library, base, upper)
+        refresh_metrics(request, library, base, upper)
         retry = state.get("retryAt")
         if not retry or datetime.fromisoformat(retry) <= checked_at:
             for vid in list(unresolved)[:24]:
@@ -234,7 +284,7 @@ def run(key, state, library, base, rejected, lower, upper, relevant, queries, sa
                 save()
                 print("Upload scan", iterations, "pages/batches;", len(library), "lessons", flush=True)
     except ApiError as exc:
-        if str(exc) not in ("quotaExceeded", "dailyLimitExceeded", "rateLimitExceeded", "userRateLimitExceeded"):
+        if str(exc) not in LIMITS:
             raise
         print("Official API paused:", str(exc))
     finally:

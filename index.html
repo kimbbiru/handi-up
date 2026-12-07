@@ -6,7 +6,7 @@
   <link rel="stylesheet" href="style.css">
   <meta name="theme-color" content="#101619">
   <link rel="manifest" href="./app.webmanifest"><link rel="apple-touch-icon" href="./icon-192.png">
-  <script defer src="lessons.js"></script><script defer src="history.js"></script><script defer src="archive.js"></script><script defer src="runtime.js"></script><script defer src="briefing-data.js"></script><script defer src="briefing.js"></script><script defer src="app.js"></script>
+  <script defer src="lessons.js"></script><script defer src="history.js"></script><script defer src="archive.js"></script><script defer src="collection-updates.js"></script><script defer src="runtime.js"></script><script defer src="briefing-data.js"></script><script defer src="briefing.js"></script><script defer src="app.js"></script>
 </head>
 <body>
   <header><div class="bar"><a class="brand" href="#short" aria-label="나혼자만핸디업 숏폼 레슨관"><i aria-hidden="true"></i>나혼자만핸디업</a>
@@ -18,6 +18,10 @@
     <section class="hero" aria-labelledby="heroTitle">
       <div class="heroText"><div class="eyebrow">THREE CUSHION <span>/</span> LESSON ARCHIVE</div><h1 id="heroTitle">3쿠션 레슨<br><em>아카이브</em></h1><p id="heroMeta"></p><button type="button" id="heroAction" class="primary">채널별 레슨 보기 &nbsp; ↓</button></div>
     </section>
+    <details id="sync"><summary><b>6시간 수집 기록</b> <span id="syncLine"></span></summary><div class="syncBody">
+      <p id="syncDetail"></p><p id="retryStatus" role="status"></p>
+      <div class="updateScroll"><table class="updateTable"><caption>한국시간 구간별 아카이브에 처음 추가된 영상</caption><thead><tr><th scope="col">구간 시작</th><th scope="col">숏폼</th><th scope="col">롱폼</th><th scope="col">수집 상태</th></tr></thead><tbody id="updateRows"></tbody></table></div>
+      <button id="reread" type="button" class="chip">수집 결과 다시 읽기</button><span id="readStatus" role="status"></span></div></details>
     <div class="layout" id="library">
       <section class="library" aria-labelledby="shelfTitle">
         <div class="sectionTop"><h2 id="shelfTitle"></h2><label class="search"><span aria-hidden="true">⌕</span><input id="q" type="search" aria-label="제목, 태그, 유튜버 검색" placeholder="제목, 태그, 유튜버 검색"></label></div>
@@ -26,7 +30,6 @@
         <div id="filters"></div></div></details><div class="listTop"><span id="count" role="status"></span><button id="reset" class="linkBtn" hidden>필터 초기화</button></div>
         <div id="cards"></div><div id="empty" hidden></div>
       </section></div>
-    <details id="sync"><summary><b>레슨 업데이트</b> <span id="syncLine"></span></summary><div class="syncBody"><p id="syncDetail"></p><p>수집기는 공개 레슨을 찾아 유튜브 영상 ID가 같은 항목을 한 번만 등록합니다.</p><button id="reread" type="button" class="chip">수집 결과 다시 읽기</button><span id="readStatus" role="status"></span></div></details>
   </main>
   <footer><b>나혼자만핸디업</b><span>3쿠션 레슨 아카이브</span></footer>
   <dialog id="editor" aria-labelledby="formTitle"><form id="form"><div class="formHead"><h2 id="formTitle">영상 등록</h2><button type="button" id="close" aria-label="닫기">×</button></div>

@@ -380,28 +380,32 @@ window.addEventListener("storage",event => {
 $("year").onchange = () => { selection.year=$("year").value; render(); };
 const stamp = value => new Intl.DateTimeFormat("ko-KR",{timeZone:"Asia/Seoul",month:"short",day:"numeric",hour:"2-digit",minute:"2-digit",hour12:false}).format(new Date(value));
 function syncDisplay() {
-  const a = window.HANDI_ARCHIVE;
-  if (!a) { $("syncLine").textContent="수집 목록을 읽지 못했습니다."; return; }
-  const checked = new Date(a.checked);
-  const next = new Date(checked);
-  next.setUTCMinutes(17,0,0); next.setUTCHours(6*Math.floor(next.getUTCHours()/6));
-  if (next <= checked) next.setUTCHours(next.getUTCHours()+6);
-  const scheduled = window.HANDI_SCHEDULED === true;
-  $("syncLine").textContent = (a.errors.length ? "일부 조회 실패 · " : "")+"최근 확인 "+stamp(checked)+" · "+(a.mode==="history"?"과거 레슨 추가 ":"신규 ")+a.added+"개";
-  $("syncDetail").textContent = scheduled
-    ? "6시간마다 확인합니다. "+(Date.now()>next.getTime()+3600000 ? "예정 시각이 지났습니다. 마지막 결과 기준 " : "다음 확인 예정 ")+stamp(next)+" (한국시간)."
-    : "6시간 자동 수집을 준비했습니다. 수집기를 활성화하면 다음 확인 시각이 표시됩니다.";
-  const pending = Object.keys(a.pending || {}).filter(id=>!starter.has(id)).length;
-  const historyCount = window.HANDI_HISTORY?.length || 0;
-  if (historyCount) $("syncDetail").textContent += " 지난 10년 공개 레슨 수집분 "+historyCount.toLocaleString("ko-KR")+"편.";
-  if (pending) $("syncDetail").textContent += " 신규 목록 원본 확인 대기 "+pending+"개.";
+  const report = window.HANDI_UPDATES;
+  const rows = report?.windows || [];
+  const latest = rows[0];
+  const count = n => "+" + n.toLocaleString("ko-KR") + "편";
+  $("syncLine").textContent = latest ? stamp(latest.start)+" 구간 · 숏폼 "+count(latest.short)+" · 롱폼 "+count(latest.long) : "아직 집계된 기록이 없습니다.";
+  $("syncDetail").textContent = "정기 수집은 한국시간 03:17 · 09:17 · 15:17 · 21:17입니다. 같은 구간의 자동 재개분도 합산합니다.";
+  const scope = {search:"영상 검색", data:"영상·채널 정보", html:"원본 페이지"};
+  $("retryStatus").textContent = (report?.pauses || []).map(p=>
+    scope[p.scope]+" 호출 제한 · "+stamp(p.until)+" 이후 저장 지점부터 자동 재시도"
+  ).join(" / ");
+  const labels = {checked:"확인 완료", limited:"호출 제한", partial:"일부 확인", initial:"초기 자료 포함"};
+  $("updateRows").replaceChildren(...rows.map(entry=>{
+    const tr = element("tr");
+    const date = element("th","",stamp(entry.start));
+    date.scope = "row";
+    const status = (entry.initial && entry.status !== "initial" ? "초기 자료 포함 · " : "") + (labels[entry.status] || "확인 중");
+    tr.append(date,element("td","",count(entry.short)),element("td","",count(entry.long)),element("td","",status));
+    return tr;
+  }));
 }
 let refreshing = false;
 async function refreshArchive() {
   refreshScheduleIfDue();
   if (refreshing) return;
   refreshing=true;
-  const results=await Promise.all(["archive.js","history.js"].map(file=>new Promise(resolve=>{
+  const results=await Promise.all(["archive.js","history.js","collection-updates.js"].map(file=>new Promise(resolve=>{
     const script=document.createElement("script");script.src=file+"?refresh="+Date.now();
     for(const type of ["load","error"])script.addEventListener(type,()=>{script.remove();resolve(type==="load");},{once:true});
     document.head.append(script);

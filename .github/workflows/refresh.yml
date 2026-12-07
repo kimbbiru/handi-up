@@ -2,6 +2,7 @@ name: Collect lessons and publish the archive
 on:
   schedule:
     - cron: '17 */6 * * *'
+    - cron: '2,32 * * * *'
   workflow_dispatch:
   push:
     branches: [main]
@@ -11,54 +12,90 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+      - id: plan
+        run: echo "mode=$(python3 collection_updates.py gate --event "$GITHUB_EVENT_NAME")" >> "$GITHUB_OUTPUT"
   build:
+    needs: plan
+    if: needs.plan.outputs.mode != 'skip'
+    env:
+      MODE: ${{ needs.plan.outputs.mode }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
       pages: read
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: main
+      - name: Snapshot catalogue before collection
+        run: python3 collection_updates.py begin --snapshot "$RUNNER_TEMP/catalogue.json"
       - name: Check tournament poster date and fee rules
-        run: python3 -m unittest test_pardus_posters
+        run: python3 -m unittest test_pardus_posters test_collection_updates
       - name: Install lesson and tournament poster OCR
-        if: github.event_name != 'push'
+        if: env.MODE == 'regular'
         run: sudo apt-get update -qq && sudo apt-get install -y tesseract-ocr tesseract-ocr-kor tesseract-ocr-eng python3-pil
       - name: Collect new public lessons
-        if: github.event_name != 'push'
+        if: env.MODE == 'regular'
         id: collect
+        continue-on-error: true
         shell: bash
         run: |
           rc=0
           python3 collect.py || rc=$?
           if [[ "$rc" != 0 && "$rc" != 2 ]]; then exit "$rc"; fi
           echo "partial=$rc" >> "$GITHUB_OUTPUT"
-          /usr/bin/python3 briefing.py
       - name: Backfill ten years of public lessons
         id: history
         continue-on-error: true
         env:
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
         run: |
-          if [ "$GITHUB_EVENT_NAME" = push ]; then
+          if [ "$MODE" = publish ]; then
             python3 lesson_history.py --metrics-only
           else
             python3 lesson_history.py --scopes 8 --videos 450
           fi
       - name: Read lesson thumbnail tags
-        if: github.event_name != 'push'
+        if: env.MODE == 'regular'
+        continue-on-error: true
         run: python3 history_thumbnails.py
+      - name: Record six-hour additions
+        env:
+          RECENT: ${{ steps.collect.outcome }}
+          PARTIAL: ${{ steps.collect.outputs.partial }}
+          HISTORY: ${{ steps.history.outcome }}
+        run: |
+          options=()
+          if [[ "$RECENT" = failure || "$HISTORY" = failure || "$PARTIAL" = 2 ]]; then options+=(--partial); fi
+          python3 collection_updates.py finish --mode "$MODE" --snapshot "$RUNNER_TEMP/catalogue.json" "${options[@]}"
+      - name: Collect news, rankings and tournaments
+        id: briefing
+        if: env.MODE == 'regular'
+        continue-on-error: true
+        run: /usr/bin/python3 briefing.py
       - name: Save verified records and collection progress
         run: |
-          git add -- archive.js history.js history-state.json.gz thumbs/ briefing-data.js pardus-poster-cache.json
+          git add -- archive.js history.js history-state.json.gz collection-updates.js thumbs/ briefing-data.js pardus-poster-cache.json
           if ! git diff --cached --quiet; then
             git -c user.name="Lesson archive" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "Refresh verified 3-cushion lessons"
-            git push
+            git pull --rebase origin main
+            git push origin HEAD:main
           fi
       - uses: actions/configure-pages@v5
       - name: Assemble website
         run: |
           mkdir site
-          cp index.html app.js archive.js history.js lessons.js briefing.js briefing-data.js style.css app.webmanifest icon-192.png icon-512.png sw.js site/
+          cp index.html app.js archive.js history.js lessons.js collection-updates.js briefing.js briefing-data.js style.css app.webmanifest icon-192.png icon-512.png sw.js site/
           cp -R thumbs site/
           echo 'window.HANDI_SCHEDULED = true;' > site/runtime.js
       - uses: actions/upload-pages-artifact@v4
@@ -69,6 +106,8 @@ jobs:
       pages_artifact: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
       partial: ${{ steps.collect.outputs.partial }}
       history_result: ${{ steps.history.outcome }}
+      recent_result: ${{ steps.collect.outcome }}
+      briefing_result: ${{ steps.briefing.outcome }}
   deploy:
     needs: build
     runs-on: ubuntu-latest
@@ -84,5 +123,5 @@ jobs:
         with:
           artifact_name: ${{ needs.build.outputs.pages_artifact }}
       - name: Report incomplete source checks
-        if: needs.build.outputs.partial == '2' || needs.build.outputs.history_result == 'failure'
+        if: needs.build.outputs.partial == '2' || needs.build.outputs.history_result == 'failure' || needs.build.outputs.recent_result == 'failure' || needs.build.outputs.briefing_result == 'failure'
         run: exit 2
