@@ -1,0 +1,6 @@
+{
+  "id":"./", "name":"나혼자만핸디업 · 3쿠션 레슨", "short_name":"나혼자만핸디업",
+  "lang":"ko", "start_url":"./index.html", "scope":"./", "display":"standalone",
+  "background_color":"#f7f9f4", "theme_color":"#185f48",
+  "icons":[{"src":"./icon-192.png","sizes":"192x192","type":"image/png"},{"src":"./icon-512.png","sizes":"512x512","type":"image/png"}]
+}
