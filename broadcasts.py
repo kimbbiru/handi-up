@@ -12,7 +12,7 @@ from pathlib import Path
 from urllib.parse import quote, urlencode
 
 from collect import KST, data_var, walk
-from youtube_history_api import get as youtube_api
+from youtube_history_api import with_checkpoint
 
 ROOT = Path(__file__).resolve().parent
 CHANNELS = {
@@ -118,8 +118,8 @@ def leagues(event, title, owner):
     return ["기타"]
 
 
-def youtube_row(vid, title, owner, day="", description=""):
-    if not ID.fullmatch(vid) or EXCLUDE.search(title) or not MATCH.search(title):
+def youtube_row(vid, title, owner, day="", description="", confirmed_stream=False):
+    if not ID.fullmatch(vid) or EXCLUDE.search(title) or not (MATCH.search(title) or confirmed_stream and EVENT_WORD.search(title)):
         return None
     event = event_name(title, day, owner, description)
     if not event:
@@ -195,8 +195,14 @@ def soop_replays(game):
 
 @lru_cache(maxsize=12)
 def recent_uploads(cid, slot):
-    return youtube_api(os.environ["YOUTUBE_API_KEY"], "playlistItems", part="contentDetails",
+    return api_request()("playlistItems", part="contentDetails",
                        playlistId="UU"+cid[2:], maxResults=12)
+
+
+@lru_cache(maxsize=1)
+def api_request():
+    from collection_updates import load_state
+    return with_checkpoint(os.environ["YOUTUBE_API_KEY"], load_state().get("official", {}))
 
 
 @lru_cache(maxsize=15)
@@ -248,7 +254,7 @@ def collect(mode, previous=None):
         if status != target:
             continue
         day = datetime.now(KST).date().isoformat() if live else ""
-        r = youtube_row(vid,title,owner,day)
+        r = youtube_row(vid,title,owner,day,confirmed_stream=live)
         if r and (live or r["id"] not in rows):
             rows[r["id"]] = r
 
@@ -259,12 +265,12 @@ def collect(mode, previous=None):
             def uploads():
                 if live:
                     return recent_uploads(cid, int(time.time()//600))
-                return youtube_api(key,"playlistItems",part="contentDetails",playlistId="UU"+cid[2:],maxResults=50)
+                return api_request()("playlistItems",part="contentDetails",playlistId="UU"+cid[2:],maxResults=50)
             for item in (attempt(handle+" 업로드", uploads) or {}).get("items",[]):
                 candidates.setdefault(item["contentDetails"]["videoId"],("",owner,"pending"))
         if not live and DISABILITY in errors:
             def disability_search():
-                return youtube_api(key,"search",part="snippet",type="video",q=DISABILITY,maxResults=35,order="relevance")
+                return api_request()("search",part="snippet",type="video",q=DISABILITY,maxResults=35,order="relevance")
             for item in (attempt("장애인 대회 검색",disability_search) or {}).get("items",[]):
                 if "장애" in item["snippet"]["title"]:
                     candidates.setdefault(item["id"]["videoId"],("",item["snippet"]["channelTitle"],"pending"))
@@ -275,7 +281,7 @@ def collect(mode, previous=None):
         ids = [v for v,(_,_,s) in candidates.items() if not live or s!="replay"]
         for i in range(0,len(ids),50):
             def details():
-                return youtube_api(key,"videos",part="snippet,liveStreamingDetails,contentDetails,status",id=",".join(ids[i:i+50]))
+                return api_request()("videos",part="snippet,liveStreamingDetails,contentDetails,status",id=",".join(ids[i:i+50]))
             data = attempt("YouTube 방송 상태",details)
             if data is None:
                 break
@@ -291,7 +297,7 @@ def collect(mode, previous=None):
                     continue
                 stamp = stream.get("actualStartTime") or s["publishedAt"]
                 day = datetime.fromisoformat(stamp.replace("Z","+00:00")).astimezone(KST).date().isoformat()
-                r = youtube_row(item["id"],s["title"],s["channelTitle"],day,s.get("description",""))
+                r = youtube_row(item["id"],s["title"],s["channelTitle"],day,s.get("description",""),bool(stream) or is_live)
                 if r:
                     rows[r["id"]] = r
     return {"checked":now(),"errors":sorted(set(errors)), "items":sorted(rows.values(),key=lambda r:(r["date"],r["event"],r["id"]),reverse=True)}

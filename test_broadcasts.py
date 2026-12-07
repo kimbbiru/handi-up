@@ -15,6 +15,8 @@ class BroadcastTest(unittest.TestCase):
     def test_disability_and_nonmatch(self):
         row = b.youtube_row("abcdefghijk","김 vs 박 결승 [제5회 전국장애인당구대회]","당구TV")
         self.assertEqual(row["leagues"],["장애인"])
+        stream = b.youtube_row("abcdefghijk","제5회 전국장애인당구대회","당구TV",confirmed_stream=True)
+        self.assertEqual(row["event"],stream["event"])
         self.assertIsNone(b.youtube_row("abcdefghijk","[제5회 전국장애인당구대회] 결승 인터뷰","당구TV"))
 
     def test_only_active_soop_matches(self):
