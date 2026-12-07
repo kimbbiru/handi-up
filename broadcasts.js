@@ -3,6 +3,7 @@ const tournamentFeed = (() => {
   const root = "https://raw.githubusercontent.com/kimbbiru/handi-up/broadcast-data/broadcast-";
   const cached = {}, lastRead = {}, busy = {}, expanded = new Map();
   let active = "", league = "", lastLayout = "";
+  let nextOriginCheck = 0;
   const formats = ["전체", "PBA", "LPBA", "KBF", "UMB", "장애인", "기타"];
   const stale = data => !data || !(Date.now() - Date.parse(data.checked) < 180000);
   const time = value => new Intl.DateTimeFormat("ko-KR",{timeZone:"Asia/Seoul",month:"short",day:"numeric",hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:false}).format(new Date(value));
@@ -66,12 +67,29 @@ const tournamentFeed = (() => {
     if (!force && Date.now()-(lastRead[mode]||0)<interval) { if(live) draw(); return; }
     busy[mode]=true;
     try {
-      const response=await fetch(root+mode+".json?t="+Math.floor(Date.now()/(live?15000:60000)),
-        {cache:"no-store",signal:AbortSignal.timeout(10000)});
-      if(!response.ok) throw Error("feed");
-      const data=await response.json();
-      if(!Array.isArray(data.items)||!Number.isFinite(Date.parse(data.checked))) throw Error("feed");
-      cached[mode]=data; lastRead[mode]=Date.now(); if(active===mode) draw();
+      const read = async (url, headers={}) => {
+        const response=await fetch(url,{headers,cache:"no-store",signal:AbortSignal.timeout(10000)});
+        if(url.startsWith("https://api.github.com/")) {
+          const left=Number(response.headers.get("x-ratelimit-remaining"));
+          const reset=Number(response.headers.get("x-ratelimit-reset"))*1000;
+          if(reset>Date.now()) nextOriginCheck=Date.now()+Math.max(15000,(reset-Date.now())/Math.max(1,left-5));
+        }
+        if(!response.ok) throw Error("feed");
+        const data=await response.json();
+        if(!Array.isArray(data.items)||!Number.isFinite(Date.parse(data.checked))) throw Error("feed");
+        if(!cached[mode] || Date.parse(data.checked)>=Date.parse(cached[mode].checked)) cached[mode]=data;
+      };
+      // A raw branch URL can keep pointing to an older commit at the CDN.
+      // Consult the origin for live status, respecting its advertised read budget.
+      const feeds=[read(root+mode+".json?t="+Math.floor(Date.now()/(live?15000:60000)))];
+      if(live && Date.now()>=nextOriginCheck){
+        nextOriginCheck=Date.now()+75000;
+        feeds.push(read("https://api.github.com/repos/kimbbiru/handi-up/contents/broadcast-live.json?ref=broadcast-data&t="+Math.floor(Date.now()/15000),
+          {Accept:"application/vnd.github.raw+json"}));
+      }
+      const results=await Promise.allSettled(feeds);
+      if(results.every(result=>result.status==="rejected")) throw Error("feed");
+      lastRead[mode]=Date.now(); if(active===mode) draw();
     } catch {
       if (!live && !cached[mode]) {
         try {
