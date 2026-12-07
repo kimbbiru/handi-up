@@ -18,9 +18,11 @@ jobs:
       pages: read
     steps:
       - uses: actions/checkout@v6
-      - name: Install Korean thumbnail OCR
+      - name: Check tournament poster date and fee rules
+        run: python3 -m unittest test_pardus_posters
+      - name: Install lesson and tournament poster OCR
         if: github.event_name != 'push'
-        run: sudo apt-get update -qq && sudo apt-get install -y tesseract-ocr-kor
+        run: sudo apt-get update -qq && sudo apt-get install -y tesseract-ocr tesseract-ocr-kor tesseract-ocr-eng python3-pil
       - name: Collect new public lessons
         if: github.event_name != 'push'
         id: collect
@@ -30,8 +32,8 @@ jobs:
           python3 collect.py || rc=$?
           if [[ "$rc" != 0 && "$rc" != 2 ]]; then exit "$rc"; fi
           echo "partial=$rc" >> "$GITHUB_OUTPUT"
-          python3 briefing.py
-          git add -- archive.js thumbs/ briefing-data.js
+          /usr/bin/python3 briefing.py
+          git add -- archive.js thumbs/ briefing-data.js pardus-poster-cache.json
           if ! git diff --cached --quiet; then
             git -c user.name="Lesson archive" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "Refresh verified 3-cushion lessons"
             git push

@@ -220,6 +220,11 @@ function entryFacts(event){
  for(const [label,value] of [["참가 자격",event.eligibility],["참가비",event.fee]]){
   facts.append(element("dt","",label),element("dd","",value||"주최처 요강 확인"));
  }
+ if(event.posterUrl){
+  const source=element("dd");source.append(sourceLink(event.posterNote?"포스터 원문 ↗":"게시판 대표 이미지 ↗",event.posterUrl));
+  if(event.posterNote)source.append(document.createTextNode(" · "+event.posterNote));
+  facts.append(element("dt","",event.posterNote?"포스터":"이미지"),source);
+ }
  return facts;
 }
 function matchesHandicap(value,bounds){
@@ -411,7 +416,11 @@ function scheduleView(data,out){
  if(infoState.schedule==="파두스"&&!infoState.openOnly&&pardus?.notices?.length){
   const notices=element("details","directory pardusNotices");
   notices.append(element("summary","","개최일 원문 확인 · 파두스 공고 "+pardus.notices.length+"건"));
-  for(const article of pardus.notices)notices.append(sourceLink(article.name+" ↗",article.url));
+  for(const article of pardus.notices){
+   const row=element("p","noticeSources");row.append(sourceLink(article.name+" ↗",article.url));
+   if(article.posterUrl)row.append(sourceLink("게시판 대표 이미지 ↗",article.posterUrl));
+   notices.append(row);
+  }
   out.append(notices);
  }
  const directory=element("details","directory"),summary=element("summary","","주최처 · 지역별 공지와 참가 신청");directory.open=true;directory.append(summary);out.append(directory);

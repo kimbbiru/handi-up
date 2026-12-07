@@ -1,0 +1,31 @@
+from datetime import date
+import unittest
+
+from pardus_posters import extract
+
+
+class PosterFieldsTest(unittest.TestCase):
+    def fields(self, text):
+        return extract(text, date(2026, 12, 7))
+
+    def test_multiday_event_and_application_deadline(self):
+        values = self.fields("일 시 : 2027년 1월 23일(토) ~ 24(일)\n"
+                             "신 청 : 2026년 12월 21일(월) ~ 2027년 1월 15일(금) / 18시까지")
+        self.assertEqual(values["start"], "2027-01-23")
+        self.assertEqual(values["end"], "2027-01-24")
+        self.assertEqual(values["entryDeadline"], "2027-01-15T18:00:00+09:00")
+
+    def test_prizes_and_draw_are_not_entry_terms(self):
+        values = self.fields("대회 일시 12월 13일(일) 오전 9시\n대진표 공지 12월 6일 17:00\n"
+                             "1등 상금 700,000원\n참가비 팀당 6만원\n장소 빌라이크 당구클럽\n"
+                             "개인핸디 18점 이상 / 합산 핸디 58점 이하")
+        self.assertEqual(values, {"start":"2026-12-13","fee":"60,000원 (팀당)","place":"빌라이크 당구클럽",
+                                  "individualMin":18,"teamMax":58})
+
+    def test_no_cutoff_time_or_conflicting_price_inferred(self):
+        values = self.fields("참가접수 마감일 12월 10일까지\n참가비 3만원\n참가비 5만원")
+        self.assertEqual(values, {"entryUntil":"2026-12-10"})
+
+
+if __name__ == "__main__":
+    unittest.main()
