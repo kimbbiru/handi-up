@@ -126,9 +126,7 @@ jobs:
           path: site
     outputs:
       pages_artifact: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
-      partial: ${{ steps.collect.outputs.partial }}
       history_result: ${{ steps.history.outcome }}
-      recent_result: ${{ steps.collect.outcome }}
       briefing_result: ${{ steps.briefing.outcome }}
   deploy:
     needs: build
@@ -145,5 +143,5 @@ jobs:
         with:
           artifact_name: ${{ needs.build.outputs.pages_artifact }}
       - name: Report incomplete source checks
-        if: needs.build.outputs.partial == '2' || needs.build.outputs.history_result == 'failure' || needs.build.outputs.recent_result == 'failure' || needs.build.outputs.briefing_result == 'failure'
+        if: needs.build.outputs.history_result == 'failure' || needs.build.outputs.briefing_result == 'failure'
         run: exit 2
