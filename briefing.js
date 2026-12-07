@@ -433,24 +433,42 @@ function scheduleView(data,out){
 function socialView(_data,out){
  const feed=window.HANDI_SOCIAL || {items:[],feeds:{}};
  const platforms=["인스타그램","페이스북","X","스레드"];
- choices($("briefFilters"),["전체",...platforms],"social","social");
+ choices($("briefFilters"),["전체","국내 선수",...platforms],"social","social");
  const selected=infoState.social;
- const items=feed.items.filter(row=>selected==="전체" || row.platform===selected)
+ const items=feed.items.filter(row=>selected==="전체" || row.platform===selected || (selected==="국내 선수" && row.player))
    .sort((a,b)=>Date.parse(b.date)-Date.parse(a.date));
- const checks=Object.entries(feed.feeds).filter(([name])=>selected==="전체" || selected===name);
+ const checks=Object.entries(feed.feeds).filter(([name])=>selected==="전체" || selected===name || (selected==="국내 선수" && name==="인스타그램"));
  const last=checks.map(([,status])=>status.checked).sort().pop();
  const delayed=checks.filter(([,status])=>status.failures.length).map(([name])=>name);
  out.append(element("p","subtle socialStatus",items.length+"건 · 6시간마다 확인"+(last?" · 최근 확인 "+stamp(last)+" (한국시간)":"")
    +(delayed.length?" · 일부 출처 확인 지연 ("+delayed.join(", ")+")":"")));
- const grid=element("div","newsGrid socialGrid");
- for(const row of items){
+ function card(row){
    const link=sourceLink("",row.url,"newsCard socialCard");
+   const cover=element("div","socialCover"), image=element("img");
+   image.alt="";image.loading="lazy";image.referrerPolicy="no-referrer";
+   const credit=element("span","socialFallback","대표 이미지");
+   function useFallback(){
+     image.onerror=null;image.src="thumbs/hero-carom.webp";credit.hidden=false;
+   }
+   if(row.image && row.image.startsWith("https://")){
+     credit.hidden=true;image.onerror=useFallback;image.src=row.image;
+   }else useFallback();
+   cover.append(image,credit);
    const date=kstDay.format(new Date(row.date));
-   link.append(element("small","",row.platform+" · "+date),element("h3","",row.title),
-     element("p","",row.source==="대한당구연맹" ? "대한당구연맹 · 원문 보기 ↗" : "Google 뉴스 경유 · 게시물 보기 ↗"));
-   grid.append(link);
+   link.append(cover,element("small","",[row.player && row.player+" 선수",row.platform,date].filter(Boolean).join(" · ")),element("h3","",row.title),
+     element("p","",row.source==="Google 뉴스 색인" ? "Google 뉴스 경유 · 게시물 보기 ↗" : row.source+" · 원문 보기 ↗"));
+   return link;
  }
- out.append(grid);
+ for(const [heading,group] of [["국내 선수 소식",items.filter(r=>r.player)],["당구 소식",items.filter(r=>!r.player)]]){
+   if(!group.length)continue;
+   const grid=element("div","newsGrid socialGrid");
+   const preview=selected!=="국내 선수" && group[0].player && group.length>6;
+   grid.append(...(preview?group.slice(0,6):group).map(card));
+   out.append(element("h2","",heading),grid);
+   if(preview)out.append(button("국내 선수 소식 "+group.length+"건 모두 보기","chip socialMore",()=>{
+     infoState.social="국내 선수";showBriefing("social");$("briefTitle").scrollIntoView({block:"start"});
+   }));
+ }
  if(!items.length)out.append(element("p","matchEmpty","아직 수집된 공개 당구 소식이 없습니다."));
 }
 function showBriefing(route){

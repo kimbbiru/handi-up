@@ -68,3 +68,4 @@ nav{min-width:0;max-width:100%;overflow-x:auto;white-space:nowrap;scrollbar-widt
 #watchPlayerForm{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:4px 0}#watchPlayer{width:min(18rem,100%);flex:0 1 18rem}#watchList .chip{overflow-wrap:anywhere;text-align:left}.matchHeading .chip{font-size:.83rem}
 #installGuide h3{margin:4px 0;font-size:1rem}#installGuide p{line-height:1.65}#installGuide .primary{justify-self:end}
 @media(max-width:600px){#installHelp{margin-left:8px;font-size:.76rem;min-height:34px}#find[hidden]+#installHelp{margin-left:auto}#watchPlayerForm label{width:100%}#watchPlayer{flex:1 1 8em;min-width:0}}
+.socialCard{padding:0 0 12px}.socialCover{position:relative;background:#182b2e;aspect-ratio:16/9;overflow:hidden}.socialCover img{width:100%;height:100%;object-fit:cover}.socialFallback{position:absolute;bottom:6px;right:7px;color:#fff;background:#071218ce;border-radius:4px;font-size:.7rem;padding:2px 6px}.socialMore{margin-top:12px}
