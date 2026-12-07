@@ -33,7 +33,16 @@ jobs:
           if [[ "$rc" != 0 && "$rc" != 2 ]]; then exit "$rc"; fi
           echo "partial=$rc" >> "$GITHUB_OUTPUT"
           /usr/bin/python3 briefing.py
-          git add -- archive.js thumbs/ briefing-data.js pardus-poster-cache.json
+      - name: Backfill ten years of public lessons
+        env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+        run: |
+          if [ -n "$YOUTUBE_API_KEY" ] || [ "$GITHUB_EVENT_NAME" != push ]; then
+            python3 lesson_history.py --scopes 8 --videos 450
+          fi
+      - name: Save verified records and collection progress
+        run: |
+          git add -- archive.js history.js history-state.json.gz thumbs/ briefing-data.js pardus-poster-cache.json
           if ! git diff --cached --quiet; then
             git -c user.name="Lesson archive" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "Refresh verified 3-cushion lessons"
             git push
@@ -42,7 +51,7 @@ jobs:
       - name: Assemble website
         run: |
           mkdir site
-          cp index.html app.js archive.js lessons.js briefing.js briefing-data.js style.css app.webmanifest icon-192.png icon-512.png sw.js site/
+          cp index.html app.js archive.js history.js lessons.js briefing.js briefing-data.js style.css app.webmanifest icon-192.png icon-512.png sw.js site/
           cp -R thumbs site/
           echo 'window.HANDI_SCHEDULED = true;' > site/runtime.js
       - uses: actions/upload-pages-artifact@v4

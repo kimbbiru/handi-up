@@ -4,7 +4,8 @@ const $ = id => document.getElementById(id);
 const storagePrefix = "solo-handicap-up.v1.";
 const scheduleProfileKey = storagePrefix + "schedule-profile";
 function catalogue() {
-  const entries = new Map(STARTER_LESSONS.map(item => [item.id,item]));
+  const entries = new Map((window.HANDI_HISTORY || []).map(item => [item.id,item]));
+  for(const item of STARTER_LESSONS)entries.set(item.id,item);
   for (const item of window.HANDI_ARCHIVE?.lessons || []) entries.set(item.id,item);
   return entries;
 }
@@ -79,7 +80,7 @@ function selectedFormat() { return page() === "saved" ? selection.savedFormat : 
 function videoUrl(item) {
   return "https://www.youtube.com/" + (item.format === "short" ? "shorts/" : "watch?v=") + item.id;
 }
-function thumbnail(id) { return starter.has(id) ? "thumbs/" + id + ".jpg" : "https://i.ytimg.com/vi/" + id + "/hqdefault.jpg"; }
+function thumbnail(id) { return starter.has(id) && !starter.get(id).remoteThumb ? "thumbs/" + id + ".jpg" : "https://i.ytimg.com/vi/" + id + "/hqdefault.jpg"; }
 function readLink(raw) {
   try {
     let value = raw.trim();
@@ -179,7 +180,12 @@ function channelShelf(name, videos, offset) {
   row.setAttribute("aria-label",name+" 레슨, 게시일 최신순");
   row.setAttribute("role","region");
   row.tabIndex = 0;
-  row.append(...videos.map(card));
+  let drawn=0;
+  function appendCards(){
+    const batch=videos.slice(drawn,drawn+16);
+    row.append(...batch.map(card));drawn+=batch.length;
+  }
+  appendCards();
   const controls = element("div","arrows");
   const step = direction => row.scrollBy({left:direction*row.clientWidth*0.85,behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth"});
   const prev = button("‹","",()=>step(-1)), next = button("›","",()=>step(1));
@@ -187,6 +193,7 @@ function channelShelf(name, videos, offset) {
   next.setAttribute("aria-label",name+" 다음 영상");
   controls.append(prev,next); label.append(controls);
   const update = () => {
+    if(drawn<videos.length && row.scrollLeft+row.clientWidth*1.75>=row.scrollWidth)appendCards();
     const max = row.scrollWidth-row.clientWidth;
     controls.hidden = max < 2;
     prev.disabled = row.scrollLeft < 2;
@@ -196,7 +203,10 @@ function channelShelf(name, videos, offset) {
   rowObserver.observe(row);
   row.updateControls = update;
   section.append(label,row);
-  if (offset) requestAnimationFrame(()=>{row.scrollLeft=offset;});
+  if (offset) requestAnimationFrame(()=>{
+    while(drawn<videos.length && row.scrollWidth>0 && row.scrollWidth<offset+row.clientWidth)appendCards();
+    row.scrollLeft=offset;
+  });
   return section;
 }
 const rowObserver = new ResizeObserver(entries=>entries.forEach(({target})=>target.updateControls?.()));
@@ -376,15 +386,17 @@ function syncDisplay() {
   if (pending) $("syncDetail").textContent += " 원본 확인 대기 "+pending+"개.";
 }
 let refreshing = false;
-function refreshArchive() {
+async function refreshArchive() {
   refreshScheduleIfDue();
   if (refreshing) return;
-  refreshing=true; const script=document.createElement("script");
-  script.src="archive.js?refresh="+Date.now();
-  script.onload=() => { starter=catalogue(); loadLibrary(); render(); syncDisplay(); $("readStatus").textContent="최신 수집 결과를 읽었습니다."; };
-  script.onerror=() => { $("readStatus").textContent="수집 결과를 읽을 수 없습니다. 현재 목록을 유지합니다."; };
-  for(const type of ["load","error"]) script.addEventListener(type,()=>{refreshing=false;script.remove();},{once:true});
-  document.head.append(script);
+  refreshing=true;
+  const results=await Promise.all(["archive.js","history.js"].map(file=>new Promise(resolve=>{
+    const script=document.createElement("script");script.src=file+"?refresh="+Date.now();
+    for(const type of ["load","error"])script.addEventListener(type,()=>{script.remove();resolve(type==="load");},{once:true});
+    document.head.append(script);
+  })));
+  refreshing=false;starter=catalogue();loadLibrary();render();syncDisplay();
+  $("readStatus").textContent=results.every(Boolean)?"최신 수집 결과를 읽었습니다.":"일부 수집 결과를 읽지 못했습니다.";
 }
 $("reread").onclick=refreshArchive;
 setInterval(()=>{if(!document.hidden) refreshArchive();},300000);
