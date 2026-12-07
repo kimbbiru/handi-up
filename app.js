@@ -30,7 +30,7 @@ const aliases = {
 };
 const basicShots = ["뒤돌리기","앞돌리기","옆돌리기","빗겨치기","더블레일","뱅크샷","세워치기","걸어치기","횡단샷"];
 const basicTopics = ["두께","당점","키스 피하기","회전","스트로크","시스템","격자시스템","대회전","초구","속도","쿠션에 붙은 공","기본기","짧은각","긴각"];
-const selection = {channel:"", shots:new Set(), topics:new Set(), q:"", savedFormat:"short"};
+const selection = {channel:"", shots:new Set(), topics:new Set(), q:"", savedFormat:"short", order:"latest"};
 let lessons, saved, editingId, lookupVersion = 0, noticeTimer;
 const channelCollator = new Intl.Collator("ko", {numeric:true, sensitivity:"base"});
 const channelKey = name => name.normalize("NFKC").replace(/^[^\p{L}\p{N}]+/u,"");
@@ -64,6 +64,14 @@ function notify(message) {
   clearTimeout(noticeTimer);
   noticeTimer = setTimeout(() => { $("notice").textContent = ""; }, 3500);
 }
+function compareLessons(a,b) {
+  if (selection.order === "views") {
+    const aViews = Number.isSafeInteger(a.views) ? a.views : -1;
+    const bViews = Number.isSafeInteger(b.views) ? b.views : -1;
+    if (aViews !== bViews) return bViews - aViews;
+  }
+  return (b.published || "").localeCompare(a.published || "") || a.id.localeCompare(b.id);
+}
 function loadLibrary() {
   const videos = new Map(starter);
   saved = new Set();
@@ -82,7 +90,7 @@ function loadLibrary() {
       } catch { /* Ignore an unreadable item; other lessons remain accessible. */ }
     }
   } catch { notify("브라우저 저장소를 사용할 수 없습니다."); }
-  lessons = [...videos.values()].sort((a,b) => (b.published || "").localeCompare(a.published || "") || a.id.localeCompare(b.id));
+  lessons = [...videos.values()].sort(compareLessons);
 }
 function page() { return ["short","long","saved","ranking","schedule","news"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "short"; }
 function selectedFormat() { return page() === "saved" ? selection.savedFormat : page(); }
@@ -186,7 +194,7 @@ function channelShelf(name, videos, offset) {
   label.append(mark,caption);
   const row = element("div","strip");
   row.dataset.channel = name;
-  row.setAttribute("aria-label",name+" 레슨, 게시일 최신순");
+  row.setAttribute("aria-label",name+" 레슨, "+(selection.order==="views" ? "조회수 높은 순" : "게시일 최신순"));
   row.setAttribute("role","region");
   row.tabIndex = 0;
   let drawn=0;
@@ -266,8 +274,9 @@ function render() {
   }
   $("heroMeta").textContent = unique(lessons.map(i=>i.channel)).length+"개 채널 · "+lessons.length+"개 레슨";
   document.querySelector(".hero").hidden = route === "saved";
-  $("count").textContent = groups.size+"개 채널 · "+filtered.length+"개 레슨　/　가나다 · ABC순, 채널 안 최신순";
-  const key = JSON.stringify([route,format,selection.channel,selection.q,selection.year,...selection.shots,"/",...selection.topics]);
+  $("count").textContent = groups.size+"개 채널 · "+filtered.length+"개 레슨　/　채널 가나다 · ABC순";
+  $("lessonOrder").value = selection.order;
+  const key = JSON.stringify([route,format,selection.order,selection.channel,selection.q,selection.year,...selection.shots,"/",...selection.topics]);
   const offsets = new Map();
   if (key===lastLayout) for (const row of $("cards").querySelectorAll(".strip")) offsets.set(row.dataset.channel,row.scrollLeft);
   lastLayout = key;
@@ -363,6 +372,11 @@ for (const id of ["title","caption","shots","topics"]) $(id).addEventListener("i
 $("editor").onclose = () => { lookupVersion++; };
 $("thumb").onerror = () => { $("thumb").alt = "썸네일을 불러올 수 없습니다."; };
 $("q").oninput = () => { selection.q = $("q").value; render(); };
+$("lessonOrder").onchange = event => {
+  selection.order = event.target.value;
+  lessons.sort(compareLessons);
+  render();
+};
 $("reset").onclick = () => { clearFilters(); render(); };
 $("heroAction").onclick = () => $("library").scrollIntoView({block:"start"});
 $("find").onclick = event => {event.preventDefault(); $("q").focus(); $("library").scrollIntoView({block:"start"});};

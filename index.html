@@ -27,7 +27,12 @@
         <div class="sectionTop"><h2 id="shelfTitle"></h2><label class="search"><span aria-hidden="true">⌕</span><input id="q" type="search" aria-label="제목, 태그, 유튜버 검색" placeholder="제목, 태그, 유튜버 검색"></label></div>
         <div id="formats" hidden class="chips"></div>
         <details id="filterPanel"><summary>채널 · 연도 · 태그 필터</summary><div class="filterBody"><label class="channelLabel">채널 <span id="channels"></span></label><label class="yearLabel">게시 연도 <select id="year"><option value="">전체 연도</option></select></label>
-        <div id="filters"></div></div></details><div class="listTop"><span id="count" role="status"></span><button id="reset" class="linkBtn" hidden>필터 초기화</button></div>
+        <div id="filters"></div></div></details>
+        <div class="listTop">
+          <span id="count" role="status"></span>
+          <button id="reset" class="linkBtn" hidden>필터 초기화</button>
+          <label class="lessonOrder">영상 정렬 <select id="lessonOrder"><option value="latest">최신순</option><option value="views">조회수 높은 순</option></select></label>
+        </div>
         <div id="cards"></div><div id="empty" hidden></div>
       </section></div>
   </main>
