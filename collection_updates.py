@@ -42,10 +42,6 @@ def load_state():
 def pauses(state, now):
     waits = [{"scope": scope, "until": info["until"], "reason": info["reason"]}
              for scope, info in state.get("official", {}).get("cooldowns", {}).items()]
-    # The HTML fallback has its own source-imposed cooldown.
-    html_retry = state.get("retryAt")
-    if html_retry and datetime.fromisoformat(html_retry) > now:
-        waits.append({"scope": "html", "until": html_retry, "reason": "429"})
     return sorted(waits, key=lambda w: datetime.fromisoformat(w["until"]))
 
 
@@ -54,9 +50,6 @@ def choose_mode(event, state, report, now):
         return "regular"
     retry_due = any(datetime.fromisoformat(p["until"]) <= now
                     for p in state.get("official", {}).get("cooldowns", {}).values())
-    html_retry = state.get("retryAt")
-    if html_retry and datetime.fromisoformat(html_retry) <= now:
-        retry_due |= any(p["scope"] == "html" for p in report.get("pauses", []))
     if event == "schedule" and report.get("lastRegularWindow") != window_start(now):
         return "regular"
     if retry_due:

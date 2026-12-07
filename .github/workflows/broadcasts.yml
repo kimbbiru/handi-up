@@ -7,6 +7,8 @@ on:
     branches: [main]
     paths:
       - broadcasts.py
+      - collect.py
+      - youtube_history_api.py
       - broadcast_feed.py
       - broadcast-seed.json.gz
       - .github/workflows/broadcasts.yml
@@ -23,7 +25,7 @@ jobs:
         mode: [archive, live]
     concurrency:
       group: tournament-feed-${{ matrix.mode }}
-      cancel-in-progress: false
+      cancel-in-progress: ${{ github.event_name == 'push' }}
     steps:
       - uses: actions/checkout@v6
       - run: python3 -m unittest test_broadcasts

@@ -71,17 +71,7 @@ jobs:
       - name: Install lesson and tournament poster OCR
         if: env.MODE == 'regular'
         run: sudo apt-get update -qq && sudo apt-get install -y tesseract-ocr tesseract-ocr-kor tesseract-ocr-eng python3-pil
-      - name: Collect new public lessons
-        if: env.MODE == 'regular'
-        id: collect
-        continue-on-error: true
-        shell: bash
-        run: |
-          rc=0
-          python3 collect.py || rc=$?
-          if [[ "$rc" != 0 && "$rc" != 2 ]]; then exit "$rc"; fi
-          echo "partial=$rc" >> "$GITHUB_OUTPUT"
-      - name: Backfill ten years of public lessons
+      - name: Collect recent lessons and resume history via YouTube Data API
         id: history
         if: env.MODE != 'social'
         continue-on-error: true
@@ -91,7 +81,7 @@ jobs:
           if [ "$MODE" = publish ]; then
             python3 lesson_history.py --metrics-only
           else
-            python3 lesson_history.py --scopes 8 --videos 450
+            python3 lesson_history.py
           fi
       - name: Read lesson thumbnail tags
         if: env.MODE == 'regular'
@@ -100,12 +90,10 @@ jobs:
       - name: Record six-hour additions
         if: env.MODE != 'social'
         env:
-          RECENT: ${{ steps.collect.outcome }}
-          PARTIAL: ${{ steps.collect.outputs.partial }}
           HISTORY: ${{ steps.history.outcome }}
         run: |
           options=()
-          if [[ "$RECENT" = failure || "$HISTORY" = failure || "$PARTIAL" = 2 ]]; then options+=(--partial); fi
+          if [[ "$HISTORY" = failure ]]; then options+=(--partial); fi
           python3 collection_updates.py finish --mode "$MODE" --snapshot "$RUNNER_TEMP/catalogue.json" "${options[@]}"
       - name: Collect news, rankings and tournaments
         id: briefing

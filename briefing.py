@@ -297,7 +297,7 @@ def pardus(now,previous):
                 discipline=re.search(r'스카치|[2-4]인팀|[2-4]인\s*챌린지|갠빼이|단체전',title.replace("겐빼이","갠빼이"))
                 signature="|".join((series,cap[1],discipline[0] if discipline else ""))
             key="pardus|"+day+"|"+signature
-            row=event(title,day,facts.get("end",day),venue[1] if venue else "",url,["당구장·동호인","파두스"])
+            row=event(title,day,facts.get("end",day),venue[1] if venue else "",url,[])
             row.update(stableId=key,postId=aid)
             area=re.search(r'(?<![가-힣])(서울|부산|인천|대구|대전|울산|세종|경기도|강원도|충북|충남|전북|전남|경북|경남|제주)(?:특별시|광역시|도)?(?=[\s)·]|$)',title)
             if area: row["region"]=region_name(area[1])

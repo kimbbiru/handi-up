@@ -31,7 +31,7 @@ const aliases = {
 const basicShots = ["뒤돌리기","앞돌리기","옆돌리기","빗겨치기","더블레일","뱅크샷","세워치기","걸어치기","횡단샷"];
 const basicTopics = ["두께","당점","키스 피하기","회전","스트로크","시스템","격자시스템","대회전","초구","속도","쿠션에 붙은 공","기본기","짧은각","긴각"];
 const selection = {channel:"", shots:new Set(), topics:new Set(), q:"", savedFormat:"short", order:"latest"};
-let lessons, saved, editingId, lookupVersion = 0, noticeTimer;
+let lessons, saved, editingId, noticeTimer;
 const channelCollator = new Intl.Collator("ko", {numeric:true, sensitivity:"base"});
 const channelKey = name => name.normalize("NFKC").replace(/^[^\p{L}\p{N}]+/u,"");
 function compareChannels(a,b) {
@@ -97,7 +97,7 @@ function selectedFormat() { return page() === "saved" ? selection.savedFormat : 
 function videoUrl(item) {
   return "https://www.youtube.com/" + (item.format === "short" ? "shorts/" : "watch?v=") + item.id;
 }
-function thumbnail(id) { return starter.has(id) && !starter.get(id).remoteThumb ? "thumbs/" + id + ".jpg" : "https://i.ytimg.com/vi/" + id + "/hqdefault.jpg"; }
+function thumbnail(id) { return starter.has(id) && !starter.get(id).remoteThumb ? "thumbs/" + id + ".jpg" : starter.get(id)?.thumbnailUrl || "https://i.ytimg.com/vi/" + id + "/hqdefault.jpg"; }
 function readLink(raw) {
   try {
     let value = raw.trim();
@@ -313,7 +313,7 @@ function showPreview(id) {
   else $("thumb").removeAttribute("src");
 }
 function openEditor(item) {
-  $("form").reset(); lookupVersion++;
+  $("form").reset();
   editingId = item?.id || "";
   $("url").readOnly = !!item;
   $("formTitle").textContent = item ? "영상·태그 편집" : "영상 등록";
@@ -326,8 +326,8 @@ function openEditor(item) {
   showPreview(editingId); suggestions();
   if (!$("editor").open) $("editor").showModal();
 }
-async function loadLink() {
-  const version = ++lookupVersion, link = readLink($("url").value);
+function loadLink() {
+  const link = readLink($("url").value);
   $("lookup").textContent = $("formError").textContent = "";
   for (const field of ["title","creator","caption","shots","topics"]) $(field).value = "";
   showPreview(link?.id); suggestions();
@@ -337,20 +337,7 @@ async function loadLink() {
     openEditor(known); $("lookup").textContent = "이미 등록된 영상입니다. 기존 태그를 편집할 수 있습니다."; return;
   }
   $("format").value = link.short ? "short" : "long";
-  $("lookup").textContent = "유튜브에서 제목과 채널을 확인하고 있습니다.";
-  try {
-    const url = "https://www.youtube.com/oembed?format=json&url=" + encodeURIComponent("https://www.youtube.com/watch?v="+link.id);
-    const res = await fetch(url,{signal:AbortSignal.timeout(7000)});
-    if (!res.ok) throw new Error("lookup");
-    const meta = await res.json();
-    if (version !== lookupVersion) return;
-    if (!$("title").value) $("title").value = meta.title || "";
-    if (!$("creator").value) $("creator").value = meta.author_name || "";
-    $("lookup").textContent = "제목·썸네일을 확인하고 레슨관과 태그를 선택하세요.";
-    suggestions();
-  } catch {
-    if (version === lookupVersion) $("lookup").textContent = "제목과 유튜버를 직접 입력하세요. 썸네일 문구도 태그 후보에 반영됩니다.";
-  }
+  $("lookup").textContent = "아카이브에 없는 영상입니다. 제목과 유튜버를 입력하세요.";
 }
 $("form").onsubmit = event => {
   event.preventDefault();
@@ -372,7 +359,6 @@ $("form").onsubmit = event => {
 };
 $("url").addEventListener("input",loadLink);
 for (const id of ["title","caption","shots","topics"]) $(id).addEventListener("input",suggestions);
-$("editor").onclose = () => { lookupVersion++; };
 $("thumb").onerror = () => { $("thumb").alt = "썸네일을 불러올 수 없습니다."; };
 $("q").oninput = () => { selection.q = $("q").value; render(); };
 $("lessonOrder").onchange = event => {

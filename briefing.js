@@ -36,7 +36,7 @@ const eventSources = [
  ["지역·생활체육","경기도당구연맹","경기 시·군 대회 공지 및 접수","https://www.gbpa.or.kr/gbpa/competition_list.php"],
  ["지역·생활체육","전국 시·도 당구연맹","지역별 연맹 안내","https://www.k-billiards.or.kr/html/show/league"],
  ["당구장·커뮤니티","대대당구","핸디별 구장 대회 · 신청","https://xn--2e0b78huaa.com/competitions/list"],
- ["당구장·커뮤니티","파두스 빌리어드","동호인 대회·정보·홍보 게시판","https://cafe.naver.com/f-e/cafes/24485008/menus/265?viewType=L"],
+ ["당구장·커뮤니티","동호인 대회 공고 게시판","공개 모집·접수 안내","https://cafe.naver.com/f-e/cafes/24485008/menus/265?viewType=L"],
  ["당구장·커뮤니티","당구대회 모아","지역별 대회 포스터와 요강","https://www.billiardmoa.com/"],
  ["당구장·커뮤니티","빌리보드","당구클럽 대회 공지","https://www.billiboard.co.kr/web/help/news.asp"],
  ["당구장·커뮤니티","MK빌리어드뉴스 대회정보","전국대회와 지역 오픈전 소식","https://mkbn.mk.co.kr/m/list/contest/"],
@@ -116,6 +116,7 @@ function pinSnapshot(e){
  return {name:e.name,start:e.start,end:e.end,url:e.url,entryUntil:e.entryUntil,entryDeadline:e.entryDeadline,entryState:e.entryState};
 }
 function pinButton(e,key=eventPinKey(e)){
+ if(!pinnedKeys.has(key)&&e.noticePinId&&pinnedKeys.has(eventPinPrefix+e.noticePinId))key=eventPinPrefix+e.noticePinId;
  const kept=pinnedKeys.has(key);
  const control=button(kept?"★ 찜 해제":"☆ 찜하기","chip pinButton",()=>{
   try{
@@ -153,9 +154,13 @@ function renderPinnedEvents(route,events){
   }
  }catch{return;}
  if(!records.length)return;
- const current=new Map((events||scheduleEvents(window.HANDI_BRIEFING||{})).map(e=>[eventPinKey(e),e]));
+ const current=new Map();
+ for(const e of events||scheduleEvents(window.HANDI_BRIEFING||{})){
+  current.set(eventPinKey(e),e);
+  if(e.noticePinId)current.set(eventPinPrefix+e.noticePinId,e);
+ }
  const rows=records.map(([key,saved])=>{
-  const live=current.get(key),record=live?pinSnapshot(live):saved;
+  const live=current.get(key),record=live?pinSnapshot(live):displayEvent(saved);
   if(live && JSON.stringify(record)!==JSON.stringify(saved)){
    try{if(localStorage.getItem(key)!==null)localStorage.setItem(key,JSON.stringify(record));}catch{}
   }
@@ -181,9 +186,48 @@ function renderPinnedEvents(route,events){
  }
  update();
 }
+const scheduleCategories = [...Object.keys(rankLabels),"KBF 대회","KBF 지역","지역 협회","당구장·동호인"];
+function scheduleText(value){
+ return value.replace(/파\s*두\s*스(?:\s*빌리어드)?/giu,"").replace(/\[\s*\]|\(\s*\)/g,"").replace(/\s{2,}/g," ").trim();
+}
+function displayEvent(item){
+ const row={...item};
+ for(const key of ["name","place","fee","eligibility","posterNote","region"]){
+  if(typeof row[key]==="string")row[key]=scheduleText(row[key]);
+ }
+ row.name=row.name||"당구 대회";
+ return row;
+}
+function noticeGroups(item){
+ const named=(item.groups||[]).filter(g=>scheduleCategories.includes(g)&&g!=="당구장·동호인");
+ if(named.length)return named;
+ const text=(item.name||"").normalize("NFKC").toUpperCase().replace(/(?:L?PBA|KBF|UMB)\s*(?:룰|규칙|규정|공인구|방식)/g,"");
+ const groups=[];
+ if(/(?:^|[^A-Z])PBA(?![A-Z])/.test(text))groups.push("PBA");
+ if(/(?:^|[^A-Z])LPBA(?![A-Z])/.test(text))groups.push("LPBA");
+ if(groups.length)return groups;
+ const federation=/대한\s*당구\s*연맹|\bKBF\b/.test(text);
+ const regional=/(?:시|도|군|구|서울|경기|부산|인천|대구|대전|울산|광주|충북|충남|전북|전남|경북|경남|제주|강원)\s*당구\s*(?:협회|연맹)|(?:시장|도지사|군수|구청장|의장)\s*배/.test(text);
+ const sex=gender=>gender==="남자"?/남자|남성|남녀|남\s*[·/]\s*여|MEN['’]?S?\b/i.test(text.replace(/WOMEN['’]?S?/gi,"")):/여자|여성|남녀|남\s*[·/]\s*여|WOMEN|LADIES/i.test(text);
+ if(/\bUMB\b|세계\s*3쿠션\s*선수권|3쿠션\s*월드컵/.test(text)){
+  const divisions=["남자","여자"].filter(sex);
+  return (divisions.length?divisions:["남자","여자"]).map(g=>"UMB "+g);
+ }
+ if(federation){
+  if(/전문|선수권|선수부/.test(text)&&!/동호인|생활체육/.test(text)){
+   for(const gender of ["남자","여자"])if(sex(gender))groups.push("KBF "+gender);
+  }
+  if(regional||/지역|디비전/.test(text))groups.push("KBF 지역");
+  return groups.length?groups:["KBF 대회"];
+ }
+ return regional||/당구\s*협회장\s*배/.test(text)?["지역 협회"]:["당구장·동호인"];
+}
+function scheduleGroupLabels(e){
+ return e.groups.map(g=>rankLabels[g]||g).join(" · ");
+}
 function scheduleEvents(data){
  const events=new Map();
- const key=e=>e.name.normalize("NFKC").replace(/\s+/g,"")+":"+e.start+":"+e.end;
+ const key=e=>scheduleText(e.name).normalize("NFKC").replace(/\s+/g,"")+":"+e.start+":"+e.end;
  const calendar=data.calendar||{};
  for(const [source,feed] of Object.entries(calendar)){
   if(source==="대한체육회"||source==="파두스")continue;
@@ -198,23 +242,25 @@ function scheduleEvents(data){
  }
  for(const item of calendar["파두스"]?.items||[]){
   const id=key(item),existing=events.get(id);
-  if(existing){existing.groups=[...new Set([...existing.groups,"파두스"])];existing.pardusUrl=item.url;}
-  else events.set(id,{...item,entryChecked:item.entryChecked||calendar["파두스"].checked});
+  if(existing){
+   events.set(id,{...item,...existing,stableId:existing.stableId,noticePinId:item.stableId,noticeUrl:item.url});
+  }else{
+   events.set(id,{...item,groups:noticeGroups(item),noticeUrl:item.url,entryChecked:item.entryChecked||calendar["파두스"].checked});
+  }
  }
  const gyeonggiNotice="https://www.gbpa.or.kr/club/competition_view.php?bc_id=429&cb_id=cb_goyang";
  events.set(gyeonggiNotice,{name:"경기도의장배 전국 3쿠션 당구대회",start:"2026-12-09",end:"2026-12-11",place:"경기 시흥 · 탑클래스당구클럽 등 (세부 종목별 요강 확인)",groups:["KBF 지역","지역 협회"],audiences:["선수 출전","동호인 참가"],url:gyeonggiNotice,entryUrl:gyeonggiNotice,entryUntil:"2026-11-30",entryDeadline:"2026-11-30T23:00:00+09:00"});
- return [...events.values()];
+ return [...events.values()].map(displayEvent);
 }
 function entryInfo(e,today){
  const state=registration(e,today),closed=state==="접수 마감";
- if(e.stableId?.startsWith("pardus|"))return sourceLink("파두스 접수 공고 ↗",e.url,"entryLink");
  if(e.entryUrl){
   return sourceLink(closed?"마감된 참가 신청 안내 ↗":state==="대기 접수"?"대기 신청 ↗":"참가 신청·접수 현황 ↗",e.entryUrl,"entryLink");
  }
  if(e.entryPortal)return sourceLink(closed?"접수 마감 · 협회 접수처 ↗":"협회 출전 접수처 ↗",e.entryPortal,"entryLink");
  if(e.groups.some(g=>g.startsWith("UMB")))return sourceLink("UMB 대회별 접수 안내 ↗","https://www.umb-carom.org/active-events","entryLink");
  if(e.url.includes("kbfapp.cuesco.net/"))return sourceLink("KBF 참가 신청 공고 ↗","https://result.sports.or.kr/BI/INF101.do","entryLink");
- if(e.groups.includes("파두스"))return sourceLink("파두스 원문 ↗",e.pardusUrl||e.url,"entryLink");
+ if(e.noticeUrl)return sourceLink("대회 접수 공고 ↗",e.noticeUrl,"entryLink");
  return element("small","subtle","개별 참가 신청 링크 미확인");
 }
 function entryFacts(event){
@@ -302,7 +348,7 @@ function dayDetails(events,day,today){
   const labels=element("div","dateKinds");
   if(e.start<=day && day<=e.end)labels.append(element("span","eventTally","개최"));
   if(e.entryUntil===day)labels.append(element("span","deadlineTally","신청 마감"));
-  card.append(labels,element("small","",e.groups.join(" · ")),element("h4","",e.name),venue,element("p","dayRange","개최 "+e.start+(e.start===e.end?"":" ~ "+e.end)),element("p","entryNote",deadlineText(e)+" · "+registration(e,today)));
+  card.append(labels,element("small","",scheduleGroupLabels(e)),element("h4","",e.name),venue,element("p","dayRange","개최 "+e.start+(e.start===e.end?"":" ~ "+e.end)),element("p","entryNote",deadlineText(e)+" · "+registration(e,today)));
   const actions=element("div","dayActions");
   actions.append(entryInfo(e,today),sourceLink("대회 공지 ↗",e.url),pinButton(e));
   card.append(entryFacts(e),actions);wrap.append(card);
@@ -359,7 +405,7 @@ function monthCalendar(container,events,today){
 }
 function scheduleView(data,out){
  refreshScheduleIfDue();
- const categories=["전체",...Object.keys(rankLabels),"KBF 대회","KBF 지역","지역 협회","당구장·동호인","파두스"];
+ const categories=["전체",...scheduleCategories];
  choices($("briefFilters"),categories,"schedule","schedule",rankLabels);
  const modes=element("div","scheduleModes");modes.setAttribute("role","group");modes.setAttribute("aria-label","일정 표시 방식");
  for(const mode of ["달력","목록"])modes.append(button(mode,"chip",()=>{infoState.scheduleMode=mode;showBriefing("schedule");},infoState.scheduleMode===mode));
@@ -404,7 +450,7 @@ function scheduleView(data,out){
   if(isCalendar){monthCalendar(list,selected,today);return;}
   list.replaceChildren();
   for(const e of selected){
-   const row=element("article","eventRow"),info=element("div");info.append(element("small","",e.groups.join(" · ")),sourceLink(e.name,e.url,"eventTitle"));
+   const row=element("article","eventRow"),info=element("div");info.append(element("small","",scheduleGroupLabels(e)),sourceLink(e.name,e.url,"eventTitle"));
    if(e.place)info.append(element("p","",e.place));
    info.append(entryFacts(e),element("p","entryNote",deadlineText(e)+" · "+registration(e,today)));
    if(infoState.openOnly&&e.entryChecked)info.append(element("small","subtle","접수 확인 "+stamp(e.entryChecked)));
@@ -414,16 +460,17 @@ function scheduleView(data,out){
   if(!selected.length)list.append(element("p","subtle",infoState.openOnly?"현재 조건에서 접수 중으로 확인된 대회가 없습니다.":"조건에 맞는 일정이 없습니다. 아래 주최처에서 추가 공지를 확인할 수 있습니다."));
  }
  search.oninput=()=>{infoState.region=search.value;display();};display();
- const pardus=data.calendar?.["파두스"];
- if(infoState.schedule==="파두스"&&!infoState.openOnly&&pardus?.notices?.length){
-  const notices=element("details","directory pardusNotices");
-  notices.append(element("summary","","개최일 원문 확인 · 파두스 공고 "+pardus.notices.length+"건"));
-  for(const article of pardus.notices){
-   const row=element("p","noticeSources");row.append(sourceLink(article.name+" ↗",article.url));
+ const notices=(data.calendar?.["파두스"]?.notices||[]).filter(n=>infoState.schedule==="전체"||noticeGroups(n).includes(infoState.schedule));
+ if(!infoState.openOnly&&notices.length){
+  const section=element("details","directory");
+  section.append(element("summary","","개최일 확인 중인 대회 공고 "+notices.length+"건"));
+  for(const article of notices){
+   const row=element("p","noticeSources");
+   row.append(element("small","",scheduleGroupLabels({groups:noticeGroups(article)})),sourceLink(displayEvent(article).name+" ↗",article.url));
    if(article.posterUrl)row.append(sourceLink("게시판 대표 이미지 ↗",article.posterUrl));
-   notices.append(row);
+   section.append(row);
   }
-  out.append(notices);
+  out.append(section);
  }
  const directory=element("details","directory"),summary=element("summary","","주최처 · 지역별 공지와 참가 신청");directory.open=true;directory.append(summary);out.append(directory);
  for(const group of [...new Set(eventSources.map(s=>s[0]))]){

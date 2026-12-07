@@ -12,7 +12,7 @@ from lesson_history import LIBRARY, PREFIX, atomic, packed
 
 def inspect(row):
     try:
-        with urlopen("https://i.ytimg.com/vi/" + row["id"] + "/hqdefault.jpg", timeout=8) as response:
+        with urlopen(row["thumbnailUrl"], timeout=8) as response:
             image = response.read(2_000_000)
         if not image.startswith(b"\xff\xd8"):
             return False
@@ -30,7 +30,7 @@ def inspect(row):
 
 def main():
     rows = json.loads(LIBRARY.read_text("utf8")[len(PREFIX):].strip().removesuffix(";"))
-    todo = sorted((r for r in rows if not r.get("thumbnailReviewed")),
+    todo = sorted((r for r in rows if r.get("thumbnailUrl") and not r.get("thumbnailReviewed")),
                   key=lambda r: r.get("thumbnailAttempt", ""))[:600]
     now = datetime.now(c.KST).isoformat(timespec="seconds")
     with ThreadPoolExecutor(max_workers=3) as pool:

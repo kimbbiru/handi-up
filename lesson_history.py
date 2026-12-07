@@ -1,15 +1,10 @@
 """Backfill public lesson links. Checkpoint discovery and verified metadata independently."""
 import argparse
-from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import date, datetime, timedelta
+from datetime import datetime
 import gzip
 import json
 import os
 import re
-import time
-from urllib.error import HTTPError
-from urllib.parse import urlencode
-from urllib.request import Request, urlopen
 
 import collect as c
 
@@ -40,175 +35,47 @@ def atomic(path,blob):
 def packed(value):
     return json.dumps(value,ensure_ascii=False,separators=(",",":")).encode("utf8")
 
-def request(url,payload=None):
-    if c.cooldown.is_set():raise RuntimeError("Source cooldown")
-    headers={"User-Agent":"Mozilla/5.0","Accept-Language":"ko-KR,ko;q=0.9,en;q=0.6","Accept-Encoding":"gzip"}
-    if payload is not None:headers["Content-Type"]="application/json"
-    try:
-        with urlopen(Request(url,data=packed(payload) if payload is not None else None,headers=headers),timeout=20) as r:
-            blob=r.read()
-            return (gzip.decompress(blob) if r.headers.get("Content-Encoding")=="gzip" else blob).decode("utf8")
-    except HTTPError as e:
-        if e.code==429:
-            from email.utils import parsedate_to_datetime
-            raw=e.headers.get("Retry-After","")
-            try:until=datetime.now(c.KST)+timedelta(seconds=int(raw))
-            except ValueError:
-                try:until=parsedate_to_datetime(raw).astimezone(c.KST)
-                except (ValueError,TypeError):until=datetime.now(c.KST)+timedelta(hours=1)
-            c.retry_at=until.isoformat();c.cooldown.set()
-        raise
-
-def items(tree,channel):
-    for obj in c.walk(tree):
-        if "lockupViewModel" in obj:
-            r=obj["lockupViewModel"];meta=r.get("metadata",{}).get("lockupMetadataViewModel",{})
-            key=r.get("contentId","");title=meta.get("title",{}).get("content","")
-        elif "shortsLockupViewModel" in obj:
-            r=obj["shortsLockupViewModel"];key=next((x["reelWatchEndpoint"].get("videoId","") for x in c.walk(r) if "reelWatchEndpoint" in x),"")
-            title=r.get("overlayMetadata",{}).get("primaryText",{}).get("content","") or r.get("accessibilityText","").split(", 조회수")[0]
-        elif "videoRenderer" in obj:
-            r=obj["videoRenderer"];key=r.get("videoId","");title="".join(x.get("text","") for x in r.get("title",{}).get("runs",[]))
-        else:continue
-        if c.ID.fullmatch(key) and title and relevant(title,channel):yield key
-
-def enumerate_scope(url,tab,channel):
-    html=request(url);initial=c.data_var(html,"ytInitialData");tree=initial.get("contents")
-    if tree is None:raise ValueError("Public list unavailable")
-    api="search"
-    if tab:
-        tabs=[o["tabRenderer"] for o in c.walk(tree) if "tabRenderer" in o]
-        target=next((t for t in tabs if t.get("selected")),None)
-        if not target:raise ValueError("Channel tabs unavailable")
-        if not target.get("endpoint",{}).get("commandMetadata",{}).get("webCommandMetadata",{}).get("url","").rstrip("/").endswith("/"+tab):
-            if not any(t.get("title","").lower() in (("shorts","쇼츠") if tab=="shorts" else ("동영상","videos")) for t in tabs):return
-            raise ValueError("Requested tab unavailable")
-        tree=target.get("content",{});api="browse"
-    pattern=re.search(r'"INNERTUBE_CONTEXT"\s*:\s*',html)
-    client=json.JSONDecoder().raw_decode(html[pattern.end():])[0]["client"] if pattern else None
-    seen=set()
-    while True:
-        yield list(dict.fromkeys(items(tree,channel)))
-        endpoints=[o["continuationItemRenderer"].get("continuationEndpoint",{}) for o in c.walk(tree) if "continuationItemRenderer"in o]
-        token=next((e["continuationCommand"]["token"] for e in reversed(endpoints) if e.get("continuationCommand",{}).get("token")),None)
-        if not token:return
-        if token in seen or not client:raise ValueError("Incomplete pagination")
-        seen.add(token)
-        response=json.loads(request("https://www.youtube.com/youtubei/v1/"+api+"?prettyPrint=false",{"context":{"client":client},"continuation":token}))
-        actions=response.get("onResponseReceivedActions") or response.get("onResponseReceivedCommands") or []
-        sections=[o["appendContinuationItemsAction"]["continuationItems"] for o in c.walk(actions) if "appendContinuationItemsAction"in o]
-        if not sections:raise ValueError("No continuation page")
-        tree=sections
-
-def verify(key,form,lower,upper):
-    html=request("https://www.youtube.com/watch?"+urlencode({"v":key,"hl":"ko"}))
-    p=c.data_var(html,"ytInitialPlayerResponse");d=p.get("videoDetails",{})
-    micro=p.get("microformat",{}).get("playerMicroformatRenderer",{})
-    if d.get("videoId")!=key or not micro.get("publishDate"):
-        status=p.get("playabilityStatus",{}).get("status")
-        if status in ("ERROR","UNPLAYABLE"):return None
-        raise ValueError("No public metadata: "+str(status))
-    title=d["title"];channel=d["author"];stamp=micro["publishDate"]
-    day=datetime.fromisoformat(stamp).astimezone(c.KST).date() if "T" in stamp else date.fromisoformat(stamp)
-    if not lower<=day<=upper or not relevant(title,channel) or d.get("isLiveContent"):return None
-    stats=c.public_stats(p,key)
-    if not stats.get("seconds"):raise ValueError("Length unavailable")
-    if form not in ("short","long"):
-        form="long"
-        if stats["seconds"]<=180:
-            path=c.urllib.parse.urlparse(c.fetch("https://www.youtube.com/shorts/"+key,redirect_only=True))
-            if path.path=="/shorts/"+key:form="short"
-            elif path.path!="/watch" or c.urllib.parse.parse_qs(path.query).get("v")!=[key]:raise ValueError("Format unavailable")
-    shots=c.tags(title,c.SHOTS);topics=c.tags(title,c.TOPICS)
-    if not shots and not topics:topics=["종합 레슨"]
-    return dict(id=key,title=title,channel=channel,channelId=d["channelId"],format=form,published=day.isoformat(),
-                shots=shots,topics=topics,caption="",tagReview="title",remoteThumb=True,**stats)
-
 def main():
-    cli=argparse.ArgumentParser()
-    cli.add_argument("--scopes",type=int,default=4);cli.add_argument("--videos",type=int,default=120)
-    cli.add_argument("--workers",type=int,default=3)
-    cli.add_argument("--metrics-only",action="store_true")
-    args=cli.parse_args();upper=datetime.now(c.KST).date()
-    lower=upper.replace(year=upper.year-10,day=min(upper.day,28) if upper.month==2 else upper.day)
-    state=json.loads(gzip.decompress(STATE.read_bytes())) if STATE.exists() else {"scopes":{},"pending":{},"rejected":[]}
-    known=c.load_snapshot();base={r["id"]:r for r in known["lessons"]}
-    library={r["id"]:r for r in json.loads(LIBRARY.read_text("utf8")[len(PREFIX):].strip().removesuffix(";"))} if LIBRARY.exists() else {}
-    pending=state["pending"];rejected=set(state["rejected"]);scopes=state["scopes"]
-    now=datetime.now(c.KST);retry=max(filter(None,[known.get("retryAt"),state.get("retryAt")]),default="")
-    ignore=set(base)|set(library)|rejected
-    for key in known.get("pending",{}):
-        if key not in ignore:pending.setdefault(key,"")
-    channels={r["channelId"]:r["channel"] for r in [*base.values(),*library.values()] if r.get("channelId")}
-    jobs=[]
-    for cid,channel in sorted(channels.items(),key=lambda x:(not INSTRUCTION.search(x[1]),x[1])):
-        for tab in ("shorts","videos"):
-            jobs.append((cid+"/"+tab,"https://www.youtube.com/channel/"+cid+"/"+tab+"?hl=ko",tab,channel))
-    for year in range(lower.year,upper.year+1):
-        for query in QUERIES:
-            end=min(upper,date(year,12,31));start=max(lower,date(year,1,1))
-            q=f"{query} after:{start-timedelta(days=1)} before:{end+timedelta(days=1)}"
-            jobs.append((str(year)+"/"+query,"https://www.youtube.com/results?"+urlencode({"search_query":q,"hl":"ko"}),"",""))
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--metrics-only", action="store_true")
+    args = parser.parse_args()
+    key = os.getenv("YOUTUBE_API_KEY")
+    if not key:
+        parser.exit(2, "YOUTUBE_API_KEY is missing. Collection was skipped.\n")
+    from youtube_history_api import ApiError, LIMITS, refresh_metrics, run, with_checkpoint
+    upper = datetime.now(c.KST).date()
+    try:
+        lower = upper.replace(year=upper.year - 10)
+    except ValueError:
+        lower = upper.replace(year=upper.year - 10, day=28)
+    state = json.loads(gzip.decompress(STATE.read_bytes())) if STATE.exists() else {"pending": {}, "rejected": []}
+    known = c.load_snapshot()
+    base = {r["id"]: r for r in known["lessons"]}
+    library = {r["id"]: r for r in json.loads(LIBRARY.read_text("utf8")[len(PREFIX):].strip().removesuffix(";"))} if LIBRARY.exists() else {}
+    rejected = set(state["rejected"])
+    pending = state["pending"]
+    for vid in known.pop("pending", {}):
+        pending.setdefault(vid, "")
+    for vid in list(pending):
+        if vid in base or vid in library or vid in rejected:
+            pending.pop(vid)
     def save():
-        state["rejected"]=sorted(rejected);state["retryAt"]=c.retry_at or state.get("retryAt","")
-        # Persist accepted records before marking candidates resolved.
-        atomic(LIBRARY,(PREFIX.encode()+packed(sorted(library.values(),key=lambda r:(r["published"],r["id"]),reverse=True))+b";\n"))
-        atomic(STATE,gzip.compress(packed(state),mtime=0))
-    if args.metrics_only:
-        if os.environ.get("YOUTUBE_API_KEY"):
-            from youtube_history_api import ApiError, LIMITS, refresh_metrics, with_checkpoint
-            request_api = with_checkpoint(os.environ["YOUTUBE_API_KEY"], state.setdefault("official", {}))
-            try:
-                refresh_metrics(request_api,library,base,upper)
-            except ApiError as exc:
-                if str(exc) not in LIMITS:
-                    raise
-            save()
-            if known.get("lessons"):
-                atomic(c.OUTPUT,c.PREFIX.encode()+packed(known)+b";\n")
-        return
-    if os.environ.get("YOUTUBE_API_KEY"):
-        from youtube_history_api import run
-        for key in list(pending):
-            if key in ignore:pending.pop(key)
-        run(os.environ["YOUTUBE_API_KEY"],state,library,base,rejected,lower,upper,relevant,QUERIES,save)
+        state["rejected"] = sorted(rejected)
+        atomic(LIBRARY, PREFIX.encode() + packed(sorted(library.values(), key=lambda r:(r["published"],r["id"]), reverse=True)) + b";\n")
+        atomic(STATE, gzip.compress(packed(state), mtime=0))
         if known.get("lessons"):
-            atomic(c.OUTPUT,c.PREFIX.encode()+packed(known)+b";\n")
-        return
-    if retry and datetime.fromisoformat(retry)>now:print("Source requests paused through",retry);return
-    todo=[j for j in jobs if j[0] not in scopes][:args.scopes]
-    for name,url,tab,channel in todo:
-        if c.cooldown.is_set():break
-        found=0
+            atomic(c.OUTPUT, c.PREFIX.encode() + packed(known) + b";\n")
+    if args.metrics_only:
+        request = with_checkpoint(key, state.setdefault("official", {}))
         try:
-            for page in enumerate_scope(url,tab,channel):
-                for key in page:
-                    if key not in ignore and (key not in pending or not pending[key]):
-                        pending[key]={"shorts":"short","videos":"long"}.get(tab,"")
-                found+=len(page)
-            scopes[name]=upper.isoformat()
-        except (OSError,RuntimeError,ValueError,KeyError) as exc:print("Incomplete list",name,str(exc)[:120],flush=True)
-        save();print("Discovery",name,found,"pending",len(pending),flush=True)
-    batch=[key for key in pending if key not in ignore][:args.videos]
-    added=0;failed=0
-    with ThreadPoolExecutor(max_workers=args.workers) as pool:
-        for offset in range(0,len(batch),50):
-            if c.cooldown.is_set():break
-            work={pool.submit(verify,k,pending[k],lower,upper):k for k in batch[offset:offset+50]}
-            for job in as_completed(work):
-                key=work[job]
-                try:row=job.result()
-                except (ValueError,OSError,KeyError,RuntimeError) as exc:
-                    if failed<3:print("Pending",key,str(exc)[:120],flush=True)
-                    failed+=1;pending[key]=pending.pop(key);continue
-                if row:library[key]=row;added+=1
-                else:rejected.add(key)
-                pending.pop(key,None)
-            save();print("Verified",offset+len(work),"added",added,"retry",failed,"remaining",len(pending),flush=True)
-            if failed>=50 and not added:break
-    for k in list(pending):
-        if k in base or k in library or k in rejected:pending.pop(k,None)
-    save()
-    print("Historical library",len(library),"pending",len(pending),"completed scopes",len(scopes),"/",len(jobs),flush=True)
+            refresh_metrics(request, library, base, upper)
+        except ApiError as exc:
+            if str(exc) not in LIMITS:
+                raise
+        finally:
+            save()
+    else:
+        run(key, state, library, base, rejected, lower, upper, relevant, QUERIES, save)
 
-if __name__=="__main__":main()
+if __name__ == "__main__":
+    main()

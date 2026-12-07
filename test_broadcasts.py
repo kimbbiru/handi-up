@@ -38,13 +38,22 @@ class BroadcastTest(unittest.TestCase):
         self.assertEqual(rows[0]["url"],"https://play.sooplive.com/billiards/7")
 
     def test_youtube_live_uses_platform_state(self):
-        import json
-        def vid(id,style,title):
-            return {"videoRenderer":{"videoId":id,"title":{"runs":[{"text":title}]},
-                    "thumbnailOverlays":[{"thumbnailOverlayTimeStatusRenderer":{"style":style}}]}}
-        items=[vid("aaaaaaaaaaa","LIVE","결승"),vid("bbbbbbbbbbb","UPCOMING","LIVE 결승")]
-        html="var ytInitialData = "+json.dumps({"contents":items})
-        with patch.object(b,"read",return_value=html):
-            rows=b.yt_page("pbatv","streams")
-        self.assertEqual(rows["aaaaaaaaaaa"][2],"live")
-        self.assertEqual(rows["bbbbbbbbbbb"][2],"pending")
+        statuses = {"aaaaaaaaaaa": "live", "bbbbbbbbbbb": "upcoming", "ccccccccccc": "none"}
+        def request(endpoint, **params):
+            if endpoint != "videos":
+                return {"items": []}
+            return {"items": [{"id": vid, "snippet": {"title": "김 vs 박 결승 [전국장애인당구대회]",
+                "channelTitle": "중계", "publishedAt": "2026-12-07T15:00:00Z", "liveBroadcastContent": status},
+                "status": {"privacyStatus": "public"}} for vid, status in statuses.items()]}
+        with patch.dict(b.os.environ, {"YOUTUBE_API_KEY":"test"}), patch.object(b,"with_checkpoint",return_value=request), \
+             patch.object(b,"soop_live", return_value=[]), patch.object(b,"match_ids",return_value=set(statuses)):
+            result = b.collect("live")
+        self.assertEqual([r["id"] for r in result["items"]], ["yt:aaaaaaaaaaa"])
+
+    def test_missing_key_preserves_archive_and_still_checks_soop(self):
+        row = {"id":"yt:aaaaaaaaaaa","event":"대회","date":"2026-12-07"}
+        with patch.dict(b.os.environ, {}, clear=True), patch.object(b, "soop", return_value={}), \
+             patch.object(b, "with_checkpoint", side_effect=AssertionError):
+            result = b.collect("archive", {"items":[row]})
+        self.assertEqual(result["items"], [row])
+        self.assertTrue(result["errors"])

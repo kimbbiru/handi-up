@@ -9,10 +9,9 @@ from datetime import datetime, timezone
 from functools import lru_cache
 from html import unescape
 from pathlib import Path
-from urllib.parse import quote, urlencode
 
-from collect import KST, data_var, walk
-from youtube_history_api import with_checkpoint
+from collect import KST, walk
+from youtube_history_api import thumbnail_url, with_checkpoint
 
 ROOT = Path(__file__).resolve().parent
 CHANNELS = {
@@ -126,41 +125,7 @@ def youtube_row(vid, title, owner, day="", description="", confirmed_stream=Fals
         return None
     return dict(id="yt:"+vid, title=unescape(title), event=event, leagues=leagues(event, title, owner),
                 source=owner, date=day, url="https://www.youtube.com/watch?v="+vid,
-                thumb="https://i.ytimg.com/vi/"+vid+"/mqdefault.jpg")
-
-
-def yt_page(handle, tab, live_only=False):
-    if handle == DISABILITY:
-        args = {"search_query": DISABILITY, "hl": "ko"}
-        if live_only:
-            args["sp"] = "EgJAAQ=="
-        url = "https://www.youtube.com/results?" + urlencode(args)
-    else:
-        url = "https://www.youtube.com/@" + quote(handle) + "/" + tab + "?hl=ko"
-    tree = data_var(read(url), "ytInitialData")
-    if "contents" not in tree:
-        raise ValueError("public list unavailable")
-    out = {}
-    for obj in walk(tree["contents"]):
-        if "lockupViewModel" in obj:
-            item = obj["lockupViewModel"]
-            vid = item.get("contentId", "")
-            title = item.get("metadata", {}).get("lockupMetadataViewModel", {}).get("title", {}).get("content", "")
-        elif "videoRenderer" in obj:
-            item = obj["videoRenderer"]
-            vid = item.get("videoId", "")
-            title = "".join(x["text"] for x in item.get("title", {}).get("runs", []))
-        else:
-            continue
-        if not ID.fullmatch(vid):
-            continue
-        styles = {str(n[k]) for n in walk(item) for k in ("badgeStyle", "style") if k in n and isinstance(n[k], str)}
-        live = bool(styles & {"LIVE","BADGE_STYLE_TYPE_LIVE_NOW","THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE"})
-        upcoming = any("UPCOMING" in s for s in styles) or "upcomingEventData" in item
-        timed = any(re.fullmatch(r"\d{1,3}:\d\d(?::\d\d)?", str(n.get("text", n.get("simpleText","")))) for n in walk(item))
-        owner = CHANNELS[handle][1] if handle in CHANNELS else "".join(n["text"] for n in item.get("ownerText",{}).get("runs",[]))
-        out[vid] = (title, owner or "YouTube", "live" if live else "replay" if timed and not upcoming else "pending")
-    return out
+                thumb="")
 
 
 def soop_live():
@@ -209,21 +174,28 @@ def soop_replays(game):
     return rows
 
 
-@lru_cache(maxsize=12)
-def recent_uploads(cid, slot):
-    return api_request()("playlistItems", part="contentDetails",
-                       playlistId="UU"+cid[2:], maxResults=12)
-
-
-@lru_cache(maxsize=1)
-def api_request():
-    from collection_updates import load_state
-    return with_checkpoint(os.environ["YOUTUBE_API_KEY"], load_state().get("official", {}))
-
-
-@lru_cache(maxsize=15)
-def live_candidates(handle, slot):
-    return yt_page(handle, "streams", True)
+def match_ids(request, live, state, attempt):
+    # Persist the discovery cache across the hourly Actions runner handoff.
+    now_seconds = int(time.time())
+    candidates = set()
+    def discover(name, interval, endpoint, **params):
+        cache = state.get(name, {})
+        if now_seconds >= cache.get("next", 0):
+            data = attempt(name, lambda: request(endpoint, **params))
+            if data is not None:
+                items = data.get("items", [])
+                ids = [i["contentDetails"]["videoId"] if endpoint == "playlistItems" else i["id"]["videoId"] for i in items]
+                cache = state[name] = {"ids": ids, "next": now_seconds + interval}
+        candidates.update(cache.get("ids", []))
+    for handle, (cid, _) in CHANNELS.items():
+        discover(handle, 600 if live else 3600, "playlistItems", part="contentDetails",
+                 playlistId="UU" + cid[2:], maxResults=12 if live else 50)
+    if live:
+        discover("대회 생중계 검색", 4*3600, "search", part="id", type="video", eventType="live",
+                 q="당구|billiards|3쿠션", maxResults=50)
+    discover("장애인 대회 검색", 6*3600, "search", part="id", type="video", q=DISABILITY,
+             order="date", eventType="live" if live else "", maxResults=35)
+    return candidates
 
 
 def collect(mode, previous=None):
@@ -231,7 +203,6 @@ def collect(mode, previous=None):
     previous = previous or {}
     rows = {} if live else {r["id"]:r for r in previous.get("items",[])}
     errors = []
-    candidates = {}
     def attempt(label, fn, *args):
         try:
             return fn(*args)
@@ -240,17 +211,6 @@ def collect(mode, previous=None):
             print(label, type(exc).__name__, flush=True)
             return None
 
-    tasks = [(h, "streams") for h in CHANNELS] + [(DISABILITY, "search")]
-    if not live:
-        tasks += [(h, "videos") for h in CHANNELS]
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        jobs = [(h, pool.submit(attempt, h, live_candidates, h, int(time.time()//90)) if live
-                 else pool.submit(attempt, h, yt_page, h, tab)) for h,tab in tasks]
-        for h, future in jobs:
-            for vid, item in (future.result() or {}).items():
-                if h == DISABILITY and "장애" not in item[0]:
-                    continue
-                candidates.setdefault(vid,item)
     if live:
         for r in attempt("SOOP", soop_live) or []:
             rows[r["id"]] = r
@@ -267,43 +227,22 @@ def collect(mode, previous=None):
             for group in pool.map(lambda g: attempt("SOOP 다시보기", soop_replays, g), batch):
                 for r in group or []:
                     rows[r["id"]] = {**rows.get(r["id"], {}), **r}
-    target = "live" if live else "replay"
-    for vid,(title,owner,status) in candidates.items():
-        if status != target:
-            continue
-        day = datetime.now(KST).date().isoformat() if live else ""
-        r = youtube_row(vid,title,owner,day,confirmed_stream=live)
-        if r and (live or r["id"] not in rows):
-            rows[r["id"]] = r
-
+    state = previous.get("youtubeState", {})
+    channel_ids = {cid for cid, _ in CHANNELS.values()}
     key = os.environ.get("YOUTUBE_API_KEY")
-    if key:
-        # The latest public uploads also cover channels when their HTML lists are unavailable.
-        for handle,(cid,owner) in CHANNELS.items():
-            def uploads():
-                if live:
-                    return recent_uploads(cid, int(time.time()//600))
-                return api_request()("playlistItems",part="contentDetails",playlistId="UU"+cid[2:],maxResults=50)
-            for item in (attempt(handle+" 업로드", uploads) or {}).get("items",[]):
-                candidates.setdefault(item["contentDetails"]["videoId"],("",owner,"pending"))
-        if not live and DISABILITY in errors:
-            def disability_search():
-                return api_request()("search",part="snippet",type="video",q=DISABILITY,maxResults=35,order="relevance")
-            for item in (attempt("장애인 대회 검색",disability_search) or {}).get("items",[]):
-                if "장애" in item["snippet"]["title"]:
-                    candidates.setdefault(item["id"]["videoId"],("",item["snippet"]["channelTitle"],"pending"))
+    if not key:
+        errors.append("YouTube API 키 미설정")
+    else:
+        request = with_checkpoint(key, state)
+        ids = match_ids(request, live, state, attempt)
         if live:
-            for old in previous.get("items",[]):
-                if old["id"].startswith("yt:"):
-                    candidates.setdefault(old["id"][3:],("",old["source"],"pending"))
+            ids.update(r["id"][3:] for r in previous.get("items", []) if r["id"].startswith("yt:"))
         else:
-            legacy_ids = [r["id"][3:] for r in rows.values() if r["id"].startswith("yt:") and not r.get("publishedAt")]
-            for vid in legacy_ids[:100]:
-                candidates.setdefault(vid, ("", rows["yt:"+vid]["source"], "pending"))
-        ids = [v for v,(_,_,s) in candidates.items() if not live or s!="replay"]
+            ids.update([r["id"][3:] for r in rows.values() if r["id"].startswith("yt:") and not r.get("publishedAt")][:100])
+        ids = sorted(ids)
         for i in range(0,len(ids),50):
             def details():
-                return api_request()("videos",part="snippet,liveStreamingDetails,contentDetails,status",id=",".join(ids[i:i+50]))
+                return request("videos",part="snippet,liveStreamingDetails,contentDetails,status",id=",".join(ids[i:i+50]))
             data = attempt("YouTube 방송 상태",details)
             if data is None:
                 break
@@ -313,6 +252,8 @@ def collect(mode, previous=None):
                 s = item["snippet"]
                 if s.get("liveBroadcastContent") == "upcoming" or item["status"].get("privacyStatus")!="public":
                     continue
+                if s.get("channelId") not in channel_ids and "장애" not in s["title"]:
+                    continue
                 stream = item.get("liveStreamingDetails",{})
                 is_live = s.get("liveBroadcastContent")=="live" and not stream.get("actualEndTime")
                 if is_live != live or (not live and stream and not stream.get("actualEndTime")):
@@ -321,9 +262,10 @@ def collect(mode, previous=None):
                 day = datetime.fromisoformat(stamp.replace("Z","+00:00")).astimezone(KST).date().isoformat()
                 r = youtube_row(item["id"],s["title"],s["channelTitle"],day,s.get("description",""),bool(stream) or is_live)
                 if r:
+                    r["thumb"] = thumbnail_url(s)
                     if not live:
                         r["publishedAt"] = s["publishedAt"]
                         if stream.get("actualStartTime"):
                             r["airedAt"] = stream["actualStartTime"]
                     rows[r["id"]] = r
-    return {"checked":now(),"errors":sorted(set(errors)), "items":sorted(rows.values(),key=lambda r:(r["date"],r["event"],r["id"]),reverse=True)}
+    return {"checked":now(),"youtubeState":state,"errors":sorted(set(errors)), "items":sorted(rows.values(),key=lambda r:(r["date"],r["event"],r["id"]),reverse=True)}

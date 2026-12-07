@@ -52,7 +52,7 @@ class CollectionUpdatesTest(unittest.TestCase):
         library, rejected, calls = {}, set(), []
         def run():
             api.run("test", state, library, {}, rejected, date(2026,1,1), date(2026,12,8),
-                    lambda *_: True, ["carom"], lambda: None)
+                    lambda *_: True, ["carom"], lambda: None, discover_recent=False)
         def limited(_, endpoint, **params):
             calls.append(params.get("pageToken"))
             raise api.ApiError("rateLimitExceeded", "900")

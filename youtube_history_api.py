@@ -7,7 +7,7 @@ from datetime import date, datetime, timedelta, time as civil_time
 from email.utils import parsedate_to_datetime
 from zoneinfo import ZoneInfo
 from urllib.error import HTTPError
-from urllib.parse import parse_qs, urlencode, urlparse
+from urllib.parse import urlencode, urlparse
 from urllib.request import Request, urlopen
 
 import collect as c
@@ -86,6 +86,16 @@ def duration(value):
     return hours * 3600 + minutes * 60 + seconds
 
 
+def thumbnail_url(snippet):
+    images = snippet.get("thumbnails", {})
+    for size in ("high", "medium", "standard", "default"):
+        url = images.get(size, {}).get("url", "")
+        parsed = urlparse(url)
+        if parsed.scheme == "https" and (parsed.hostname or "").endswith(".ytimg.com"):
+            return url
+    return ""
+
+
 def refresh_metrics(request, library, base, upper):
     stale = (upper - timedelta(days=27)).isoformat()
     rows = dict(library)
@@ -95,9 +105,12 @@ def refresh_metrics(request, library, base, upper):
     candidates = candidates[:4000]
     for i in range(0, len(candidates), 50):
         batch = {r["id"]: r for r in candidates[i:i + 50]}
-        data = request("videos", part="statistics,contentDetails", id=",".join(batch))
+        data = request("videos", part="snippet,statistics,contentDetails", id=",".join(batch))
         for item in data.get("items", []):
             row = batch[item["id"]]
+            image = thumbnail_url(item.get("snippet", {}))
+            if image:
+                row["thumbnailUrl"] = image
             views = item.get("statistics", {}).get("viewCount")
             seconds = duration(item.get("contentDetails", {}).get("duration", ""))
             if views is not None:
@@ -108,7 +121,7 @@ def refresh_metrics(request, library, base, upper):
             row["apiStatsAttempt"] = upper.isoformat()
 
 
-def run(key, state, library, base, rejected, lower, upper, relevant, queries, save):
+def run(key, state, library, base, rejected, lower, upper, relevant, queries, save, *, discover_recent=True):
     api = state.setdefault("official", {})
     request = with_checkpoint(key, api)
     pages = api.setdefault("pages", {})
@@ -152,6 +165,9 @@ def run(key, state, library, base, rejected, lower, upper, relevant, queries, sa
                        shots=shots, tagReview="title", caption="", remoteThumb=True)
             if "viewCount" in item.get("statistics", {}):
                 row.update(views=int(item["statistics"]["viewCount"]), viewsChecked=upper.isoformat())
+            image = thumbnail_url(snippet)
+            if image:
+                row["thumbnailUrl"] = image
             library[vid] = row
             known.add(vid)
             unresolved.pop(vid, None)
@@ -191,8 +207,6 @@ def run(key, state, library, base, rejected, lower, upper, relevant, queries, sa
                 continue
             for prefix, form in (("UUSH", "short"), ("UULF", "long"), ("UU", "")):
                 playlist = prefix + cid[2:]
-                if pages.get(playlist) is not False:
-                    continue  # The initial scan includes recent uploads.
                 try:
                     data = request("playlistItems", part="snippet", playlistId=playlist, maxResults=50)
                 except ApiError as exc:
@@ -229,6 +243,26 @@ def run(key, state, library, base, rejected, lower, upper, relevant, queries, sa
 
     search_quota = True
     try:
+        if discover_recent:
+            recent = api.setdefault("recentSearch", {})
+            for query in ("3쿠션 레슨", "당구 3쿠션 강좌"):
+                progress = recent.setdefault(query, {})
+                if progress.get("checked", "") >= cutoff and "end" not in progress:
+                    continue
+                start = progress.setdefault("start", progress.get("checked") or (checked_at - timedelta(days=3)).isoformat())
+                stop = progress.setdefault("end", checked_at.isoformat())
+                # Reuse the same time window with its page token after a quota pause.
+                task = "recent/" + query
+                for _ in range(2):
+                    page(task, "search", dict(part="snippet", type="video", q=query, order="date",
+                         publishedAfter=(datetime.fromisoformat(start)-timedelta(hours=1)).isoformat(timespec="seconds"),
+                         publishedBefore=datetime.fromisoformat(stop).isoformat(timespec="seconds")), "")
+                    if pages.get(task) is False:
+                        progress.update(checked=stop)
+                        progress.pop("end")
+                        progress.pop("start")
+                        pages.pop(task)
+                        break
         searches = 0
         for job in search_jobs():
             if pages.get(job[0]) is not False:
@@ -236,29 +270,15 @@ def run(key, state, library, base, rejected, lower, upper, relevant, queries, sa
                 searches += 1
                 if searches == 6:
                     break
-        save()
     except ApiError as exc:
         if str(exc) not in LIMITS:
-            save()
             raise
         search_quota = False
-        print("Historical search quota reached, retaining search cursors.")
+        print("Search quota reached, retaining search cursors.")
+    finally:
+        save()
     try:
         refresh_metrics(request, library, base, upper)
-        retry = state.get("retryAt")
-        if not retry or datetime.fromisoformat(retry) <= checked_at:
-            for vid in list(unresolved)[:24]:
-                if c.cooldown.is_set():
-                    break
-                try:
-                    target = urlparse(c.fetch("https://www.youtube.com/shorts/" + vid, redirect_only=True))
-                except (OSError, RuntimeError, ValueError):
-                    continue
-                if target.hostname in ("www.youtube.com", "youtube.com", "m.youtube.com"):
-                    if target.path == "/shorts/" + vid:
-                        candidate(vid, "short")
-                    elif target.path == "/watch" and parse_qs(target.query).get("v") == [vid]:
-                        candidate(vid, "long")
         recent_uploads()
         deadline = time.monotonic() + 3600
         iterations = 0
