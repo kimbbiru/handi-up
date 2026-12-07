@@ -3,12 +3,50 @@ const tournamentFeed = (() => {
   const root = "https://raw.githubusercontent.com/kimbbiru/handi-up/broadcast-data/broadcast-";
   const cached = {}, lastRead = {}, busy = {}, expanded = new Map();
   let active = "", league = "", lastLayout = "";
+  let replayOrder = "time";
   let nextOriginCheck = 0;
   const formats = ["전체", "PBA", "LPBA", "KBF", "UMB", "장애인", "기타"];
   const stale = data => !data || !(Date.now() - Date.parse(data.checked) < 180000);
   const time = value => new Intl.DateTimeFormat("ko-KR",{timeZone:"Asia/Seoul",month:"short",day:"numeric",hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:false}).format(new Date(value));
+  const matchClock = new Intl.DateTimeFormat("ko-KR",{timeZone:"Asia/Seoul",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
 
-  function matchCard(row, live) {
+  function stageOf(text, teamLeague) {
+    const s = (text || "").normalize("NFKC").replace(/_/g," ").toUpperCase();
+    // SOOP's FINAL-8 and FINAL-4 are knockout bracket sizes, not finals.
+    const size = s.match(/\bFINAL\s*[-:]\s*(2|4|8|16|32|64|128|256)\b|\b(?:RO(?:UND\s+OF\s*)?|LAST\s*|L)\s*(128|64|32|16|8|4|2)\b|(256|128|96|64|48|32|24|16|8|4|2)\s*강/);
+    const code = !teamLeague && s.match(/\bR(128|64|32|16|8|4)\b/);
+    const n = size ? Number(size.slice(1).find(Boolean)) : code ? Number(code[1]) : 0;
+    if (n) return {rank:10000-n, label:n===2 ? "결승" : n+"강"};
+    if (/준\s*준\s*결승|쿼터\s*파이널|\b(?:QF|QUARTER[ -]?FINALS?)\b/.test(s)) return {rank:9992,label:"8강"};
+    if (/준\s*결승|세미\s*파이널|\b(?:SF|SEMI[ -]?FINALS?)\b/.test(s)) return {rank:9996,label:"4강"};
+    if (/결승(?!\s*(?:진출|진출권|티켓|행))|파이널|\bFINALS?\b|^F$|\[[^\]]*\sF\]/.test(s)) return {rank:9998,label:"결승"};
+    const numbered = s.match(/(?:제\s*)?(\d{1,2})\s*(?:라운드|R\b)|\b(?:ROUND\s*|R)(\d{1,2})\b/);
+    if (numbered) {
+      const round=Number(numbered[1] || numbered[2]);
+      return {rank:1000+round,label:round+"라운드"};
+    }
+    if (/조별|조\s*리그|GROUP\s+STAGE/.test(s)) return {rank:500,label:"조별리그"};
+    const qualifying=s.match(/\b(P{0,3}Q|QUAL)\b/);
+    if (qualifying) return {rank:100-(qualifying[1].match(/P/g)||[]).length,label:"예선 · "+qualifying[1]};
+    if (/예선|QUALIF/.test(s)) return {rank:100,label:"예선"};
+    return null;
+  }
+
+  function replayInfo(row) {
+    const teamLeague = /팀\s*리그/.test(row.event);
+    const stage = stageOf(row.stage,teamLeague) || stageOf(row.title,teamLeague);
+    for (const [value,label,isMatch] of [[row.matchAt,"경기",true],[row.airedAt,"중계 시작",true],[row.publishedAt,"게시",false]]) {
+      const at=Date.parse(value);
+      if (Number.isFinite(at)) return {stage,at,isMatch,caption:label+" "+matchClock.format(at)};
+    }
+    return {stage,at:Date.parse(row.date)||0,isMatch:false,caption:row.date ? "기록일 "+row.date : "시간 미확인"};
+  }
+
+  function newest(a,b) {
+    return Number(b.info.isMatch)-Number(a.info.isMatch) || b.info.at-a.info.at || a.row.id.localeCompare(b.row.id);
+  }
+
+  function matchCard(row, live, info) {
     const link = element("a","matchCard");
     link.href = row.url; link.target = "_blank"; link.rel = "noopener noreferrer";
     const cover = element("div","matchCover");
@@ -18,7 +56,9 @@ const tournamentFeed = (() => {
       cover.append(image);
     }
     if (live) cover.append(element("strong","onAir","LIVE"));
-    link.append(cover,element("span","matchSource",row.source+(row.date ? " · "+row.date : "")),element("strong","matchTitle",row.title));
+    if (info?.stage) cover.append(element("strong","matchStage",info.stage.label));
+    const when = info ? info.caption : row.date;
+    link.append(cover,element("span","matchSource",row.source+(when ? " · "+when : "")),element("strong","matchTitle",row.title));
     return link;
   }
 
@@ -30,7 +70,7 @@ const tournamentFeed = (() => {
       ? (expired ? "중계 상태 갱신 대기" : live ? "중계 확인" : "다시보기 갱신") + " · "+time(data.checked)+" (한국시간)"
         +(error ? " · 최신 목록을 불러오지 못했습니다." : warnings.length ? " · 일부 출처 확인 지연" : "")
       : error ? "영상 목록을 불러오지 못했습니다." : "영상 목록을 확인하고 있습니다.";
-    const signature = JSON.stringify([active,league,data?.checked,expired,error,[...expanded]]);
+    const signature = JSON.stringify([active,league,replayOrder,data?.checked,expired,error,[...expanded]]);
     if (lastLayout===signature) return;
     lastLayout=signature;
     const groups=new Map();
@@ -44,7 +84,19 @@ const tournamentFeed = (() => {
       const section=element("section","matchGroup"), head=element("div","matchHeading");
       head.append(element("h2","",name),element("span","",rows.length+"개 경기 영상"));
       const grid=element("div","matchGrid"), key=active+"/"+name, limit=expanded.get(key)||4;
-      grid.append(...rows.slice(0,limit).map(r=>matchCard(r,live)));
+      if (live) {
+        grid.append(...rows.slice(0,limit).map(r=>matchCard(r,true)));
+      } else {
+        const matches=rows.map(row=>({row,info:replayInfo(row)}));
+        matches.sort((a,b)=>{
+          if (replayOrder==="round") {
+            const difference=(b.info.stage?.rank ?? -1)-(a.info.stage?.rank ?? -1);
+            if (difference) return difference;
+          }
+          return newest(a,b);
+        });
+        grid.append(...matches.slice(0,limit).map(({row,info})=>matchCard(row,false,info)));
+      }
       section.append(head,grid);
       if (rows.length>limit) {
         const more=button("경기 더 보기 ("+(rows.length-limit)+")","chip",()=>{
@@ -107,6 +159,9 @@ const tournamentFeed = (() => {
     $("broadcasts").hidden=!mode;
     if (!mode) return;
     $("broadcastTitle").textContent=mode==="live" ? "LIVE" : "대회 다시보기";
+    $("replayOrderLabel").hidden=mode==="live";
+    $("replayOrder").value=replayOrder;
+    $("replayOrder").onchange=event=>{replayOrder=event.target.value;draw();};
     $("broadcastHelp").textContent=mode==="live" ? "진행 중인 경기를 자동으로 확인합니다." : "종료된 경기 영상 · 1시간마다 갱신";
     function filters(){
       $("broadcastFilters").replaceChildren(...formats.map((label,i)=>button(label,"chip",()=>{

@@ -4,6 +4,17 @@ import broadcasts as b
 
 
 class BroadcastTest(unittest.TestCase):
+    def test_replay_schedule_join_requires_matching_video_id(self):
+        game = {"game_no":42, "playlist_idx":7, "title_ko":"월드컵", "match_min_datetime":"2026-12-01"}
+        vod = {"file_type":"REVIEW","reg_date":"2026-12-08 12:01:05","title_name":"A vs B","title_no":234}
+        match = {"match_status":"FINISHED","replay_no":234,"match_datetime":"2026-12-07 22:30:00","stage_name":"FINAL-4"}
+        with patch.object(b, "soop", side_effect=[{"match_list":[match]},[vod,{**vod,"title_no":235}]]):
+            first,second = b.soop_replays(game)
+        self.assertEqual(first["matchAt"],"2026-12-07T22:30:00+09:00")
+        self.assertEqual(first["stage"],"FINAL-4")
+        self.assertNotIn("matchAt",second)
+        self.assertEqual(second["publishedAt"],"2026-12-08T12:01:05+09:00")
+
     def test_groups_by_edition_across_sources(self):
         a = b.youtube_row("abcdefghijk","김 vs 이 [우리금융캐피탈 LPBA 챔피언십 2026]","PBA TV")
         c = b.youtube_row("abcde123456","최 vs 박 [2026 우리금융캐피탈 PBA 챔피언십]","빌리어즈TV")

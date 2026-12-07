@@ -181,6 +181,14 @@ def soop_live():
 
 def soop_replays(game):
     rows = []
+    schedule = {}
+    if game.get("game_no"):
+        try:
+            matches = soop(f"game/{int(game['game_no'])}/matches")
+            schedule = {str(m["replay_no"]): m for m in walk(matches)
+                        if m.get("replay_no") and m.get("match_status") == "FINISHED"}
+        except (OSError, ValueError, subprocess.SubprocessError):
+            print("Match schedule unavailable:", game["game_no"], flush=True)
     for vod in soop("games/vod/"+str(game["playlist_idx"])+"?file_type=REVIEW&order=title_no"):
         title = vod["title_name"]
         if vod.get("file_type") != "REVIEW" or EXCLUDE.search(title):
@@ -188,8 +196,16 @@ def soop_replays(game):
         day = vod["reg_date"][:10]
         event = canonical(game["title_ko"], game["match_min_datetime"][:10])
         vid = str(int(vod["title_no"]))
-        rows.append(dict(id="soop:"+vid, title=title,event=event,leagues=leagues(event,title,vod.get("user_nick","")),
-                         date=day,source="SOOP",url="https://vod.sooplive.com/player/"+vid,thumb=vod.get("thumb","")))
+        row = dict(id="soop:"+vid, title=title,event=event,leagues=leagues(event,title,vod.get("user_nick","")),
+                   date=day,source="SOOP",url="https://vod.sooplive.com/player/"+vid,thumb=vod.get("thumb",""))
+        match = schedule.get(vid, {})
+        for field, value in (("publishedAt",vod.get("reg_date")), ("matchAt",match.get("match_datetime"))):
+            if value and len(value) >= 16:
+                stamp = datetime.fromisoformat(value)
+                row[field] = (stamp if stamp.tzinfo else stamp.replace(tzinfo=KST)).isoformat()
+        if match.get("stage_name"):
+            row["stage"] = match["stage_name"]
+        rows.append(row)
     return rows
 
 
@@ -245,10 +261,12 @@ def collect(mode, previous=None):
         older = titles[8:]
         offset = int(datetime.now().timestamp()//3600)*4
         batch = titles[:8] + [older[(offset+i)%len(older)] for i in range(min(4,len(older)))]
+        legacy = {r["event"] for r in rows.values() if r["id"].startswith("soop:") and not r.get("publishedAt")}
+        batch += [g for g in older if g not in batch and canonical(g["title_ko"],g["match_min_datetime"][:10]) in legacy][:12]
         with ThreadPoolExecutor(max_workers=3) as pool:
             for group in pool.map(lambda g: attempt("SOOP 다시보기", soop_replays, g), batch):
                 for r in group or []:
-                    rows[r["id"]] = r
+                    rows[r["id"]] = {**rows.get(r["id"], {}), **r}
     target = "live" if live else "replay"
     for vid,(title,owner,status) in candidates.items():
         if status != target:
@@ -278,6 +296,10 @@ def collect(mode, previous=None):
             for old in previous.get("items",[]):
                 if old["id"].startswith("yt:"):
                     candidates.setdefault(old["id"][3:],("",old["source"],"pending"))
+        else:
+            legacy_ids = [r["id"][3:] for r in rows.values() if r["id"].startswith("yt:") and not r.get("publishedAt")]
+            for vid in legacy_ids[:100]:
+                candidates.setdefault(vid, ("", rows["yt:"+vid]["source"], "pending"))
         ids = [v for v,(_,_,s) in candidates.items() if not live or s!="replay"]
         for i in range(0,len(ids),50):
             def details():
@@ -299,5 +321,9 @@ def collect(mode, previous=None):
                 day = datetime.fromisoformat(stamp.replace("Z","+00:00")).astimezone(KST).date().isoformat()
                 r = youtube_row(item["id"],s["title"],s["channelTitle"],day,s.get("description",""),bool(stream) or is_live)
                 if r:
+                    if not live:
+                        r["publishedAt"] = s["publishedAt"]
+                        if stream.get("actualStartTime"):
+                            r["airedAt"] = stream["actualStartTime"]
                     rows[r["id"]] = r
     return {"checked":now(),"errors":sorted(set(errors)), "items":sorted(rows.values(),key=lambda r:(r["date"],r["event"],r["id"]),reverse=True)}

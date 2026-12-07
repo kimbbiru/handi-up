@@ -16,7 +16,10 @@
     <section id="pinnedEvents" hidden aria-label="찜한 대회"></section>
     <section id="broadcasts" hidden aria-labelledby="broadcastTitle">
       <div class="sectionTop"><h1 id="broadcastTitle"></h1><p id="broadcastStatus" role="status"></p></div>
-      <p id="broadcastHelp"></p><div id="broadcastFilters" class="chips" aria-label="대회 분류"></div>
+      <p id="broadcastHelp"></p>
+      <div class="replayToolbar"><div id="broadcastFilters" class="chips" aria-label="대회 분류"></div>
+        <label class="lessonOrder" id="replayOrderLabel" hidden>대회 내 정렬 <select id="replayOrder"><option value="time">최근 경기순</option><option value="round">라운드순 (결승부터)</option></select></label>
+      </div>
       <div id="broadcastGroups"></div>
     </section>
     <section id="briefing" hidden aria-labelledby="briefTitle"><div class="sectionTop"><h1 id="briefTitle"></h1></div><div id="briefFilters" class="chips"></div><div id="briefContent"></div></section>
