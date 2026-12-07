@@ -1,6 +1,8 @@
 """Collect public YouTube metadata in batches. Store page cursors between Actions runs."""
 import json
 import re
+import time
+from calendar import monthrange
 from datetime import date, datetime, timedelta
 from urllib.error import HTTPError
 from urllib.parse import urlencode
@@ -38,12 +40,14 @@ def duration(value):
 def run(key, state, library, base, rejected, lower, upper, relevant, queries, save):
     api = state.setdefault("official", {})
     pages = api.setdefault("pages", {})
+    page_counts = api.setdefault("pageCounts", {})
     channels = api.setdefault("channels", {})
     for row in [*library.values(), *base.values()]:
         if row.get("channelId"):
             channels[row["channelId"]] = row["channel"]
     pending = state["pending"]
     unresolved = api.setdefault("awaitingFormat", {})
+    dense = api.setdefault("denseSearch", {})
     known = set(library) | set(base)
 
     def candidate(vid, form):
@@ -93,48 +97,102 @@ def run(key, state, library, base, rejected, lower, upper, relevant, queries, sa
                 pages.pop(task, None)
                 return
             raise
+        if endpoint == "search" and data.get("pageInfo", {}).get("totalResults", 0) >= 450:
+            dense[task] = True
         for row in data.get("items", []):
             snippet = row["snippet"]
-            vid = (snippet.get("resourceId") or row["id"]).get("videoId") if endpoint == "search" else snippet.get("resourceId", {}).get("videoId")
+            ref = row["id"] if endpoint == "search" else snippet.get("resourceId", {})
+            vid = ref.get("videoId")
             owner = snippet.get("videoOwnerChannelTitle") or snippet.get("channelTitle", "")
             if vid and relevant(snippet["title"], owner):
                 candidate(vid, form)
         pages[task] = data.get("nextPageToken", False)
 
-    # Search and upload scans have distinct quota costs. Reserve time for both.
-    try:
-        searches = 0
+    # Only the first page is needed for a regular recent-upload check. Keep its
+    # cursor separate from historical pagination, even when the scan is unfinished.
+    refresh = api.setdefault("recentChecks", {})
+    checked_at = datetime.now(c.KST)
+    cutoff = (checked_at - timedelta(hours=5)).isoformat()
+    def recent_uploads():
+        for cid in sorted(channels, key=lambda cid: refresh.get(cid, "")):
+            if refresh.get(cid, "") >= cutoff:
+                continue
+            for prefix, form in (("UUSH", "short"), ("UULF", "long"), ("UU", "")):
+                playlist = prefix + cid[2:]
+                if pages.get(playlist) is not False:
+                    continue  # The initial scan includes recent uploads.
+                try:
+                    data = get(key, "playlistItems", part="snippet", playlistId=playlist, maxResults=50)
+                except ApiError as exc:
+                    if str(exc) != "playlistNotFound":
+                        raise
+                    continue
+                for item in data.get("items", []):
+                    snippet = item["snippet"]
+                    vid = snippet.get("resourceId", {}).get("videoId", "")
+                    if vid and relevant(snippet["title"], channels[cid]):
+                        candidate(vid, form)
+            refresh[cid] = checked_at.isoformat()
+
+    def search_jobs():
         for year in range(lower.year, upper.year + 1):
             for query in queries:
-                start = max(lower, date(year, 1, 1))
-                end = min(upper, date(year, 12, 31)) + timedelta(days=1)
                 task = f"search/{year}/{query}"
-                if pages.get(task) is False or searches >= 6:
-                    continue
-                page(task, "search", dict(part="snippet", type="video", q=query, order="date",
-                     publishedAfter=start.isoformat()+"T00:00:00+09:00", publishedBefore=end.isoformat()+"T00:00:00+09:00"), "")
+                yield task, query, max(lower, date(year, 1, 1)), min(upper, date(year, 12, 31))
+                if task in dense:
+                    for month in range(1, 13):
+                        start = max(lower, date(year, month, 1))
+                        end = min(upper, date(year, month, monthrange(year, month)[1]))
+                        if start <= end:
+                            yield f"{task}/{month:02d}", query, start, end
+
+    def search_page(job):
+        task, query, start, end = job
+        page(task, "search", dict(part="snippet", type="video", q=query, order="date",
+             publishedAfter=start.isoformat()+"T00:00:00+09:00",
+             publishedBefore=(end+timedelta(days=1)).isoformat()+"T00:00:00+09:00"), "")
+
+    search_quota = True
+    try:
+        searches = 0
+        for job in search_jobs():
+            if pages.get(job[0]) is not False:
+                search_page(job)
                 searches += 1
+                if searches == 6:
+                    break
         save()
     except ApiError as exc:
         if str(exc) not in ("quotaExceeded", "dailyLimitExceeded"):
             save()
             raise
+        search_quota = False
         print("Historical search quota reached, retaining search cursors.")
     try:
-        for _ in range(500):
+        recent_uploads()
+        deadline = time.monotonic() + 3600
+        iterations = 0
+        while time.monotonic() < deadline:
+            iterations += 1
             if len(pending) >= 50:
                 details()
             else:
-                jobs = [(prefix+cid[2:], form) for prefix, form in (("UUSH","short"),("UULF","long"),("UU",""))
-                        for cid in sorted(channels) if re.fullmatch(r"UC[\w-]{22}", cid) and pages.get(prefix+cid[2:]) is not False]
+                jobs = [(prefix+cid[2:], form) for cid in sorted(channels) if re.fullmatch(r"UC[\w-]{22}", cid)
+                        for prefix, form in (("UULF","long"),("UUSH","short"),("UU","")) if pages.get(prefix+cid[2:]) is not False]
                 if not jobs:
                     if pending:
                         details()
-                    break
-                playlist, form = jobs[0]
+                    discovery = next((job for job in search_jobs() if pages.get(job[0]) is not False), None)
+                    if not search_quota or not discovery:
+                        break
+                    search_page(discovery)
+                    continue
+                playlist, form = min(jobs, key=lambda job: (not job[1], page_counts.get(job[0], 0)))
                 page(playlist, "playlistItems", dict(part="snippet", playlistId=playlist), form)
-            if _ % 20 == 0:
+                page_counts[playlist] = page_counts.get(playlist, 0) + 1
+            if iterations % 100 == 0:
                 save()
+                print("Upload scan", iterations, "pages/batches;", len(library), "lessons", flush=True)
     except ApiError as exc:
         if str(exc) not in ("quotaExceeded", "dailyLimitExceeded", "rateLimitExceeded"):
             raise
