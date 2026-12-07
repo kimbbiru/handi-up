@@ -22,6 +22,13 @@ class PosterFieldsTest(unittest.TestCase):
         self.assertEqual(values, {"start":"2026-12-13","fee":"60,000원 (팀당)","place":"빌라이크 당구클럽",
                                   "individualMin":18,"teamMax":58})
 
+    def test_poster_organizations_require_host_or_operator_label(self):
+        values = self.fields("주 최 : 도봉구체육회\n주 관\n도봉구당구연맹\n후원 서울특별시당구연맹")
+        self.assertEqual(values, {"posterOrganizer":"도봉구체육회","posterOperator":"도봉구당구연맹"})
+        values = self.fields("주최 대전당구시니어회\n주관 대전캐롬연합회")
+        self.assertEqual(values["posterOperator"], "대전캐롬연합회")
+        self.assertFalse(self.fields("후원 서울특별시당구연맹\n문의 홍길동"))
+
     def test_no_cutoff_time_or_conflicting_price_inferred(self):
         values = self.fields("참가접수 마감일 12월 10일까지\n참가비 3만원\n참가비 5만원")
         self.assertEqual(values, {"entryUntil":"2026-12-10"})

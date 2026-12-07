@@ -201,7 +201,8 @@ function displayEvent(item){
 function noticeGroups(item){
  const named=(item.groups||[]).filter(g=>scheduleCategories.includes(g)&&g!=="당구장·동호인");
  if(named.length)return named;
- const text=(item.name||"").normalize("NFKC").toUpperCase().replace(/(?:L?PBA|KBF|UMB)\s*(?:룰|규칙|규정|공인구|방식)/g,"");
+ const hosts=[item.posterOrganizer,item.posterOperator].filter(Boolean).join(" ");
+ const text=[item.name,hosts].filter(Boolean).join(" ").normalize("NFKC").toUpperCase().replace(/(?:L?PBA|KBF|UMB)\s*(?:룰|규칙|규정|공인구|방식)/g,"");
  const groups=[];
  if(/(?:^|[^A-Z])PBA(?![A-Z])/.test(text))groups.push("PBA");
  if(/(?:^|[^A-Z])LPBA(?![A-Z])/.test(text))groups.push("LPBA");
@@ -220,7 +221,7 @@ function noticeGroups(item){
   if(regional||/지역|디비전/.test(text))groups.push("KBF 지역");
   return groups.length?groups:["KBF 대회"];
  }
- return regional||/당구\s*협회장\s*배/.test(text)?["지역 협회"]:["당구장·동호인"];
+ return regional||/캐롬\s*연합회/.test(hosts)||/당구\s*협회장\s*배/.test(text)?["지역 협회"]:["당구장·동호인"];
 }
 function scheduleGroupLabels(e){
  return e.groups.map(g=>rankLabels[g]||g).join(" · ");
@@ -245,7 +246,7 @@ function scheduleEvents(data){
   if(existing){
    events.set(id,{...item,...existing,stableId:existing.stableId,noticePinId:item.stableId,noticeUrl:item.url});
   }else{
-   events.set(id,{...item,groups:noticeGroups(item),noticeUrl:item.url,entryChecked:item.entryChecked||calendar["파두스"].checked});
+   events.set(id,{...item,groups:noticeGroups(item),audiences:item.audiences||(/동호인|아마추어/.test(item.eligibility||"")?["동호인 참가"]:undefined),noticeUrl:item.url,entryChecked:item.entryChecked||calendar["파두스"].checked});
   }
  }
  const gyeonggiNotice="https://www.gbpa.or.kr/club/competition_view.php?bc_id=429&cb_id=cb_goyang";

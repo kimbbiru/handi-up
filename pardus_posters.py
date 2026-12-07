@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 CACHE = Path(__file__).with_name("pardus-poster-cache.json")
-VERSION = 2
+VERSION = 3
 MAX_BYTES = 12_000_000
 DATE = re.compile(r'(?<!\d)(?:(\d{2}|\d{4})\s*년\s*)?(\d{1,2})\s*월\s*(\d{1,2})\s*일|(?<!\d)(20\d{2})\s*[./-]\s*(\d{1,2})\s*[./-]\s*(\d{1,2})(?!\d)')
 HELD = r'(?:대회|경기|개최)\s*(?:일시|일자|날짜|일정|일)|^일시'
@@ -46,8 +46,11 @@ def extract(text,posted):
         compact = line.replace(" ","")
         prev = lines[n-1].replace(" ","") if n else ""
         # A label on its own can introduce the following line, not a different column several lines away.
-        context = (prev+" " if re.fullmatch(r'(?:대회일시|개최일|일시|참가접수마감일|접수마감|신청마감|참가비|대회장소|장소)[:：]?',prev) else "") + line
+        context = (prev+" " if re.fullmatch(r'(?:대회일시|개최일|일시|참가접수마감일|접수마감|신청마감|참가비|대회장소|장소|주최|주관)[:：]?',prev) else "") + line
         label = context.replace(" ","")
+        # Retain organization names only when an explicit host/operator label precedes them.
+        for match in re.finditer(r'(주최|주관)[:：·|/-]*([가-힣]{2,20}?(?:체육회|당구연맹|당구협회|캐롬연합회|당구시니어회))',label):
+            add("posterOrganizer" if match[1]=="주최" else "posterOperator", match[2])
         dates = list(DATE.finditer(context))
         if dates and not re.search(r'대진표|추첨|입금|개회식|시상|공지일|발표',label):
             closing = re.search(CLOSE,label)

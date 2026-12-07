@@ -238,6 +238,8 @@ def pardus_date(match,posted):
     if valid:
         return min(valid,key=lambda date:abs((date-posted).days)).isoformat()
 
+POSTER_HOST_FIELDS = ("posterOrganizer", "posterOperator")
+
 def pardus(now,previous):
     today=datetime.fromisoformat(now).date()
     zone=timezone(timedelta(hours=9))
@@ -265,7 +267,7 @@ def pardus(now,previous):
             facts=posters.read(image,posted)
             cached_image=prior_images.get(image) if image and (image,posted.isoformat()) not in posters.urls else None
             if cached_image:
-                facts={k:cached_image[k] for k in ("start","end","place","fee","region","entryUntil","entryDeadline","eligibility","entryFrom") if k in cached_image}
+                facts={k:cached_image[k] for k in ("start","end","place","fee","region","entryUntil","entryDeadline","eligibility","entryFrom",*POSTER_HOST_FIELDS) if k in cached_image}
                 for group in ("individual","team","women"):
                     for bound,score in cached_image.get(group,{}).items():facts[group+bound.title()]=score
             held=[];deadline=None
@@ -283,6 +285,7 @@ def pardus(now,previous):
             if not held and facts.get("start"): held.append(facts["start"])
             if len(held)!=1 or (re.search(r'\d\s*일\s*[~～–-]\s*\d',title) and not facts.get("end")):
                 notice=dict(name=title,url=url,posted=posted.isoformat())
+                notice.update({k:facts[k] for k in POSTER_HOST_FIELDS if k in facts})
                 if image: notice["posterUrl"]=image
                 notices.setdefault(token,notice)
                 continue
@@ -318,7 +321,7 @@ def pardus(now,previous):
             if image: row["posterUrl"]=image
             if conflict:row["posterNote"]="포스터와 게시글의 개최일이 달라 게시글 날짜로 표시"
             if facts:
-                for field in ("place","fee","region","entryUntil"):
+                for field in ("place","fee","region","entryUntil",*POSTER_HOST_FIELDS):
                     if facts.get(field) and not (field in ("fee","entryUntil") and row.get(field)):row[field]=facts[field]
                 if facts.get("entryDeadline") and facts.get("entryUntil")==row.get("entryUntil"):
                     row["entryDeadline"]=facts["entryDeadline"]
@@ -338,7 +341,7 @@ def pardus(now,previous):
             if key in dated:
                 newer=dated[key]
                 if row.get("posterNote")=="공개 포스터 반영" and not newer.get("posterNote"):
-                    for field in ("posterUrl","posterId","posterNote","place","region","fee","entryUntil","eligibility","individual","team","women"):
+                    for field in ("posterUrl","posterId","posterNote","place","region","fee","entryUntil","eligibility","individual","team","women",*POSTER_HOST_FIELDS):
                         if row.get(field) and (not newer.get(field) or field in ("posterUrl","posterNote")):newer[field]=row[field]
             else:dated[key]=row
         if len(listing)<50: break

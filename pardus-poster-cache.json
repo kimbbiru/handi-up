@@ -54,6 +54,8 @@
    "fee": "30,000원",
    "individualMax": 30,
    "place": "도봉 가브리엘 당구장",
+   "posterOperator": "도봉구당구연맹",
+   "posterOrganizer": "도봉구체육회",
    "region": "서울",
    "start": "2026-12-12"
   },
@@ -118,6 +120,8 @@
    "entryUntil": "2027-01-15",
    "individualMin": 18,
    "place": "더빌리어즈 큐스코파크 외 대전 대표 당구클럽",
+   "posterOperator": "대전캐롬연합회",
+   "posterOrganizer": "대전당구시니어회",
    "region": "대전",
    "start": "2027-01-23"
   },
