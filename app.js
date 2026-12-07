@@ -203,6 +203,7 @@ const rowObserver = new ResizeObserver(entries=>entries.forEach(({target})=>targ
 let lastLayout = "";
 function render() {
   const route = page(), format = selectedFormat();
+  if(route!=="schedule")renderPinnedEvents(route);
   const items = lessons.filter(item => item.format === format && (route !== "saved" || saved.has(item.id)));
   const name = format === "short" ? "숏폼" : "롱폼";
   $("shelfTitle").textContent = route === "saved" ? "내 연습함" : name + " 레슨관";

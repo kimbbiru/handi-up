@@ -221,6 +221,93 @@ def clubs():
 
 ENTRY_BOARD = "https://result.sports.or.kr/BI/INF101.do"
 
+PARDUS_API = "https://apis.naver.com/cafe-web/cafe-boardlist-api/v1/cafes/24485008/menus/265/articles"
+PARDUS_DATE = re.compile(r'(?<!\d)(?:(\d{4}|\d{2})\s*년\s*)?(\d{1,2})\s*월\s*(\d{1,2})\s*일')
+
+def pardus_date(match,posted):
+    year,month,day=match.groups()
+    # A December post often announces January of the next year.
+    choices=[2000+int(year) if len(year)==2 else int(year)] if year else range(posted.year-1,posted.year+2)
+    valid=[]
+    for y in choices:
+        try:
+            valid.append(datetime(y,int(month),int(day)).date())
+        except ValueError:
+            continue
+    if valid:
+        return min(valid,key=lambda date:abs((date-posted).days)).isoformat()
+
+def pardus(now,previous):
+    today=datetime.fromisoformat(now).date()
+    zone=timezone(timedelta(hours=9))
+    dated={}
+    notices={}
+    seen_posts=set()
+    for page in (1,2):
+        payload=json.loads(read(f"{PARDUS_API}?page={page}&pageSize=50&sortBy=LATEST&viewType=L"))
+        listing=payload.get("result",{}).get("articleList")
+        if not isinstance(listing,list): raise ValueError("파두스 공개 목록 조회 실패")
+        for wrapper in listing:
+            item=wrapper.get("item",{})
+            aid=item.get("articleId")
+            if wrapper.get("type")!="ARTICLE" or not isinstance(aid,int) or item.get("menuId")!=265 or item.get("blindArticle"): continue
+            title=plain(item.get("subject",""))
+            seen_posts.add(aid)
+            if not title or not item.get("writeDateTimestamp") or re.search(r'포켓볼|스누커|대진표|대회\s*결과|회원\s*모집|010[-\s]?\d{4}',title): continue
+            if not re.search(r'대회|스카치|시합|갠빼이|개인전|단체전|챌린지|첼린지|점\s*이하|[0-9]+강',title): continue
+            url=f"https://cafe.naver.com/pardus/{aid}"
+            posted=datetime.fromtimestamp(item["writeDateTimestamp"]/1000,zone).date()
+            held=[];deadline=None
+            for m in PARDUS_DATE.finditer(title):
+                date=pardus_date(m,posted)
+                if not date: continue
+                before=title[max(0,m.start()-18):m.start()]
+                after=title[m.end():m.end()+18]
+                if re.search(r'(?:접수|신청)\s*(?:마감일?|기한)\s*[:：(~까지]*\s*$',before) or re.match(r'\s*(?:까지|(?:신청|접수)\s*마감)',after):
+                    deadline=date
+                else: held.append(date)
+            token=re.sub(r'[\W_]+','',title).lower()
+            if len(held)!=1 or re.search(r'\d\s*일\s*[~～–-]\s*\d',title):
+                notices.setdefault(token,dict(name=title,url=url,posted=posted.isoformat()))
+                continue
+            day=held[0]
+            venue=re.search(r'([가-힣A-Za-z0-9]+\s*(?:캐롬클럽|당구클럽|당구카페|빌리어드클럽|빌리어드|당구장))',title)
+            cap=re.search(r'(\d+)\s*(?:점\s*(?:이하|K)|이하|언더)',title,re.I)
+            signature=token
+            anchor=venue or re.search(r'([A-Za-z]{2,}배|까리뇨|오대산|평창\s*김치배)',title)
+            if anchor and cap:
+                series=re.sub(r'\s+','',anchor[1]).lower()
+                if "김치배" in token and ("오대산" in token or "평창" in token): series="평창오대산김치배"
+                discipline=re.search(r'스카치|[2-4]인팀|[2-4]인\s*챌린지|갠빼이|단체전',title.replace("겐빼이","갠빼이"))
+                signature="|".join((series,cap[1],discipline[0] if discipline else ""))
+            key="pardus|"+day+"|"+signature
+            if key in dated: continue
+            row=event(title,day,day,venue[1] if venue else "",url,["당구장·동호인","파두스"])
+            row.update(stableId=key,postId=aid)
+            area=re.search(r'(?<![가-힣])(서울|부산|인천|대구|대전|울산|세종|경기도|강원도|충북|충남|전북|전남|경북|경남|제주)(?:특별시|광역시|도)?(?=[\s)·]|$)',title)
+            if area: row["region"]=region_name(area[1])
+            city=re.search(r'(의정부|김포|하남|부천|용인|천안|동대문구|도봉구)',title)
+            if city and "region" not in row:
+                row["region"]={"천안":"충남","동대문구":"서울","도봉구":"서울"}.get(city[1],"경기")
+            if deadline: row["entryUntil"]=deadline
+            if re.search(r'마감\s*(?:되었|됐|완료)|(?:접수|신청)\s*마감\s*$',title): row["entryState"]="closed"
+            elif re.search(r'잔여\s*(?:자리|석)?\s*[1-9]\d*\s*(?:자리|팀|명|석)|잔여석\s*있습니다|신청을\s*더\s*받겠습니다',title):
+                row.update(entryState="open",entryUrl=url,
+                           entryChecked=datetime.fromtimestamp(item["writeDateTimestamp"]/1000,zone).isoformat(timespec="seconds"))
+            if cap and re.search(r'개인전',title):
+                row.update(individual={"max":int(cap[1])},eligibility="개인 핸디 "+cap[1]+"점 이하 · 세부 조건 원문 확인")
+            fee=re.search(r'참가비\s*[:：]?\s*(팀당|1인당|인당)?\s*(\d[\d,]*)\s*(만원|만|원)',title)
+            if fee:
+                amount=int(fee[2].replace(",",""))*(10000 if fee[3].startswith("만") else 1)
+                row["fee"]=f"{amount:,}원"+(" ("+fee[1]+")" if fee[1] else "")
+            dated[key]=row
+        if len(listing)<50: break
+    if not seen_posts: raise ValueError("파두스 공개 게시글 없음")
+    for row in previous.get("items",[]):
+        if row["postId"] not in seen_posts and row["end"]>=today.isoformat():
+            dated.setdefault(row["stableId"],row)
+    return dict(checked=now,items=list(dated.values()),notices=list(notices.values()))
+
 def read_entry_board():
     try:
         return read(ENTRY_BOARD)
@@ -325,6 +412,7 @@ def main():
     tasks = [("ranks",k,ranking,(k,v,now)) for k,v in RANKS.items()]
     tasks += [("news",k,articles,(k,v,now,data["news"].get(k,{}))) for k,v in PUBLISHERS.items()]
     data.setdefault("calendar",{})
+    tasks.append(("calendar","파두스",pardus,(now,data["calendar"].get("파두스",{}))))
     tasks += [("calendar",k,calendar,(k,now)) for k in ("PBA","LPBA","KBF","UMB","대대당구","대한체육회")]
     with ThreadPoolExecutor(max_workers=3) as pool:
         jobs = [(kind,k,pool.submit(fn,*args)) for kind,k,fn,args in tasks]
