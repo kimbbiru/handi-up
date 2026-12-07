@@ -8,6 +8,7 @@ from pathlib import Path
 from unicodedata import normalize
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
+from urllib.error import HTTPError
 from xml.etree import ElementTree
 
 OUTPUT = Path(__file__).with_name("social-data.js")
@@ -15,10 +16,7 @@ PREFIX = "window.HANDI_SOCIAL = "
 DOMAINS = {"인스타그램": "instagram.com", "페이스북": "facebook.com",
            "X": "x.com", "스레드": "threads.com"}
 KBF = "대한당구연맹"
-# Public profiles cross-checked against their player name and billiards activity.
-PLAYERS = {"gyk_billiards": "김가영", "borrradori__": "김보라", "s.pring_e": "김보미",
-           "july.__.delight": "김예은", "shinjungju": "신정주", "jang_gayeon_1": "장가연",
-           "lalra_.bin": "정수빈", "boyoom_": "정보윤"}
+ACCOUNTS = json.loads(Path(__file__).with_name("instagram-accounts.json").read_text("utf-8"))
 TOPIC = re.compile(r"3\s*쿠션|쓰리쿠션|캐롬|프로당구|당구(?:선수|연맹|대회|월드컵|선수권)|LPBA|빌리어즈|빌리어드|\bcarom\b|three.cushion", re.I)
 PROFILE = re.compile(r"\(@[^)]+\)\s*(?:[•·].*|on Threads|on Instagram)?$|^[@\w.]+$", re.I)
 
@@ -39,15 +37,17 @@ def with_image(row, url):
     return row
 
 
-def player_rows(handle):
-    name = PLAYERS[handle]
+def account_rows(account):
+    handle, name, role = account["handle"], account["name"], account["role"]
     html = read(f"https://www.instagram.com/{handle}/embed/").decode("utf-8")
     marker = re.search(r'"contextJSON"\s*:\s*"', html)
     if not marker:
         raise ValueError("public profile embed unavailable")
     payload, _ = json.JSONDecoder().raw_decode(html, marker.end() - 1)
     profile = json.loads(payload).get("context", {})
-    if profile.get("username") != handle or name not in normalize("NFC", profile.get("full_name") or ""):
+    same_owner = (str(profile.get("owner_id")) == account["id"] if account.get("id") else
+                  normalize("NFC", profile.get("full_name") or "") == account["profileName"])
+    if profile.get("username") != handle or not same_owner:
         raise ValueError("profile identity unavailable")
     if not isinstance(profile.get("graphql_media"), list):
         raise ValueError("public post list unavailable")
@@ -62,8 +62,8 @@ def player_rows(handle):
         title = " ".join(captions[0]["node"]["text"].split()) if captions else ""
         sizes = media.get("display_resources") or []
         preview = next((v.get("src") for v in sizes if 320 <= v.get("config_width", 0) <= 750), None)
-        yield with_image({"platform": "인스타그램", "player": name, "source": "@"+handle,
-                          "title": title[:72]+("…" if len(title)>72 else "") if title else name+" 선수의 공개 게시물",
+        yield with_image({"platform": "인스타그램", role: name, "source": "@"+handle,
+                          "title": title[:72]+("…" if len(title)>72 else "") if title else name+" · 공개 게시물",
                           "date": datetime.fromtimestamp(stamp, timezone.utc).isoformat(),
                           "url": f"https://www.instagram.com/p/{code}/"}, preview or media.get("display_url"))
 
@@ -115,23 +115,45 @@ def federation_rows():
     return rows
 
 
+def merge_post(items, row):
+    # A collaboration can appear on two public profiles under the same permalink.
+    previous = items.get(row["url"], {})
+    def priority(post):
+        return (0 if post.get("player") else 1 if post.get("supplier") else 2, post.get("source", ""))
+    if previous and priority(previous) < priority(row):
+        return
+    if previous.get("image") and not row.get("image"):
+        row["image"] = previous["image"]
+    items[row["url"]] = row
+
+
 def main():
     previous = json.loads(OUTPUT.read_text(encoding="utf-8")[len(PREFIX):].strip().rstrip(";")) if OUTPUT.exists() else {}
-    result = {"items": [], "feeds": {}}
+    result = {"items": [], "feeds": {}, "accounts": [
+        {key: account[key] for key in ("handle", "name", "role")} for account in ACCOUNTS
+    ]}
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     for label in DOMAINS:
         items = {r["url"]: r for r in previous.get("items", []) if r["platform"] == label}
         sources = [(term, lambda term=term: list(index_rows(label, term))) for term in ("3쿠션", "프로당구")]
         if label == "인스타그램":
             sources.append((KBF, federation_rows))
-            sources.extend((name, lambda handle=handle: list(player_rows(handle))) for handle,name in PLAYERS.items())
+            shift = int(datetime.now(timezone.utc).timestamp() // 21600) % len(ACCOUNTS)
+            for account in ACCOUNTS[shift:] + ACCOUNTS[:shift]:
+                sources.append(("@"+account["handle"], lambda account=account: list(account_rows(account))))
         failures = []
+        limited = False
         for name, fetch in sources:
+            if name.startswith("@") and limited:
+                failures.append(name)
+                continue
             try:
                 for row in fetch():
-                    items[row["url"]] = {**items.get(row["url"], {}), **row}
+                    merge_post(items, row)
             except (OSError, ValueError, TypeError, KeyError, ElementTree.ParseError) as error:
                 failures.append(name)
+                if name.startswith("@") and isinstance(error, HTTPError) and error.code == 429:
+                    limited = True
                 print(f"{label} {name}: {type(error).__name__}", flush=True)
         feed = {"checked": now, "failures": failures}
         if len(failures) < len(sources):
@@ -140,16 +162,16 @@ def main():
             feed["lastSuccess"] = previous.get("feeds", {}).get(label, {}).get("lastSuccess")
         result["feeds"][label] = feed
         titles = set()
-        player_counts = {}
+        account_counts = {}
         for row in sorted(items.values(), key=lambda r: r["date"], reverse=True):
-            player = row.get("player")
-            if player and player_counts.get(player, 0) < 12:
-                player_counts[player] = player_counts.get(player, 0) + 1
+            account = row["source"] if row.get("player") or row.get("supplier") else None
+            if account and account_counts.get(account, 0) < 12:
+                account_counts[account] = account_counts.get(account, 0) + 1
                 result["items"].append(row)
-            elif not player and len(titles) < 30 and row["title"] not in titles:
+            elif not account and len(titles) < 30 and row["title"] not in titles:
                 titles.add(row["title"])
                 result["items"].append(row)
-        print(f"{label}: {len(titles)} general, {sum(player_counts.values())} player posts", flush=True)
+        print(f"{label}: {len(titles)} general, {sum(account_counts.values())} account posts", flush=True)
     temp = OUTPUT.with_suffix(".tmp")
     temp.write_text(PREFIX + json.dumps(result, ensure_ascii=False, separators=(",", ":")) + ";\n", encoding="utf-8")
     temp.replace(OUTPUT)

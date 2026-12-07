@@ -64,7 +64,7 @@ def ranking(key, route, now):
     return dict(url=url, edition=edition[1], checked=now, rows=rows)
 
 def topic(text):
-    for label, pattern in [("인터뷰","인터뷰|일문일답"),("산업·장비","당구대(?!회)|용품|신제품|브랜드|용구|큐 제작|후원 협약"),("프로당구","[LP]*PBA|프로당구|팀리그"),("국제대회","월드컵|세계선수권|UMB|세계3쿠션"),("국내·동호인","전국|동호인|협회장|연맹|체육회|도민체전|KBF|한국오픈")]:
+    for label, pattern in [("인터뷰","인터뷰|일문일답"),("용품","당구대(?!회)|용품|신제품|브랜드|용구|큐 제작|후원 협약"),("프로당구","[LP]*PBA|프로당구|팀리그"),("국제대회","월드컵|세계선수권|UMB|세계3쿠션"),("국내·동호인","전국|동호인|협회장|연맹|체육회|도민체전|KBF|한국오픈")]:
         if re.search(pattern, text, re.I):
             return label
     return "당구 소식"

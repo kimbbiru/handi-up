@@ -62,7 +62,9 @@ function rankingView(data,out){
  out.append(table);
 }
 function newsView(data,out){
- const stories=Object.entries(data.news).flatMap(([source,feed])=>feed.items.map(a=>({...a,source}))).sort((a,b)=>b.date.localeCompare(a.date));
+ const stories=Object.entries(data.news).flatMap(([source,feed])=>feed.items.map(a=>({
+  ...a,source,topic:a.topic==="산업·장비" ? "용품" : a.topic
+ }))).sort((a,b)=>b.date.localeCompare(a.date));
  const themes=[...new Set(stories.map(a=>a.topic))];
  choices($("briefFilters"),["전체",...themes],"news","news");
  for(const theme of themes.filter(t=>infoState.news==="전체"||infoState.news===t)){
@@ -430,16 +432,33 @@ function scheduleView(data,out){
   directory.append(section);
  }
 }
+const socialAccounts={player:"",supplier:""};
+const socialRoles={"국내 선수":"player","국내 용품 업체":"supplier"};
 function socialView(_data,out){
  const feed=window.HANDI_SOCIAL || {items:[],feeds:{}};
  const platforms=["인스타그램","페이스북","X","스레드"];
- choices($("briefFilters"),["전체","국내 선수",...platforms],"social","social");
+ choices($("briefFilters"),["전체",...Object.keys(socialRoles),...platforms],"social","social");
  const selected=infoState.social;
- const items=feed.items.filter(row=>selected==="전체" || row.platform===selected || (selected==="국내 선수" && row.player))
+ const role=socialRoles[selected];
+ const accounts=(feed.accounts || []).filter(a=>a.role===role);
+ const current=accounts.find(a=>a.handle===socialAccounts[role]);
+ if(role && accounts.length){
+   const tools=element("div","sourceLinks"),label=element("label","channelLabel","계정 선택");
+   const select=element("select");
+   select.append(new Option("전체 "+accounts.length+"개 계정",""));
+   for(const a of accounts) select.append(new Option(a.name+" (@"+a.handle+")",a.handle));
+   select.value=current?.handle || "";
+   select.onchange=()=>{socialAccounts[role]=select.value;showBriefing("social");};
+   label.append(select);tools.append(label);
+   if(current)tools.append(sourceLink("@"+current.handle+" 인스타그램 ↗","https://www.instagram.com/"+current.handle+"/"));
+   out.append(tools);
+ }
+ const items=feed.items.filter(row=>(selected==="전체" || row.platform===selected || (role && row[role]))
+   && (!current || row.source==="@"+current.handle))
    .sort((a,b)=>Date.parse(b.date)-Date.parse(a.date));
- const checks=Object.entries(feed.feeds).filter(([name])=>selected==="전체" || selected===name || (selected==="국내 선수" && name==="인스타그램"));
+ const checks=Object.entries(feed.feeds).filter(([name])=>selected==="전체" || selected===name || (role && name==="인스타그램"));
  const last=checks.map(([,status])=>status.checked).sort().pop();
- const delayed=checks.filter(([,status])=>status.failures.length).map(([name])=>name);
+ const delayed=checks.filter(([,status])=>current ? status.failures.includes("@"+current.handle) : status.failures.length).map(([name])=>name);
  out.append(element("p","subtle socialStatus",items.length+"건 · 6시간마다 확인"+(last?" · 최근 확인 "+stamp(last)+" (한국시간)":"")
    +(delayed.length?" · 일부 출처 확인 지연 ("+delayed.join(", ")+")":"")));
  function card(row){
@@ -455,19 +474,26 @@ function socialView(_data,out){
    }else useFallback();
    cover.append(image,credit);
    const date=kstDay.format(new Date(row.date));
-   link.append(cover,element("small","",[row.player && row.player+" 선수",row.platform,date].filter(Boolean).join(" · ")),element("h3","",row.title),
+   link.append(cover,element("small","",[row.player ? row.player+" 선수" : row.supplier,row.platform,date].filter(Boolean).join(" · ")),element("h3","",row.title),
      element("p","",row.source==="Google 뉴스 색인" ? "Google 뉴스 경유 · 게시물 보기 ↗" : row.source+" · 원문 보기 ↗"));
    return link;
  }
- for(const [heading,group] of [["국내 선수 소식",items.filter(r=>r.player)],["당구 소식",items.filter(r=>!r.player)]]){
+ for(const [category,group] of [["국내 선수",items.filter(r=>r.player)],["국내 용품 업체",items.filter(r=>r.supplier)],["당구",items.filter(r=>!r.player && !r.supplier)]]){
    if(!group.length)continue;
    const grid=element("div","newsGrid socialGrid");
-   const preview=selected!=="국내 선수" && group[0].player && group.length>6;
-   grid.append(...(preview?group.slice(0,6):group).map(card));
-   out.append(element("h2","",heading),grid);
-   if(preview)out.append(button("국내 선수 소식 "+group.length+"건 모두 보기","chip socialMore",()=>{
-     infoState.social="국내 선수";showBriefing("social");$("briefTitle").scrollIntoView({block:"start"});
+   const preview=!role && socialRoles[category] && group.length>6;
+   let shown=0;
+   const more=button("게시물 더 보기","chip socialMore",appendPage);
+   function appendPage(){
+     const batch=group.slice(shown,shown+(preview?6:30));
+     grid.append(...batch.map(card));shown+=batch.length;more.hidden=shown>=group.length;
+   }
+   appendPage();
+   out.append(element("h2","",category+" 소식"),grid);
+   if(preview)out.append(button(category+" 소식 "+group.length+"건 모두 보기","chip socialMore",()=>{
+     infoState.social=category;socialAccounts[socialRoles[category]]="";showBriefing("social");$("briefTitle").scrollIntoView({block:"start"});
    }));
+   else if(shown<group.length)out.append(more);
  }
  if(!items.length)out.append(element("p","matchEmpty","아직 수집된 공개 당구 소식이 없습니다."));
 }
