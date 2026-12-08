@@ -275,8 +275,9 @@ def collect(mode, previous=None, live_feed=None):
         older = titles[8:]
         offset = int(datetime.now().timestamp()//3600)*4
         batch = titles[:8] + [older[(offset+i)%len(older)] for i in range(min(4,len(older)))]
-        legacy = {r["event"] for r in rows.values() if r["id"].startswith("soop:") and not r.get("publishedAt")}
-        batch += [g for g in older if g not in batch and canonical(g["title_ko"],g["match_min_datetime"][:10]) in legacy][:12]
+        legacy = {r["event"] for r in rows.values() if r["id"].startswith("soop:") and
+                  (not r.get("publishedAt") or not r.get("metricsChecked"))}
+        batch += [g for g in older if g not in batch and canonical(g["title_ko"],g["match_min_datetime"][:10]) in legacy][:24]
         with ThreadPoolExecutor(max_workers=3) as pool:
             for group in pool.map(lambda g: attempt("SOOP 다시보기", soop_replays, g), batch):
                 for r in group or []:
