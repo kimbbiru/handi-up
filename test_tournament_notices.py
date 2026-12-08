@@ -40,6 +40,24 @@ class Posters:
 
 
 class TournamentRefreshTest(unittest.TestCase):
+    def test_poster_deadline_cites_image_not_announcement(self):
+        sources=SourcesStub()
+        class DeadlinePoster(Posters):
+            def read(self,url,posted):
+                return {"start":DAY,"entryUntil":"2026-12-25","entryDeadline":"2026-12-25T16:00:00+09:00"}
+        result=refresh_notices({"checked":NOW,"items":[notice(1,start=DAY)],"notices":[]},{},DeadlinePoster(),sources)
+        self.assertEqual(result["items"][0]["deadlineSource"],POSTER)
+
+    def test_related_announcement_keeps_its_own_cutoff_link(self):
+        class Related(SourcesStub):
+            def article(self,aid):
+                text="신청 마감 12월 25일" if aid==2 else ""
+                return Bulletin(text,RULES)
+        result=refresh_notices({"checked":NOW,"items":[notice(1,start=DAY,repostIds=[2])],"notices":[]},{},Posters(),Related())
+        row=result["items"][0]
+        self.assertEqual(row["entryUntil"],"2026-12-25")
+        self.assertEqual(row["deadlineSource"],"https://cafe.naver.com/pardus/2")
+
     def test_deadline_appears_after_notice_leaves_list(self):
         sources = SourcesStub()
         first = refresh_notices({"checked":NOW,"items":[],"notices":[notice(1)]}, {}, Posters(), sources)

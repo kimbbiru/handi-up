@@ -78,6 +78,33 @@ class CollectionUpdatesTest(unittest.TestCase):
         self.assertEqual([key[-2:] for key,_,_ in days],["28","29"])
         self.assertTrue(all(start==end for _,start,end in days))
 
+    def test_exact_format_membership_rejects_wrong_ids_and_conflicts(self):
+        channel="UC"+"z"*22
+        vid="aaa12345678"
+        def lookup(valid):
+            def request(endpoint,**params):
+                pid=params["playlistId"]
+                self.assertEqual((endpoint,params["videoId"]),("playlistItems",vid))
+                if pid.startswith("UULF") and valid=="missing":
+                    raise api.ApiError("playlistNotFound")
+                found=vid if valid=="both" or pid.startswith("UUSH") else "bbb12345678"
+                return {"items":[{"snippet":{"resourceId":{"videoId":found},"playlistId":pid}}]}
+            return api.playlist_form(request,vid,channel)
+        self.assertEqual(lookup("one"),"short")
+        self.assertEqual(lookup("both"),"")
+        self.assertEqual(lookup("missing"),"short")
+
+    def test_ocr_only_attributes_image_text(self):
+        import history_thumbnails as thumbnails
+        import io
+        import subprocess
+        row={"thumbnailUrl":"https://i.ytimg.com/test","shots":[],"topics":["당점"]}
+        with patch.object(thumbnails,"urlopen",return_value=io.BytesIO(bytes.fromhex("ffd8"))), \
+             patch.object(thumbnails.subprocess,"run",return_value=subprocess.CompletedProcess([],0,"두께".encode())):
+            self.assertTrue(thumbnails.inspect(row))
+        self.assertEqual(row["thumbnailEvidence"],{"tags":["두께"],"url":row["thumbnailUrl"]})
+        self.assertIn("당점",row["topics"])
+
     def test_thumbnail_formats_and_size_limit(self):
         import io
         import subprocess

@@ -37,7 +37,11 @@ def inspect(row):
             return False
         if second_pass(row):
             row["thumbnailRetried"] = True
-        c.use_ocr(row, proc.stdout.decode("utf8", "replace"))
+        words = proc.stdout.decode("utf8", "replace")
+        c.use_ocr(row, words)
+        found = c.tags(words, c.SHOTS) + c.tags(words, c.TOPICS)
+        if found:
+            row["thumbnailEvidence"] = {"tags":found, "url":review_url(row)}
         row["thumbnailReviewed"] = True
         return True
     except (OSError, subprocess.TimeoutExpired):

@@ -208,6 +208,25 @@ def historical_search_jobs(lower, upper, queries, dense):
                                 day += timedelta(days=1)
 
 
+def playlist_form(request, vid, channel):
+    matches = []
+    for prefix, form in (("UUSH","short"), ("UULF","long")):
+        pid = prefix + channel[2:]
+        try:
+            data = request("playlistItems", part="snippet", playlistId=pid, videoId=vid, maxResults=1)
+        except ApiError as exc:
+            if str(exc) in {"playlistNotFound","playlistItemsNotAccessible","playlistOperationUnsupported",
+                            "operationNotSupported","invalidCriteria","videoNotFound"}:
+                continue
+            raise
+        for item in data.get("items", []):
+            snippet = item.get("snippet", {})
+            if snippet.get("playlistId") == pid and snippet.get("resourceId",{}).get("videoId") == vid:
+                matches.append(form)
+                break
+    return matches[0] if len(matches) == 1 else ""
+
+
 def lesson_format(verified, seconds, published):
     # Before three-minute Shorts, clips longer than a minute were standard videos.
     if verified:
@@ -295,6 +314,9 @@ def run(key, state, library, base, rejected, lower, upper, relevant, queries, sa
                  if format_checks.get(vid,"") <= retry_date}
     for vid in sorted(retry_ids):
         pending.setdefault(vid, "")
+    membership_checks = api.setdefault("membershipChecks", {})
+    for vid in membership_checks.keys() - unresolved.keys():
+        membership_checks.pop(vid)
     reviewed_again = set()
     resolved_again = set()
 
@@ -424,6 +446,18 @@ def run(key, state, library, base, rejected, lower, upper, relevant, queries, sa
             windows.pop(task, None)
 
     try:
+        eligible = sorted((vid for vid,cid in unresolved.items() if c.ID.fullmatch(vid)
+                           and re.fullmatch(r"UC[\w-]{22}",cid) and not pending.get(vid)
+                           and membership_checks.get(vid,"") <= retry_date),
+                          key=lambda vid:(membership_checks.get(vid,""),vid))
+        matched = 0
+        for index, vid in enumerate(eligible[:12],1):
+            form = playlist_form(request,vid,unresolved[vid])
+            if form:
+                pending[vid] = form
+                matched += 1
+            membership_checks[vid] = upper.isoformat()
+            api["lastMembershipCheck"] = dict(checked=upper.isoformat(),examined=index,matched=matched)
         recent_uploads()
         if discover_recent:
             curated_candidates(request, channels, api.setdefault("curatedDiscovery", {}), relevant, candidate, checked_at)

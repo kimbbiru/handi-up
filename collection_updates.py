@@ -77,7 +77,7 @@ def history_coverage(state, today):
                 playlists[kind] = "ended" if pages[key] is False else "started"
         channels.append(dict(name=name, playlists=playlists, **counts))
     return dict(years=years, channels=channels, daily=daily, awaitingFormat=len(api.get("awaitingFormat", {})),
-                formatReview=api.get("lastFormatReview"), playlistScan=api.get("lastPlaylistScan"), progress=api.get("historicalProgress", {}))
+                membership=api.get("lastMembershipCheck"), formatReview=api.get("lastFormatReview"), playlistScan=api.get("lastPlaylistScan"), progress=api.get("historicalProgress", {}))
 
 
 def load_state():

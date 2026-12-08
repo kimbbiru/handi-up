@@ -644,6 +644,13 @@ function socialView(_data,out){
 function showBriefing(route){
  const data=window.HANDI_BRIEFING||{ranks:{},news:{},calendar:{}};
  $("briefTitle").textContent={ranking:"선수 랭킹",schedule:"대회 스케줄",news:"당구 뉴스",social:"당구 SNS 소식"}[route];
+ const health=window.HANDI_UPDATES?.menus?.[route], status=$("briefHealth");
+ status.textContent=collectionHealth(health,route==="social"?1:6);
+ if(/^\d+$/.test(health?.scheduledRun)){
+  status.append(" · ",sourceLink("예약 실행 상세 ↗","https://github.com/kimbbiru/handi-up/actions/runs/"+health.scheduledRun));
+ }
+ const failed=route==="social"?Object.entries(window.HANDI_SOCIAL?.feeds||{}).filter(([,feed])=>feed.failures?.length).map(([name])=>name):data.failedSources?.[{news:"news",schedule:"calendar",ranking:"ranks"}[route]];
+ if(failed?.length)status.append(" · 재확인 중 "+failed.map(name=>name==="파두스"?"동호인 대회 공고":name).join(", "));
  const out=$("briefContent");out.replaceChildren();
  ({ranking:rankingView,schedule:scheduleView,news:newsView,social:socialView})[route](data,out);
 }

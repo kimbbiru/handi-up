@@ -220,6 +220,10 @@ function card(item) {
   }
   meta.append(date,views);
   info.append(heading,meta,tags);
+  const evidence=item.thumbnailEvidence;
+  if(evidence?.tags?.length && /^https:\/\/[^/]+\.ytimg\.com\//i.test(evidence.url)){
+    info.append(sourceLink("썸네일 근거 · "+evidence.tags.map(t=>"#"+t).join(" "),evidence.url,"subtle"));
+  }
   node.append(cover,save,info);
   return node;
 }
@@ -321,7 +325,7 @@ function render() {
   tournamentFeed.open(broadcast ? (route==="live" ? "live" : "archive") : "");
   if (broadcast) { document.querySelector(".hero").hidden = true; return; }
   if (brief) {
-    $("briefHealth").textContent = collectionHealth(window.HANDI_UPDATES?.menus?.[route],route==="social"?1:6);
+
     document.querySelector(".hero").hidden = true;
     showBriefing(route);
     return;
@@ -466,6 +470,10 @@ function syncDisplay() {
       if(Number.isInteger(coverage.awaitingFormat)){
         const last=coverage.formatReview;
         messages.push(element("p","","숏폼·롱폼 판정 대기 "+coverage.awaitingFormat+"편"+(last?" · 최근 재조회 "+last.checked+" · "+last.examined+"편 중 형식 확인 "+last.resolved+"편":"")));
+      }
+      if(coverage.membership){
+        const probe=coverage.membership;
+        messages.push(element("p","","형식별 공식 재생목록 대조 · "+probe.checked+" · "+probe.examined+"편 중 일치 "+probe.matched+"편"));
       }
       const metrics=report.historyMetrics;
       if(metrics)messages.push(element("p","","과거 레슨 "+metrics.total.toLocaleString("ko-KR")+"편 · 조회수 미확인 "+metrics.noViews+"편 · 길이 미확인 "+metrics.noDuration+"편 · 이전 조회수 표시 "+metrics.previousViews+"편"));

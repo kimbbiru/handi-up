@@ -369,6 +369,9 @@ def pardus(now,previous):
             cached_image=prior_images.get(image) if image and (image,posted.isoformat()) not in posters.urls else None
             if cached_image:
                 facts={k:cached_image[k] for k in ("start","end","place","fee","region","entryUntil","entryDeadline","eligibility","entryFrom",*POSTER_HOST_FIELDS) if k in cached_image}
+                if cached_image.get("deadlineSource") != image:
+                    facts.pop("entryUntil", None)
+                    facts.pop("entryDeadline", None)
                 for group in ("individual","team","women"):
                     for bound,score in cached_image.get(group,{}).items():facts[group+bound.title()]=score
             held=[];deadline=None
@@ -413,7 +416,7 @@ def pardus(now,previous):
             city=re.search(r'(의정부|김포|하남|부천|용인|천안|동대문구|도봉구)',title)
             if city and "region" not in row:
                 row["region"]={"천안":"충남","동대문구":"서울","도봉구":"서울"}.get(city[1],"경기")
-            if deadline: row["entryUntil"]=deadline
+            if deadline: row.update(entryUntil=deadline,deadlineSource=url)
             if re.search(r'마감\s*(?:되었|됐|완료)|(?:접수|신청)\s*마감\s*$',title): row["entryState"]="closed"
             elif re.search(r'잔여\s*(?:자리|석)?\s*[1-9]\d*\s*(?:자리|팀|명|석)|잔여석\s*있습니다|신청을\s*더\s*받겠습니다',title):
                 row.update(entryState="open",entryUrl=url,
@@ -429,6 +432,8 @@ def pardus(now,previous):
             if facts:
                 for field in ("place","fee","region","entryUntil",*POSTER_HOST_FIELDS):
                     if facts.get(field) and not (field in ("fee","entryUntil") and row.get(field)):row[field]=facts[field]
+                if facts.get("entryUntil") and not deadline:
+                    row["deadlineSource"] = image
                 if facts.get("entryDeadline") and facts.get("entryUntil")==row.get("entryUntil"):
                     row["entryDeadline"]=facts["entryDeadline"]
                 if facts.get("entryFrom"):row["entryFrom"]=facts["entryFrom"]

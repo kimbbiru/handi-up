@@ -319,19 +319,23 @@ def refresh_notices(feed, previous, posters, sources=None):
             for key in ("stableId", "repostIds", "pinAliases", "rulesUrl", "posted", "entryUntil", "entryDeadline",
                         "start", "end", "place", "posterUrl", "deadlineSource"):
                 if old.get(key) and not row.get(key):
-                    if key != "entryDeadline" or row.get("entryUntil") == old.get("entryUntil"):
+                    if key not in ("entryDeadline","deadlineSource") or row.get("entryUntil") == old.get("entryUntil"):
                         row[key] = old[key]
         row.pop("_reviewCutoff", None)
         if aid not in articles:
             continue
         posted = date.fromisoformat(row.get("posted") or row.get("start") or today.isoformat())
         pages = [articles[i] for i in [aid, *row.get("repostIds", [])] if i in articles]
-        article_facts = [facts_in_text(text, posted) for text in [summary, *(p.text for p in pages)] if text]
+        evidence_sources = [(row["url"],facts_in_text(summary,posted))] if summary else []
+        for post_id in dict.fromkeys([aid, *row.get("repostIds", [])]):
+            page = articles.get(post_id)
+            if page and page.text:
+                evidence_sources.append((f"https://cafe.naver.com/pardus/{post_id}",facts_in_text(page.text,posted)))
         poster_urls = [row.get("posterUrl", "")] + [img for p in pages for img in p.images]
         for url in list(dict.fromkeys(u for u in poster_urls if u and public_image(u)))[:4]:
             values = posters.read(url, posted)
             if values:
-                article_facts.append(values)
+                evidence_sources.append((url,values))
                 if values.get("start") and posters.digests.get(url):
                     row.update(posterId=posters.digests[url], posterDated=True, posterUrl=url)
         official = [url for page in pages for url, label in page.links
@@ -351,7 +355,9 @@ def refresh_notices(feed, previous, posters, sources=None):
                     rules_url, rules = alternative, fallback
         if rules_url:
             row["rulesUrl"] = rules_url
-        evidence = article_facts + ([rules] if rules else [])
+        if rules:
+            evidence_sources.insert(0,(rules_url,rules))
+        evidence = [facts for _,facts in evidence_sources]
         dates = {part["start"] for part in evidence if part.get("start")}
         if row.get("start"):
             dates.add(row["start"])
@@ -371,7 +377,10 @@ def refresh_notices(feed, previous, posters, sources=None):
                 row["entryUntil"] = cutoff
                 if terms.get("entryDeadline"):
                     row["entryDeadline"] = terms["entryDeadline"]
-                row["deadlineSource"] = rules_url if rules.get("entryUntil") == cutoff else row["url"]
+                # Prefer evidence for the exact time when the calendar displays a time.
+                candidates = [(url,facts) for url,facts in evidence_sources if facts.get("entryUntil")==cutoff]
+                exact = next((url for url,facts in candidates if facts.get("entryDeadline")==row.get("entryDeadline")),None)
+                row["deadlineSource"] = exact or candidates[0][0]
         if not row.get("entryUntil"):
             row["deadlineCheck"] = feed["checked"]
         else:
@@ -425,7 +434,7 @@ def merge_editions(checked, rows, old_by_id):
                     "team", "individual", "women", "eligibility", "fee", "entryUrl", "deadlineSource",
                     "posterUrl", "posterId", "posterOrganizer", "posterOperator"):
             if row.get(key) and not keep.get(key):
-                if key != "entryDeadline" or keep.get("entryUntil") == row.get("entryUntil"):
+                if key not in ("entryDeadline","deadlineSource") or keep.get("entryUntil") == row.get("entryUntil"):
                     keep[key] = row[key]
         if keep.get("entryUntil"):
             keep.pop("deadlineCheck", None)
@@ -460,7 +469,7 @@ def link_calendar_sources(calendar):
                     row["entryDeadline"] = record["entryDeadline"]
                 else:
                     row.pop("entryDeadline", None)
-                row["deadlineSource"] = record["url"]
+                row["deadlineSource"] = record.get("deadlineSource") or record.get("entryUrl") or record["url"]
                 row.pop("deadlineCheck", None)
 
 
