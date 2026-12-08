@@ -157,6 +157,7 @@ function watchLink(item,className) {
   link.setAttribute("aria-label", item.title + " · 유튜브에서 보기 (새 창)");
   return link;
 }
+const phoneLessons = matchMedia("(max-width: 600px)");
 function card(item) {
   const node = element("article","card");
   node.dataset.id = item.id;
@@ -179,11 +180,21 @@ function card(item) {
   const views = element("span","",Number.isSafeInteger(item.views) ? "조회수 "+item.views.toLocaleString("ko-KR")+"회" : "조회수 미확인");
   if (item.viewsChecked) views.title = "조회수 확인 "+stamp(item.viewsChecked);
   meta.append(date,views);
-  info.append(heading,meta,tags,button("태그 편집","edit",() => openEditor(item)));
+  const edit = button("태그 편집","edit",() => openEditor(item));
+  info.append(heading,meta);
+  if (phoneLessons.matches) {
+    const details = element("details","cardTags");
+    const summary = element("summary","","태그");
+    summary.setAttribute("aria-label",item.title+" 태그");
+    details.append(summary,tags,edit);
+    info.append(details);
+  } else {
+    info.append(tags,edit);
+  }
   node.append(cover,save,info);
   return node;
 }
-function channelShelf(name, videos, offset) {
+function channelShelf(name, videos, position) {
   const section = element("section","shelf");
   const label = element("div","shelfLabel");
   const mark = element("span","monogram",Array.from(channelKey(name))[0] || "•");
@@ -196,6 +207,33 @@ function channelShelf(name, videos, offset) {
   row.dataset.channel = name;
   row.setAttribute("aria-label",name+" 레슨, "+(selection.order==="views" ? "조회수 높은 순" : "게시일 최신순"));
   row.setAttribute("role","region");
+  if (phoneLessons.matches) {
+    const size = 8;
+    const lastPage = Math.ceil(videos.length / size) - 1;
+    let current = Math.min(position?.page || 0,lastPage);
+    const controls = element("div","arrows");
+    const prev = button("‹","",()=>show(current-1)), next = button("›","",()=>show(current+1));
+    prev.setAttribute("aria-label",name+" 이전 영상");
+    next.setAttribute("aria-label",name+" 다음 영상");
+    const range = caption.querySelector("small");
+    range.setAttribute("aria-live","polite");
+    function show(pageIndex) {
+      current = pageIndex;
+      row.dataset.page = current;
+      const start = current*size;
+      const batch = videos.slice(start,start+size);
+      row.replaceChildren(...batch.map(card));
+      if (lastPage) range.textContent = (start+1)+"–"+(start+batch.length)+" / "+videos.length+"개";
+      prev.disabled = current===0;
+      next.disabled = current===lastPage;
+    }
+    controls.append(prev,next);
+    if (lastPage) label.append(controls);
+    show(current);
+    section.append(label,row);
+    return section;
+  }
+  const offset = position?.left || 0;
   row.tabIndex = 0;
   let drawn=0;
   function appendCards(){
@@ -281,7 +319,9 @@ function render() {
   $("lessonOrder").value = selection.order;
   const key = JSON.stringify([route,format,selection.order,selection.channel,selection.q,selection.year,...selection.shots,"/",...selection.topics]);
   const offsets = new Map();
-  if (key===lastLayout) for (const row of $("cards").querySelectorAll(".strip")) offsets.set(row.dataset.channel,row.scrollLeft);
+  if (key===lastLayout) for (const row of $("cards").querySelectorAll(".strip")) {
+    offsets.set(row.dataset.channel,{left:row.scrollLeft,page:Number(row.dataset.page)||0});
+  }
   lastLayout = key;
   rowObserver.disconnect();
   $("cards").className = format;
@@ -432,5 +472,17 @@ $("installHelp").onclick = () => $("installGuide").showModal();
 appDisplay.addEventListener("change",updateInstallHelp);
 window.addEventListener("pageshow",updateInstallHelp);
 updateInstallHelp();
+function arrangeLessonTools() {
+  const panel = $("filterPanel");
+  if (phoneLessons.matches) {
+    panel.querySelector(".filterBody").append($("count"),$("sync"));
+  } else {
+    document.querySelector(".listTop").prepend($("count"));
+    $("library").before($("sync"));
+  }
+  panel.querySelector("summary").textContent = phoneLessons.matches ? "필터 · 수집 기록" : "채널 · 연도 · 태그 필터";
+}
+arrangeLessonTools();
+phoneLessons.addEventListener("change",()=>{ arrangeLessonTools(); render(); });
 if (page()==="schedule") restoreScheduleProfile();
 loadLibrary(); render(); syncDisplay();
