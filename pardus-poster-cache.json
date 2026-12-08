@@ -1,4 +1,8 @@
 {
+ "01e270c97db412c4d05b410b8dc1af469e910275d04a9267b20a30361323d034|2026-12-08": {
+  "facts": {},
+  "version": 4
+ },
  "0c400810dad65ce89d362c2125239918bb2a05c889db9896aba5f1451b5e791c": {
   "facts": {
    "eligibility": "천안·아산 동호인, 인원 부족 시 타 지역 참가 가능 · 개인 최저 18점 · 팀 합산 58점 이하",
@@ -88,6 +92,10 @@
   "reviewed": true
  },
  "b5ab425245dde132108b156eef030452d73b0849512a81ecc100a0b7a91b826f|2026-11-26": {
+  "facts": {},
+  "version": 4
+ },
+ "c75f5badabe97fcf6197ea0b99dbd657210f8c94c9a8e00aa4b13674302897e8|2026-12-08": {
   "facts": {},
   "version": 4
  },
