@@ -76,9 +76,27 @@ def topic(text):
 def articles(name, config, now, previous):
     base, pattern = config
     urls = []
+    previews = {}
     if name == "큐스포츠":
         try:
-            feed = ElementTree.fromstring(read(urljoin(base,"feed/")))
+            endpoint = "wp-json/wp/v2/posts?per_page=12&_embed=wp:featuredmedia&_fields=link,title,excerpt,date,_links,_embedded"
+            for post in json.loads(read(urljoin(base,endpoint))):
+                url = post["link"]
+                if urlsplit(url).scheme != "https" or urlsplit(url).netloc != urlsplit(base).netloc:
+                    continue
+                title = plain(post["title"]["rendered"])
+                desc = plain(post["excerpt"]["rendered"])
+                media = post.get("_embedded",{}).get("wp:featuredmedia",[])
+                image = media[0].get("source_url","") if media else ""
+                if title and desc and urlsplit(image).scheme in ("http","https"):
+                    previews[url] = dict(title=title,url=url,summary=desc[:110],image=image,
+                                         date=post["date"][:10],topic=topic(title))
+                    urls.append(url)
+        except (OSError,ValueError,KeyError,TypeError):
+            pass
+    if name == "큐스포츠" and not urls:
+        try:
+            feed = ElementTree.fromstring(read(urljoin(base,"feed/")).lstrip("\ufeff \r\n\t"))
             for item in feed.findall("./channel/item"):
                 url = item.findtext("link", "").strip()
                 if urlsplit(url).scheme == "https" and urlsplit(url).netloc == urlsplit(base).netloc and url not in urls:
@@ -91,8 +109,11 @@ def articles(name, config, now, previous):
             if urlsplit(url).netloc==urlsplit(base).netloc and re.fullmatch(pattern, url[len(base)-1:]) and url not in urls:
                 urls.append(url)
     def article(url):
+        if url in previews:
+            return previews[url]
         try:
-            p = Page(read(url)).meta
+            html = read(url)
+            p = Page(html).meta
             title = plain(p.get("og:title",""))
             desc = plain(p.get("og:description") or p.get("description",""))
             photo = urljoin(url, p.get("og:image","")) if p.get("og:image") else ""
@@ -101,6 +122,10 @@ def articles(name, config, now, previous):
             desc = desc[:110].strip()
             if len(desc)==110: desc = desc.rsplit(" ",1)[0]+"…"
             stamp = p.get("article:published_time") or p.get("datePublished") or p.get("pubdate") or ""
+            if not stamp and name == "MK빌리어드뉴스":
+                posted = re.search(r"기사입력\s*:\s*(\d{4}\.\d{2}\.\d{2})",html)
+                if posted:
+                    stamp = posted[1].replace(".", "-")
             return dict(title=title,url=url,summary=desc,image=photo,date=stamp[:10],topic=topic(title))
         except (ValueError,OSError):
             return None

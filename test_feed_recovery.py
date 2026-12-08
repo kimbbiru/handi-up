@@ -10,6 +10,23 @@ import social
 
 
 class FeedRecoveryTest(unittest.TestCase):
+    def test_public_posts_include_image_without_loading_article_pages(self):
+        row = {"link":"https://cuesports.kr/lesson/","title":{"rendered":"당구"},
+               "excerpt":{"rendered":"<p>요약</p>"},"date":"2026-12-08T10:00:00",
+               "_embedded":{"wp:featuredmedia":[{"source_url":"https://cuesports.kr/photo.jpg"}]}}
+        with patch.object(briefing, "read", return_value=json.dumps([row])) as read:
+            result = briefing.articles("큐스포츠", briefing.PUBLISHERS["큐스포츠"], "now", {})
+        self.assertEqual(read.call_count, 1)
+        self.assertEqual(result["items"][0]["summary"],"요약")
+        self.assertEqual(result["items"][0]["image"],"https://cuesports.kr/photo.jpg")
+
+    def test_mk_uses_published_date_from_article(self):
+        base, pattern = briefing.PUBLISHERS["MK빌리어드뉴스"]
+        page = '<meta property="og:title" content="당구"><meta property="og:description" content="기사"><meta property="og:image" content="/picture.jpg"><li class="lasttime">기사입력:2026.12.08 09:19:13</li>'
+        with patch.object(briefing, "read", side_effect=['<a href="/news/sports/123">기사</a>',page]):
+            result = briefing.articles("MK빌리어드뉴스", (base,pattern), "now", {})
+        self.assertEqual(result["items"][0]["date"],"2026-12-08")
+
     def test_retry_only_replaces_failed_source_after_success(self):
         old = {"checked":"old","items":[{"title":"saved"}]}
         data = {"news":{"큐스포츠":old,"빌리어즈":old},"calendar":{},"ranks":{},
