@@ -181,16 +181,7 @@ function card(item) {
   if (item.viewsChecked) views.title = "조회수 확인 "+stamp(item.viewsChecked);
   meta.append(date,views);
   const edit = button("태그 편집","edit",() => openEditor(item));
-  info.append(heading,meta);
-  if (phoneLessons.matches) {
-    const details = element("details","cardTags");
-    const summary = element("summary","","태그");
-    summary.setAttribute("aria-label",item.title+" 태그");
-    details.append(summary,tags,edit);
-    info.append(details);
-  } else {
-    info.append(tags,edit);
-  }
+  info.append(heading,meta,tags,edit);
   node.append(cover,save,info);
   return node;
 }
