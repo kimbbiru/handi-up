@@ -199,7 +199,7 @@ function channelShelf(name, videos, position) {
   row.setAttribute("aria-label",name+" 레슨, "+(selection.order==="views" ? "조회수 높은 순" : "게시일 최신순"));
   row.setAttribute("role","region");
   if (phoneLessons.matches) {
-    const size = 8;
+    const size = 6;
     const lastPage = Math.ceil(videos.length / size) - 1;
     let current = Math.min(position?.page || 0,lastPage);
     const controls = element("div","arrows");
@@ -466,8 +466,10 @@ updateInstallHelp();
 function arrangeLessonTools() {
   const panel = $("filterPanel");
   if (phoneLessons.matches) {
+    $("shelfTitle").after($("formats"));
     panel.querySelector(".filterBody").append($("count"),$("sync"));
   } else {
+    panel.before($("formats"));
     document.querySelector(".listTop").prepend($("count"));
     $("library").before($("sync"));
   }
