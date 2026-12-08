@@ -7,6 +7,16 @@ import youtube_history_api as api
 
 
 class CollectionUpdatesTest(unittest.TestCase):
+    def test_other_scheduled_ticks_recover_only_due_work(self):
+        now = datetime.fromisoformat("2026-12-08T12:09+09:00")
+        report = {"lastRegularWindow": updates.window_start(now),
+                  "menus": {"social": {"checked":"2026-12-08T10:47+09:00"}}}
+        self.assertEqual(updates.scheduled_plan({}, report, {"news":["큐스포츠"]}, now),
+                         ("auxiliary", True, "retry"))
+        report["menus"]["social"]["checked"] = now.isoformat()
+        self.assertEqual(updates.scheduled_plan({}, report, {}, now), ("skip", False, "skip"))
+        self.assertEqual(updates.scheduled_plan({}, report, {}, now+timedelta(hours=7)), ("regular", True, "full"))
+
     def test_six_hour_boundaries_and_id_counts(self):
         start = "2026-12-08T03:17+09:00"
         now = datetime.fromisoformat(start)

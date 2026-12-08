@@ -5,6 +5,7 @@ from html import unescape
 from html.parser import HTMLParser
 from itertools import count
 import json
+import argparse
 from pathlib import Path
 import re
 import ssl
@@ -12,6 +13,7 @@ import subprocess
 from urllib.error import URLError
 from urllib.parse import urljoin, urlsplit
 from urllib.request import Request, urlopen
+from xml.etree import ElementTree
 from pardus_posters import PosterReader, public_image
 from tournament_notices import refresh_notices, link_calendar_sources
 
@@ -74,10 +76,20 @@ def topic(text):
 def articles(name, config, now, previous):
     base, pattern = config
     urls = []
-    for href in Page(read(base)).links:
-        url = urljoin(base, href).split("#")[0]
-        if urlsplit(url).netloc==urlsplit(base).netloc and re.fullmatch(pattern, url[len(base)-1:]) and url not in urls:
-            urls.append(url)
+    if name == "큐스포츠":
+        try:
+            feed = ElementTree.fromstring(read(urljoin(base,"feed/")))
+            for item in feed.findall("./channel/item"):
+                url = item.findtext("link", "").strip()
+                if urlsplit(url).scheme == "https" and urlsplit(url).netloc == urlsplit(base).netloc and url not in urls:
+                    urls.append(url)
+        except (OSError, ElementTree.ParseError):
+            pass
+    if not urls:
+        for href in Page(read(base)).links:
+            url = urljoin(base, href).split("#")[0]
+            if urlsplit(url).netloc==urlsplit(base).netloc and re.fullmatch(pattern, url[len(base)-1:]) and url not in urls:
+                urls.append(url)
     def article(url):
         try:
             p = Page(read(url)).meta
@@ -397,7 +409,10 @@ def pardus(now,previous):
     reposts=sum(len(r.get("repostIds", [])) for r in result["items"])
     pending=sum(bool(r.get("deadlineCheck")) for r in result["items"]+result["notices"])
     print(f"Tournament notices: {len(result['items'])} dated events, {reposts} reposts, {pending} deadlines to recheck")
-    if not listing_ok:print("Notice list unavailable; rechecked known sources")
+    if not listing_ok:
+        result["checked"] = previous.get("checked")
+        result["partial"] = True
+        print("Notice list unavailable; rechecked known sources")
     posters.finish()
     return result
 
@@ -500,7 +515,7 @@ def federation(now):
         rows[url] = row
     return list(rows.values())
 
-def main():
+def main(retry_failed=False):
     data = json.loads(FILE.read_text("utf-8")[len(PREFIX):].strip().removesuffix(";")) if FILE.exists() else {"ranks":{},"news":{}}
     now = datetime.now(timezone(timedelta(hours=9))).isoformat(timespec="minutes")
     tasks = [("ranks",k,ranking,(k,v,now)) for k,v in RANKS.items()]
@@ -508,13 +523,25 @@ def main():
     data.setdefault("calendar",{})
     tasks.append(("calendar","파두스",pardus,(now,data["calendar"].get("파두스",{}))))
     tasks += [("calendar",k,calendar,(k,now)) for k in ("PBA","LPBA","KBF","UMB","대대당구","대한체육회")]
+    failed = data.setdefault("failedSources", {})
+    if retry_failed:
+        tasks = [task for task in tasks if task[1] in failed.get(task[0], [])]
+    data["attemptedSources"] = {kind: [key for group,key,*_ in tasks if group == kind]
+                                for kind in ("news","calendar","ranks")}
     with ThreadPoolExecutor(max_workers=3) as pool:
         jobs = [(kind,k,pool.submit(fn,*args)) for kind,k,fn,args in tasks]
         for kind,k,job in jobs:
+            failures = failed.setdefault(kind, [])
             try:
-                data[kind][k] = job.result()
-                print(k,len(data[kind][k].get("rows") or data[kind][k]["items"]))
-            except (ValueError,OSError) as error:
+                result = job.result()
+                data[kind][k] = result
+                print(k,len(result.get("rows", result.get("items", []))))
+                if result.get("partial"):
+                    if k not in failures: failures.append(k)
+                elif k in failures:
+                    failures.remove(k)
+            except (ValueError,OSError,KeyError,TypeError,IndexError) as error:
+                if k not in failures: failures.append(k)
                 print("Keeping last data:",k,error)
     link_calendar_sources(data["calendar"])
     tmp = FILE.with_suffix(".tmp")
@@ -522,4 +549,6 @@ def main():
     tmp.replace(FILE)
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--retry-failed", action="store_true")
+    main(parser.parse_args().retry_failed)

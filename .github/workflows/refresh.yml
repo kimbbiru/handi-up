@@ -26,6 +26,7 @@ jobs:
     outputs:
       mode: ${{ steps.plan.outputs.mode }}
       social: ${{ steps.plan.outputs.social }}
+      briefing: ${{ steps.plan.outputs.briefing }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -33,11 +34,15 @@ jobs:
           fetch-depth: 2
       - id: plan
         env:
-          HOURLY_SOCIAL: ${{ github.event.schedule == '47 * * * *' || inputs.social_only }}
+          SOCIAL_ONLY: ${{ inputs.social_only }}
           PUSH_BEFORE: ${{ github.event.before }}
         run: |
+          if [[ "$GITHUB_EVENT_NAME" == "schedule" ]]; then
+            python3 collection_updates.py schedule-plan >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           social=false
-          if [[ "$HOURLY_SOCIAL" == "true" ]]; then
+          if [[ "$SOCIAL_ONLY" == "true" ]]; then
             mode=social
             social=true
           else
@@ -47,7 +52,7 @@ jobs:
                 mode=regular
               else
                 git cat-file -e "$PUSH_BEFORE^{commit}" 2>/dev/null || git fetch --depth=1 origin "$PUSH_BEFORE"
-                if ! git diff --quiet "$PUSH_BEFORE" HEAD -- lesson-sources.json; then mode=regular; fi
+                if ! git diff --quiet "$PUSH_BEFORE" HEAD -- lesson-sources.json lesson_history.py youtube_history_api.py briefing.py collection_updates.py; then mode=regular; fi
               fi
             fi
             if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
@@ -58,11 +63,13 @@ jobs:
           fi
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
           echo "social=$social" >> "$GITHUB_OUTPUT"
+          if [[ "$mode" == "regular" ]]; then echo "briefing=full" >> "$GITHUB_OUTPUT"; else echo "briefing=skip" >> "$GITHUB_OUTPUT"; fi
   build:
     needs: plan
     if: needs.plan.outputs.mode != 'skip'
     env:
       MODE: ${{ needs.plan.outputs.mode }}
+      BRIEFING_MODE: ${{ needs.plan.outputs.briefing }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -74,16 +81,16 @@ jobs:
       - name: Snapshot catalogue before collection
         run: |
           date -u +%Y-%m-%dT%H:%M:00Z > "$RUNNER_TEMP/collection-start"
-          if [ "$MODE" != social ]; then python3 collection_updates.py begin --snapshot "$RUNNER_TEMP/catalogue.json"; fi
+          if [[ "$MODE" != social && "$MODE" != auxiliary ]]; then python3 collection_updates.py begin --snapshot "$RUNNER_TEMP/catalogue.json"; fi
       - name: Check tournament poster date and fee rules
         if: env.MODE != 'social'
-        run: python3 -m unittest test_pardus_posters test_tournament_notices test_collection_updates test_search_budget
+        run: python3 -m unittest discover
       - name: Install lesson and tournament poster OCR
-        if: env.MODE == 'regular'
+        if: env.BRIEFING_MODE != 'skip'
         run: sudo apt-get update -qq && sudo apt-get install -y tesseract-ocr tesseract-ocr-kor tesseract-ocr-eng python3-pil poppler-utils
       - name: Collect recent lessons and resume history via YouTube Data API
         id: history
-        if: env.MODE != 'social'
+        if: env.MODE != 'social' && env.MODE != 'auxiliary'
         continue-on-error: true
         env:
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
@@ -100,7 +107,7 @@ jobs:
         continue-on-error: true
         run: python3 history_thumbnails.py
       - name: Record six-hour additions
-        if: env.MODE != 'social'
+        if: env.MODE != 'social' && env.MODE != 'auxiliary'
         env:
           HISTORY: ${{ steps.history.outcome }}
         run: |
@@ -109,9 +116,10 @@ jobs:
           python3 collection_updates.py finish --mode "$MODE" --snapshot "$RUNNER_TEMP/catalogue.json" "${options[@]}"
       - name: Collect news, rankings and tournaments
         id: briefing
-        if: env.MODE == 'regular'
+        if: env.BRIEFING_MODE != 'skip'
         continue-on-error: true
-        run: /usr/bin/python3 briefing.py
+        run: |
+          if [[ "$BRIEFING_MODE" == retry ]]; then /usr/bin/python3 briefing.py --retry-failed; else /usr/bin/python3 briefing.py; fi
       - name: Collect public billiards social posts
         id: social
         continue-on-error: true

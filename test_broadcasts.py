@@ -4,6 +4,19 @@ import broadcasts as b
 
 
 class BroadcastTest(unittest.TestCase):
+    def test_live_rechecks_candidates_after_status_fetch_recovers(self):
+        old = {"items":[{"id":"yt:aaaaaaaaaaa"}]}
+        with patch.dict(b.os.environ, {"YOUTUBE_API_KEY":"test"}), patch.object(b, "soop_live", return_value=[]), \
+                patch.object(b, "match_ids", side_effect=lambda *_:set()), patch.object(b, "with_checkpoint") as connect:
+            request = connect.return_value
+            request.side_effect = [b.ApiError("rateLimitExceeded"), {"items":[]}]
+            first = b.collect("live", old)
+            self.assertEqual(first["items"], [])
+            self.assertEqual(first["youtubeState"]["pendingLive"], ["aaaaaaaaaaa"])
+            second = b.collect("live", first)
+            self.assertEqual(request.call_args.kwargs["id"],"aaaaaaaaaaa")
+            self.assertNotIn("pendingLive",second["youtubeState"])
+
     def test_carom_channel_disciplines(self):
         row = b.youtube_row("aaaaaaaaaaa", "Jaspers vs Kim | 3-Cushion World Cup 2026", "Kozoom Carom")
         self.assertEqual(row["leagues"], ["UMB"])

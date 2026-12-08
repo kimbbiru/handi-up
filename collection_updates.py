@@ -58,6 +58,19 @@ def choose_mode(event, state, report, now):
     return "publish" if event == "push" else "skip"
 
 
+def scheduled_plan(state, report, failures, now):
+    mode = choose_mode("schedule", state, report, now)
+    hour = now.replace(minute=47, second=0, microsecond=0)
+    if hour > now:
+        hour -= timedelta(hours=1)
+    checked = report.get("menus", {}).get("social", {}).get("checked")
+    social = not checked or datetime.fromisoformat(checked) < hour
+    briefing = "full" if mode == "regular" else "retry" if any(failures.values()) else "skip"
+    if mode == "skip" and (social or briefing == "retry"):
+        mode = "auxiliary"
+    return mode, social, briefing
+
+
 def add_window(report, start, before, after, checked, status):
     windows = {w["start"]: w for w in report["windows"]}
     row = windows.setdefault(start, {"start": start, "short": 0, "long": 0})
@@ -92,11 +105,15 @@ def record_health(report, event, mode, started):
 
     if mode in ("regular","resume"):
         record("lessons",os.getenv("HISTORY")=="success" and not report.get("pauses"))
-    if mode == "regular":
+    if mode == "regular" or os.getenv("BRIEFING_MODE") == "retry":
         data = js_value((ROOT/"briefing-data.js").read_text("utf8"))
         for name, key in (("news","news"),("ranking","ranks"),("schedule","calendar")):
             sources = data.get(key,{})
-            record(name,os.getenv("BRIEFING")=="success" and sources and all(fresh(v) for v in sources.values()))
+            if mode != "regular" and not data.get("attemptedSources", {}).get(key) and os.getenv("BRIEFING")=="success":
+                continue
+            cutoff = started if mode == "regular" else started - timedelta(hours=6)
+            ok = os.getenv("BRIEFING")=="success" and sources and not data.get("failedSources",{}).get(key)
+            record(name,ok and all(v.get("checked") and datetime.fromisoformat(v["checked"]) >= cutoff for v in sources.values()))
     if os.getenv("SOCIAL") in ("failure","success"):
         feeds = js_value((ROOT/"social-data.js").read_text("utf8")).get("feeds",{})
         record("social",os.getenv("SOCIAL")=="success" and feeds and all(
@@ -105,7 +122,7 @@ def record_health(report, event, mode, started):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["gate", "begin", "finish", "health"])
+    parser.add_argument("action", choices=["gate", "schedule-plan", "begin", "finish", "health"])
     parser.add_argument("--started")
     parser.add_argument("--snapshot", type=Path)
     parser.add_argument("--event", default="")
@@ -116,6 +133,10 @@ def main():
     report = load_report()
     if args.action == "gate":
         print(choose_mode(args.event, load_state(), report, now))
+    elif args.action == "schedule-plan":
+        data = js_value((ROOT/"briefing-data.js").read_text("utf8"))
+        mode, social, briefing = scheduled_plan(load_state(), report, data.get("failedSources", {}), now)
+        print(f"mode={mode}\nsocial={str(social).lower()}\nbriefing={briefing}")
     elif args.action == "health":
         record_health(report,args.event,args.mode,datetime.fromisoformat(args.started.replace("Z","+00:00")))
         save(report)

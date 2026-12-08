@@ -280,6 +280,7 @@ def collect(mode, previous=None):
         ids = match_ids(request, live, state, attempt)
         if live:
             ids.update(r["id"][3:] for r in previous.get("items", []) if r["id"].startswith("yt:"))
+            ids.update(state.get("pendingLive", []))
         else:
             ids.update([r["id"][3:] for r in rows.values() if r["id"].startswith("yt:") and not r.get("publishedAt")][:100])
             ids.update(state.get("pendingDetails", []))
@@ -289,8 +290,7 @@ def collect(mode, previous=None):
                 return request("videos",part="snippet,liveStreamingDetails,contentDetails,status",id=",".join(ids[i:i+50]))
             data = attempt("YouTube 방송 상태",details)
             if data is None:
-                if not live:
-                    state["pendingDetails"] = ids[i:]
+                state["pendingLive" if live else "pendingDetails"] = ids[i:]
                 break
             for v in ids[i:i+50]:
                 rows.pop("yt:"+v,None)
@@ -315,6 +315,5 @@ def collect(mode, previous=None):
                             r["airedAt"] = stream["actualStartTime"]
                     rows[r["id"]] = r
         else:
-            if not live:
-                state.pop("pendingDetails", None)
+            state.pop("pendingLive" if live else "pendingDetails", None)
     return {"checked":now(),"youtubeState":state,"errors":sorted(set(errors)), "items":sorted(rows.values(),key=lambda r:(r["date"],r["event"],r["id"]),reverse=True)}

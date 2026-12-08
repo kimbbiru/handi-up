@@ -84,11 +84,11 @@ const entryMaxAge = 12*60*60*1000;
 let nextEntryUpdate;
 let lastEntryRead=Date.now(),readingEntries=false;
 function refreshScheduleIfDue(){
- if(readingEntries||Date.now()-lastEntryRead<300000||page()!=="schedule")return;
+ if(readingEntries||Date.now()-lastEntryRead<300000||!["schedule","news","ranking"].includes(page()))return;
  lastEntryRead=Date.now();readingEntries=true;
  const script=document.createElement("script");
  script.src="briefing-data.js?refresh="+lastEntryRead;
- script.onload=()=>{if(page()==="schedule")showBriefing("schedule");};
+ script.onload=()=>{if(["schedule","news","ranking"].includes(page()))showBriefing(page());};
  for(const event of ["load","error"])script.addEventListener(event,()=>{readingEntries=false;script.remove();},{once:true});
  document.head.append(script);
 }
@@ -526,8 +526,9 @@ function socialView(_data,out){
  const checks=Object.entries(feed.feeds).filter(([name])=>selected==="전체" || selected===name || (role && name==="인스타그램"));
  const last=checks.map(([,status])=>status.checked).sort().pop();
  const delayed=checks.filter(([,status])=>current ? status.failures.includes("@"+current.handle) : status.failures.length).map(([name])=>name);
- out.append(element("p","subtle socialStatus",items.length+"건 · 1시간마다 수집 (매시 41분 예정)"+(last?" · 최근 확인 "+stamp(last)+" (한국시간)":"")
-   +(delayed.length?" · 일부 출처 확인 지연 ("+delayed.join(", ")+")":"")));
+ const reason=current?feed.feeds["인스타그램"]?.failureReasons?.["@"+current.handle]:"";
+ out.append(element("p","subtle socialStatus",items.length+"건 · 1시간마다 수집 (매시 47분 예정)"+(last?" · 최근 확인 "+stamp(last)+" (한국시간)":"")
+   +(reason?" · "+reason:delayed.length?" · 일부 출처 확인 지연 ("+delayed.join(", ")+")":"")));
  function card(row){
    const link=sourceLink("",row.url,"newsCard socialCard");
    const cover=element("div","socialCover"), image=element("img");

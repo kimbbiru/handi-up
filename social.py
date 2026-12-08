@@ -127,6 +127,17 @@ def merge_post(items, row):
     items[row["url"]] = row
 
 
+def instagram_retry_at(header, now):
+    from datetime import timedelta
+    try:
+        return (now + timedelta(seconds=max(1, int(header)))).isoformat()
+    except (TypeError, ValueError, OverflowError):
+        try:
+            return max(now, parsedate_to_datetime(header)).isoformat()
+        except (TypeError, ValueError, OverflowError, AttributeError):
+            return (now + timedelta(hours=1)).isoformat()
+
+
 def main():
     previous = json.loads(OUTPUT.read_text(encoding="utf-8")[len(PREFIX):].strip().rstrip(";")) if OUTPUT.exists() else {}
     result = {"items": [], "feeds": {}, "accounts": [
@@ -142,20 +153,31 @@ def main():
             for account in ACCOUNTS[shift:] + ACCOUNTS[:shift]:
                 sources.append(("@"+account["handle"], lambda account=account: list(account_rows(account))))
         failures = []
-        limited = False
+        old = previous.get("feeds", {}).get(label, {})
+        retry_at = old.get("retryAt","")
+        reasons = {}
         for name, fetch in sources:
-            if name.startswith("@") and limited:
+            if name.startswith("@") and retry_at and datetime.fromisoformat(retry_at) > datetime.now(timezone.utc):
                 failures.append(name)
+                reasons[name] = "호출 제한 대기"
                 continue
             try:
                 for row in fetch():
                     merge_post(items, row)
             except (OSError, ValueError, TypeError, KeyError, ElementTree.ParseError) as error:
                 failures.append(name)
-                if name.startswith("@") and isinstance(error, HTTPError) and error.code == 429:
-                    limited = True
-                print(f"{label} {name}: {type(error).__name__}", flush=True)
-        feed = {"checked": now, "failures": failures}
+                if isinstance(error, HTTPError):
+                    reasons[name] = f"HTTP {error.code}"
+                    if name.startswith("@") and error.code == 429:
+                        retry_at = instagram_retry_at(error.headers.get("Retry-After"), datetime.now(timezone.utc))
+                elif isinstance(error, ValueError) and name.startswith("@"):
+                    reasons[name] = "공개 프로필 또는 게시물 확인 불가"
+                else:
+                    reasons[name] = "출처 응답 확인 필요"
+                print(f"{label} {name}: {reasons[name]}", flush=True)
+        feed = {"checked": now, "failures": failures, "failureReasons": reasons}
+        if retry_at and datetime.fromisoformat(retry_at) > datetime.now(timezone.utc):
+            feed["retryAt"] = retry_at
         if len(failures) < len(sources):
             feed["lastSuccess"] = now
         else:
