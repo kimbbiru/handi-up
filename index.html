@@ -63,15 +63,5 @@
     <section><h3>아이폰 · Safari</h3><p>Safari에서 공유 버튼을 누르세요. 페이지 메뉴 안에 있을 수도 있습니다. ‘홈 화면에 추가’를 선택하고, ‘웹 앱으로 열기’가 보이면 켠 뒤 ‘추가’를 누르세요.</p></section>
     <button class="primary" value="close">닫기</button>
   </form></dialog>
-  <dialog id="editor" aria-labelledby="formTitle"><form id="form"><div class="formHead"><h2 id="formTitle">영상 등록</h2><button type="button" id="close" aria-label="닫기">×</button></div>
-    <label>유튜브 링크<input id="url" type="text" required placeholder="YouTube 또는 Shorts 링크 붙여넣기"></label>
-    <div id="preview" hidden><img id="thumb" alt="태그 확인용 영상 썸네일"><div><strong>썸네일 문구</strong><p>화면에 보이는 기술명이나 핵심 문구를 기록하세요.</p><input id="caption" aria-label="썸네일 문구" maxlength="500" placeholder="예: 절반 두께, 키스 피하기"></div></div>
-    <p id="lookup" role="status"></p>
-    <label>영상 제목<input id="title" required maxlength="300"></label>
-    <div class="pair"><label>유튜버<input id="creator" required list="creators" maxlength="120"><datalist id="creators"></datalist></label><label>레슨관<select id="format"><option value="short">숏폼</option><option value="long">롱폼</option></select></label></div>
-    <label>샷 종류<input id="shots" placeholder="예: 뒤돌리기, 옆돌리기" maxlength="200"></label>
-    <label>연습 주제<input id="topics" placeholder="예: 두께, 당점, 키스 피하기" maxlength="300"></label>
-    <div class="suggestBox"><strong>태그 후보</strong><p>제목과 썸네일 문구에서 찾은 태그를 눌러 추가하세요. 직접 입력할 때는 쉼표로 구분합니다.</p><div id="suggestions" class="chips"></div></div>
-    <p id="formError" role="alert"></p><div class="formFoot"><small>이 브라우저에 저장됩니다.</small><button class="primary" type="submit">저장</button></div>
-  </form></dialog><p id="notice" role="status"></p>
+  <p id="notice" role="status"></p>
 </body></html>

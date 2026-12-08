@@ -31,7 +31,7 @@ const aliases = {
 const basicShots = ["뒤돌리기","앞돌리기","옆돌리기","빗겨치기","더블레일","뱅크샷","세워치기","걸어치기","횡단샷"];
 const basicTopics = ["두께","당점","키스 피하기","회전","스트로크","시스템","격자시스템","대회전","초구","속도","쿠션에 붙은 공","기본기","짧은각","긴각"];
 const selection = {channel:"", shots:new Set(), topics:new Set(), q:"", savedFormat:"short", order:"latest"};
-let lessons, saved, editingId, noticeTimer;
+let lessons, saved, noticeTimer;
 const channelCollator = new Intl.Collator("ko", {numeric:true, sensitivity:"base"});
 const channelKey = name => name.normalize("NFKC").replace(/^[^\p{L}\p{N}]+/u,"");
 function compareChannels(a,b) {
@@ -98,21 +98,7 @@ function videoUrl(item) {
   return "https://www.youtube.com/" + (item.format === "short" ? "shorts/" : "watch?v=") + item.id;
 }
 function thumbnail(id) { return starter.has(id) && !starter.get(id).remoteThumb ? "thumbs/" + id + ".jpg" : starter.get(id)?.thumbnailUrl || "https://i.ytimg.com/vi/" + id + "/hqdefault.jpg"; }
-function readLink(raw) {
-  try {
-    let value = raw.trim();
-    if (!/^https?:\/\//i.test(value)) value = "https://" + value;
-    const url = new URL(value);
-    const host = url.hostname.toLowerCase().replace(/^(www\.|m\.)/, "");
-    const [path,id] = url.pathname.slice(1).split("/");
-    let key;
-    if (host === "youtu.be") key = path;
-    if (host === "youtube.com") key = path === "watch" ? url.searchParams.get("v") : ["shorts","embed","live"].includes(path) ? id : null;
-    return key && videoIdPattern.test(key) ? {id:key,short:host === "youtube.com" && path === "shorts"} : null;
-  } catch { return null; }
-}
 function flat(value) { return value.normalize("NFKC").toLowerCase().replace(/[\s~·_-]+/g,""); }
-function tokens(raw) { return [...new Set(raw.split(/[,，#\n]+/).map(t => t.trim()).filter(Boolean))]; }
 function unique(items) { return [...new Set(items)]; }
 function clearFilters() {
   selection.year = "";
@@ -180,8 +166,7 @@ function card(item) {
   const views = element("span","",Number.isSafeInteger(item.views) ? "조회수 "+item.views.toLocaleString("ko-KR")+"회" : "조회수 미확인");
   if (item.viewsChecked) views.title = "조회수 확인 "+stamp(item.viewsChecked);
   meta.append(date,views);
-  const edit = button("태그 편집","edit",() => openEditor(item));
-  info.append(heading,meta,tags,edit);
+  info.append(heading,meta,tags);
   node.append(cover,save,info);
   return node;
 }
@@ -322,76 +307,6 @@ function render() {
   $("empty").hidden = !!filtered.length;
   $("empty").textContent = route === "saved" && !items.length ? "저장한 "+name+" 레슨이 없습니다. 영상의 별을 눌러 연습함에 담으세요." : "조건에 맞는 레슨이 없습니다. 검색어나 필터를 바꿔보세요.";
 }
-function suggestions() {
-  const evidence = flat($("title").value + " " + $("caption").value);
-  const options = [];
-  for (const [kind,base] of [["shots",basicShots],["topics",basicTopics]]) {
-    const vocabulary = unique([...base,...lessons.flatMap(item => item[kind])]);
-    for (const tag of vocabulary) {
-      if (![tag,...(aliases[tag] || [])].some(t => evidence.includes(flat(t)))) continue;
-      const tags = tokens($(kind).value), active = tags.includes(tag);
-      options.push(button((active ? "✓ " : "＋ ")+tag,"chip",() => {
-        $(kind).value = (active ? tags.filter(t => t !== tag) : [...tags,tag]).join(", ");
-        suggestions();
-      },active));
-    }
-  }
-  $("suggestions").replaceChildren(...options);
-  if (!options.length) $("suggestions").textContent = "일치하는 후보가 없으면 위에 직접 입력하세요.";
-}
-function showPreview(id) {
-  $("preview").hidden = !id;
-  if (id) { $("thumb").hidden = false; $("thumb").src = thumbnail(id); }
-  else $("thumb").removeAttribute("src");
-}
-function openEditor(item) {
-  $("form").reset();
-  editingId = item?.id || "";
-  $("url").readOnly = !!item;
-  $("formTitle").textContent = item ? "영상·태그 편집" : "영상 등록";
-  $("lookup").textContent = $("formError").textContent = "";
-  for (const [field,value] of Object.entries({
-    url:item ? videoUrl(item) : "",title:item?.title || "",creator:item?.channel || "",
-    format:item?.format || selectedFormat(),shots:item?.shots.join(", ") || "",topics:item?.topics.join(", ") || "",caption:item?.caption || ""
-  })) $(field).value = value;
-  $("creators").replaceChildren(...unique(lessons.map(i => i.channel)).map(name => { const o = element("option"); o.value=name; return o; }));
-  showPreview(editingId); suggestions();
-  if (!$("editor").open) $("editor").showModal();
-}
-function loadLink() {
-  const link = readLink($("url").value);
-  $("lookup").textContent = $("formError").textContent = "";
-  for (const field of ["title","creator","caption","shots","topics"]) $(field).value = "";
-  showPreview(link?.id); suggestions();
-  if (!link) return;
-  const known = lessons.find(i => i.id === link.id);
-  if (known) {
-    openEditor(known); $("lookup").textContent = "이미 등록된 영상입니다. 기존 태그를 편집할 수 있습니다."; return;
-  }
-  $("format").value = link.short ? "short" : "long";
-  $("lookup").textContent = "아카이브에 없는 영상입니다. 제목과 유튜버를 입력하세요.";
-}
-$("form").onsubmit = event => {
-  event.preventDefault();
-  const link = readLink($("url").value);
-  if (!link) { $("formError").textContent = "유효한 유튜브 영상 또는 Shorts 링크를 입력하세요."; return; }
-  const item = {id:link.id,format:$("format").value,title:$("title").value.trim(),channel:$("creator").value.trim(),caption:$("caption").value.trim(),shots:tokens($("shots").value),topics:tokens($("topics").value)};
-  if (!item.title || !item.channel || !item.shots.length && !item.topics.length) {
-    $("formError").textContent = "제목, 유튜버, 하나 이상의 관련 태그를 입력하세요."; return;
-  }
-  try {
-    const key = storagePrefix + "lesson." + item.id;
-    if (!editingId && (starter.has(item.id) || localStorage.getItem(key))) { $("formError").textContent = "이미 등록된 영상입니다. 편집 화면에서 수정하세요."; return; }
-    item.added = editingId ? lessons.find(i => i.id === editingId)?.added || 0 : Date.now();
-    localStorage.setItem(key,JSON.stringify(item));
-    $("editor").close(); loadLibrary(); clearFilters();
-    if (page() !== "saved" || !saved.has(item.id)) location.hash = item.format; else selection.savedFormat = item.format;
-    render(); notify("영상과 태그를 저장했습니다.");
-  } catch { $("formError").textContent = "브라우저 저장 공간을 확인한 후 다시 시도하세요."; }
-};
-$("url").addEventListener("input",loadLink);
-for (const id of ["title","caption","shots","topics"]) $(id).addEventListener("input",suggestions);
-$("thumb").onerror = () => { $("thumb").alt = "썸네일을 불러올 수 없습니다."; };
 $("q").oninput = () => { selection.q = $("q").value; render(); };
 $("lessonOrder").onchange = event => {
   selection.order = event.target.value;
@@ -401,7 +316,6 @@ $("lessonOrder").onchange = event => {
 $("reset").onclick = () => { clearFilters(); render(); };
 $("heroAction").onclick = () => $("library").scrollIntoView({block:"start"});
 $("find").onclick = event => {event.preventDefault(); $("q").focus(); $("library").scrollIntoView({block:"start"});};
-$("close").onclick = () => $("editor").close();
 window.addEventListener("hashchange",() => {
   clearFilters();
   if (page()==="schedule") restoreScheduleProfile();
