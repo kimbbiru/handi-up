@@ -143,9 +143,16 @@ class BroadcastTest(unittest.TestCase):
             # A stream in transition is not yet a replay.
             snippet["liveBroadcastContent"] = "none"
             self.assertFalse(b.collect("archive", {}, live)["items"])
-            stream["actualEndTime"] = end
             with patch.object(b, "match_ids", side_effect=lambda *args: set()):
-                ended = b.collect("live", live)
+                transition = b.collect("live", live)
+                self.assertFalse(transition["items"])
+                self.assertIn(vid, transition["youtubeState"]["awaitingEnd"])
+                item.pop("liveStreamingDetails")
+                self.assertFalse(b.collect("archive", {}, transition)["items"])
+                item["liveStreamingDetails"] = stream
+                stream["actualEndTime"] = end
+                ended = b.collect("live", transition)
+                self.assertNotIn(vid, ended["youtubeState"]["awaitingEnd"])
                 self.assertFalse(ended["items"])
                 self.assertIn(vid, ended["youtubeState"]["endedStreams"])
                 replay, = b.collect("archive", {}, ended)["items"]

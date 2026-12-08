@@ -114,7 +114,9 @@ def main(mode):
         start = time.monotonic()
         try:
             data = collect()
-            if data["items"] != old.get("items") or data["errors"] != old.get("errors") or start >= heartbeat:
+            handoff_changed = any(data["youtubeState"].get(k) != old.get("youtubeState", {}).get(k)
+                                  for k in ("awaitingEnd","endedStreams"))
+            if handoff_changed or data["items"] != old.get("items") or data["errors"] != old.get("errors") or start >= heartbeat:
                 publish(filename,data)
                 print(data["checked"],len(data["items"]),"live; source warnings:",data["errors"],flush=True)
                 heartbeat = time.monotonic()+90

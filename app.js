@@ -385,6 +385,7 @@ function syncDisplay() {
   const count = n => "+" + n.toLocaleString("ko-KR") + "편";
   $("syncLine").textContent = latest ? stamp(latest.start)+" 구간 · 숏폼 "+count(latest.short)+" · 롱폼 "+count(latest.long) : "아직 집계된 기록이 없습니다.";
   $("syncDetail").textContent = "정기 수집은 한국시간 03:23 · 09:23 · 15:23 · 21:23입니다. 같은 6시간 구간의 재개분도 합산합니다.";
+  if(report?.dedupSince)$("syncDetail").textContent+=" "+stamp(report.dedupSince)+"부터 재수집된 영상 ID는 추가 편수에서 제외합니다.";
   $("lessonHealth").textContent = collectionHealth(report?.menus?.lessons,6);
   const scope = {search:"영상 검색", data:"영상·채널 정보", html:"원본 페이지"};
   $("retryStatus").textContent = (report?.pauses || []).map(p=>

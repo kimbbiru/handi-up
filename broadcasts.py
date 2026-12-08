@@ -250,7 +250,8 @@ def collect(mode, previous=None, live_feed=None):
     previous = previous or {}
     rows = {} if live else {r["id"]:r for r in previous.get("items",[])}
     active_ids = {r["id"] for r in (live_feed or {}).get("items", []) if r["id"].startswith("yt:")}
-    for vid in active_ids:
+    awaiting_ids = set((live_feed or {}).get("youtubeState", {}).get("awaitingEnd", {}))
+    for vid in active_ids | {"yt:"+vid for vid in awaiting_ids}:
         rows.pop(vid, None)
     for row in rows.values():
         title = row.get("title","")
@@ -283,6 +284,18 @@ def collect(mode, previous=None, live_feed=None):
                 for r in group or []:
                     rows[r["id"]] = {**rows.get(r["id"], {}), **r}
     state = previous.get("youtubeState", {})
+    if live:
+        previous_live = {r["id"][3:] for r in previous.get("items", []) if r["id"].startswith("yt:")}
+        # YouTube can clear the live flag before it supplies actualEndTime.
+        # Recheck those IDs even if they disappear from channel discovery.
+        state = {**state, "awaitingEnd":dict(state.get("awaitingEnd", {})), "endedStreams":list(state.get("endedStreams", []))}
+        awaiting_end = state["awaitingEnd"]
+        checked_day = datetime.now(timezone.utc).date()
+        for vid, since in list(awaiting_end.items()):
+            if (checked_day - datetime.fromisoformat(since).date()).days > 7:
+                del awaiting_end[vid]
+        for vid in previous_live:
+            awaiting_end.setdefault(vid, checked_day.isoformat())
     channel_ids = {cid for cid, _ in CHANNELS.values()}
     key = os.environ.get("YOUTUBE_API_KEY")
     if not key:
@@ -291,7 +304,7 @@ def collect(mode, previous=None, live_feed=None):
         request = with_checkpoint(key, state)
         ids = match_ids(request, live, state, attempt)
         if live:
-            ids.update(r["id"][3:] for r in previous.get("items", []) if r["id"].startswith("yt:"))
+            ids.update(awaiting_end)
             ids.update(state.get("pendingLive", []))
         else:
             ids.update(r["id"][3:] for r in rows.values() if r["id"].startswith("yt:") and
@@ -303,6 +316,7 @@ def collect(mode, previous=None, live_feed=None):
             ids.update(r["id"][3:] for r in oldest[:250])
             if live_feed:
                 ids.update(vid[3:] for vid in active_ids)
+                ids.update(awaiting_ids)
                 ids.update(v for v in live_feed.get("youtubeState",{}).get("endedStreams",[])
                            if not rows.get("yt:"+v,{}).get("endedAt"))
             ids.update(state.get("pendingDetails", []))
@@ -324,12 +338,16 @@ def collect(mode, previous=None, live_feed=None):
                     continue
                 stream = item.get("liveStreamingDetails",{})
                 is_live = s.get("liveBroadcastContent")=="live" and not stream.get("actualEndTime")
-                if live and stream.get("actualEndTime"):
+                if live and is_live:
+                    awaiting_end.pop(item["id"], None)
+                if live and stream.get("actualEndTime") and item["id"] in awaiting_end:
+                    awaiting_end.pop(item["id"], None)
                     ended = state.setdefault("endedStreams",[])
                     if item["id"] not in ended:
                         ended.append(item["id"])
                         del ended[:-200]
-                if is_live != live or (not live and stream and not stream.get("actualEndTime")):
+                known_stream = stream or item["id"] in awaiting_ids or ("yt:"+item["id"]) in active_ids
+                if is_live != live or (not live and known_stream and not stream.get("actualEndTime")):
                     continue
                 stamp = stream.get("actualStartTime") or s["publishedAt"]
                 day = datetime.fromisoformat(stamp.replace("Z","+00:00")).astimezone(KST).date().isoformat()

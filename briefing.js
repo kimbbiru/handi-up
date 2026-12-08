@@ -295,6 +295,20 @@ function entryFacts(event){
   const link=element("dd");link.append(sourceLink("일정·접수 요강 ↗",event.rulesUrl));
   facts.append(element("dt","","대회 요강"),link);
  }
+ if(event.postId && event.noticeUrl){
+  const primary=new URL(event.noticeUrl);
+  if(primary.hostname==="cafe.naver.com" && primary.pathname.endsWith("/"+event.postId)){
+   const ids=[...new Set([event.postId,...(event.repostIds||[])])].filter(Number.isSafeInteger);
+   const cell=element("dd"),group=element("details");
+   group.append(element("summary","","공고 "+ids.length+"건 보기"));
+   const links=element("div","sourceLinks");
+   for(const id of ids){
+    const url=new URL(String(id),primary);
+    links.append(sourceLink((id===event.postId?"대표 공고":"관련 공고")+" "+id+" ↗",url.href));
+   }
+   group.append(links);cell.append(group);facts.append(element("dt","","공고 원문"),cell);
+  }
+ }
  if(event.posterUrl){
   const source=element("dd");source.append(sourceLink(event.posterNote?"포스터 원문 ↗":"게시판 대표 이미지 ↗",event.posterUrl));
   if(event.posterNote)source.append(document.createTextNode(" · "+event.posterNote));

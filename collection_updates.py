@@ -98,13 +98,15 @@ def scheduled_plan(state, report, failures, now):
     return mode, social, briefing
 
 
-def add_window(report, start, before, after, checked, status):
+def add_window(report, start, before, after, checked, status, *, seen):
     windows = {w["start"]: w for w in report["windows"]}
     row = windows.setdefault(start, {"start": start, "short": 0, "long": 0})
     if row.get("status") == "initial" or status == "initial":
         row["initial"] = True
-    for vid in after.keys() - before:
+    seen.update(before)
+    for vid in after.keys() - seen:
         row[after[vid]] += 1
+    seen.update(after)
     row.update(checked=checked, status=status)
     report["windows"] = [windows[key] for key in sorted(windows, reverse=True)[:120]]
 
@@ -176,7 +178,12 @@ def main():
         report["coverage"] = history_coverage(state, now.date())
         if args.mode != "publish":
             status = "partial" if args.partial else ("limited" if report["pauses"] else "checked")
-            add_window(report, baseline["start"], set(baseline["ids"]), catalogue(), now.isoformat(timespec="minutes"), status)
+            from lesson_history import STATE, atomic, packed
+            seen = set(state.get("countedLessonIds", []))
+            add_window(report, baseline["start"], set(baseline["ids"]), catalogue(), now.isoformat(timespec="minutes"), status, seen=seen)
+            state["countedLessonIds"] = sorted(seen)
+            atomic(STATE, gzip.compress(packed(state), mtime=0))
+            report.setdefault("dedupSince", now.isoformat(timespec="minutes"))
             if args.mode == "regular":
                 report["lastRegularWindow"] = baseline["start"]
         save(report)

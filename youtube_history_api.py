@@ -346,9 +346,12 @@ def run(key, state, library, base, rejected, lower, upper, relevant, queries, sa
 
     def search_page(job):
         task, query, start, end = job
+        windows = api.setdefault("searchWindows", {})
+        after, before = windows.setdefault(task, [start.isoformat(), (end + timedelta(days=1)).isoformat()])
         page(task, "search", dict(historical=True, part="snippet", type="video", q=query, order="date",
-             publishedAfter=start.isoformat()+"T00:00:00+09:00",
-             publishedBefore=(end+timedelta(days=1)).isoformat()+"T00:00:00+09:00"), "")
+             publishedAfter=after+"T00:00:00+09:00", publishedBefore=before+"T00:00:00+09:00"), "")
+        if pages.get(task) is False:
+            windows.pop(task, None)
 
     try:
         recent_uploads()
@@ -365,6 +368,16 @@ def run(key, state, library, base, rejected, lower, upper, relevant, queries, sa
     search_quota = True
     searches = 0
     try:
+        # Give a partially read historical page the first eligible history slot.
+        resume = next((job for job in historical_search_jobs(lower, upper, queries, dense)
+                       if pages.get(job[0])), None)
+        if resume:
+            try:
+                search_page(resume)
+                searches += 1
+            except ApiError as exc:
+                if str(exc) != "searchBudget":
+                    raise
         if discover_recent:
             recent = api.setdefault("recentSearch", {})
             for query in ("3쿠션 레슨", "당구 3쿠션 강좌"):
