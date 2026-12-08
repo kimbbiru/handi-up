@@ -103,7 +103,10 @@ class CollectionUpdatesTest(unittest.TestCase):
         result = updates.history_coverage(state, date(2026,12,8))
         self.assertEqual(len(result["years"]), 11)
         self.assertEqual(result["years"]["2025"], {"total":26,"done":1,"started":1})
-        self.assertEqual(result["channels"], [{"name":"연습","total":3,"done":1,"started":0}])
+        self.assertEqual(result["channels"], [{"name":"연습","total":3,"done":1,"started":0,
+            "playlists":{"uploads":"ended","short":"pending","long":"pending"}}])
+        state["official"]["missingPlaylists"]={"UU"+cid[2:]:True}
+        self.assertEqual(updates.history_coverage(state,date(2026,12,8))["channels"][0]["playlists"]["uploads"],"unavailable")
 
     def test_missing_metric_and_hidden_video_are_retried_without_erasing_values(self):
         rows = {"a":{"id":"a","views":7,"viewsChecked":"2026-12-08"},
@@ -131,6 +134,17 @@ class CollectionUpdatesTest(unittest.TestCase):
             api.refresh_metrics(hidden, {"a":item}, {}, date(2026,12,day))
         self.assertEqual(calls, ["a","a"])
         self.assertEqual((item["views"],item["viewsChecked"]), (0,"2026-08-01"))
+
+    def test_backfill_shot_aliases_without_overwriting_ocr_or_manual_tags(self):
+        import collect
+        row={"title":"빈 쿠션과 2뱅 뒤로 돌리기", "shots":["리버스"], "topics":["회전"], "tagReview":"ocr"}
+        for _ in range(2):
+            collect.supplement_title_shots(row)
+        self.assertEqual(row["shots"],["리버스","뒤돌리기","뱅크샷"])
+        self.assertEqual(row["topics"],["회전"])
+        row.update(tagReview="manual",shots=[])
+        collect.supplement_title_shots(row)
+        self.assertFalse(row["shots"])
 
     def test_archived_thumbnail_without_api_image_is_reviewable(self):
         from history_thumbnails import review_url

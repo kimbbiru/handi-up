@@ -244,6 +244,7 @@ def run(key, state, library, base, rejected, lower, upper, relevant, queries, sa
     request = with_checkpoint(key, api)
     pages = api.setdefault("pages", {})
     page_counts = api.setdefault("pageCounts", {})
+    missing_playlists = api.setdefault("missingPlaylists", {})
     channels = api.setdefault("channels", {})
     for row in [*library.values(), *base.values()]:
         if row.get("channelId"):
@@ -297,6 +298,7 @@ def run(key, state, library, base, rejected, lower, upper, relevant, queries, sa
             data = request(endpoint, pageToken=pages.get(task), maxResults=50, **params)
         except ApiError as exc:
             if str(exc) == "playlistNotFound":
+                missing_playlists[task] = True
                 pages[task] = False
                 return
             if str(exc) == "invalidPageToken":
@@ -340,6 +342,8 @@ def run(key, state, library, base, rejected, lower, upper, relevant, queries, sa
                     continue
                 try:
                     for items in recent_playlist_pages(request, playlist, checkpoint, checked_at, refresh.get(cid)):
+                        if missing_playlists.pop(playlist, False) and pages.get(playlist) is False:
+                            pages.pop(playlist)
                         for item in items:
                             snippet = item["snippet"]
                             vid = snippet.get("resourceId", {}).get("videoId", "")
@@ -350,6 +354,8 @@ def run(key, state, library, base, rejected, lower, upper, relevant, queries, sa
                 except ApiError as exc:
                     if str(exc) != "playlistNotFound":
                         raise
+                    if pages.get(playlist) is False:
+                        missing_playlists[playlist] = True
                     checkpoint.clear()
             if complete:
                 refresh[cid] = checked_at.isoformat()

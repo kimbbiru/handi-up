@@ -57,9 +57,17 @@ def history_coverage(state, today):
         if len(cid) != 24 or not cid.startswith("UC"):
             continue
         counts = dict(total=0, done=0, started=0)
-        for prefix in ("UU","UUSH","UULF"):
-            tally(counts, prefix + cid[2:])
-        channels.append(dict(name=name, **counts))
+        playlists = {}
+        for prefix, kind in (("UU","uploads"),("UUSH","short"),("UULF","long")):
+            key = prefix + cid[2:]
+            tally(counts, key)
+            if api.get("missingPlaylists", {}).get(key):
+                playlists[kind] = "unavailable"
+            elif key not in pages:
+                playlists[kind] = "pending"
+            else:
+                playlists[kind] = "ended" if pages[key] is False else "started"
+        channels.append(dict(name=name, playlists=playlists, **counts))
     return dict(years=years, channels=channels, progress=api.get("historicalProgress", {}))
 
 

@@ -65,6 +65,8 @@ def main():
         for vid in [vid for vid,row in records.items() if product_review(row["title"])]:
             records.pop(vid)
             rejected.add(vid)
+        for item in records.values():
+            c.supplement_title_shots(item)
     known["lessons"]=list(base.values())
     pending = state["pending"]
     for vid in known.pop("pending", {}):

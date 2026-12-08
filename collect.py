@@ -10,9 +10,9 @@ PREFIX = "window.HANDI_ARCHIVE = "
 KST = timezone(timedelta(hours=9))
 ID = re.compile(r"[\w-]{11}", re.ASCII)
 SHOTS = {
-    "뒤돌리기": r"뒤돌|뒤돌려|우라(?:마와시)?", "앞돌리기": r"앞돌|오마시",
+    "뒤돌리기": r"뒤돌|뒤로돌리|우라(?:마와시)?", "앞돌리기": r"앞돌|앞으로돌리|오마시",
     "옆돌리기": r"옆돌|제각돌|하코마시", "빗겨치기": r"빗겨|비껴",
-    "세워치기": r"세워치", "걸어치기": r"걸어치", "뱅크샷": r"뱅크|뱅킹샷|뱅쿠",
+    "세워치기": r"세워치", "걸어치기": r"걸어치", "뱅크샷": r"뱅크|뱅킹샷|뱅쿠|빈쿠션|(?:원|투|쓰리|스리|포|[1-4])뱅(?!킹)",
     "횡단샷": r"횡단", "더블레일": r"더블레일", "더블쿠션": r"더블쿠션",
     "되돌리기": r"되돌리기", "리버스": r"리버스|역회전", "비껴돌리기": r"비껴돌",
 }
@@ -49,6 +49,16 @@ def plausible(title,channel):
     context = specific or re.search(r"3쿠션|쓰리쿠션|3구|대대|three.?cushion",clean,re.I)
     if not context and "3쿠션" in channel and tags(clean,TOPICS): context = True
     return bool(context and (TEACH.search(clean) or (specific and tags(clean,TOPICS))))
+
+def supplement_title_shots(item):
+    if item.get("tagReview") == "manual":
+        return
+    shots = tags(item["title"], SHOTS)
+    if shots:
+        item["shots"] = list(dict.fromkeys([*item.get("shots", []), *shots]))
+        if item.get("topics") == ["종합 레슨"]:
+            item["topics"] = []
+
 
 def use_ocr(item,words):
     item["tagReview"] = "ocr" if words.strip() else "title"

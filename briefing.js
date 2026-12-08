@@ -264,7 +264,8 @@ function scheduleEvents(data){
   const id=key(item),existing=events.get(id);
   if(!existing && !item.name.includes("3쿠션"))continue;
   events.set(id,{...item,...existing,entryUrl:item.entryUrl,entryUntil:item.entryUntil,
-   entryFrom:item.entryFrom,entryDeadline:item.entryDeadline,entryState:item.entryState,entryChecked:board.checked});
+   entryFrom:item.entryFrom,entryDeadline:item.entryDeadline,entryState:item.entryState,entryChecked:board.checked,
+   deadlineSource:item.entryUntil ? (item.deadlineSource||item.url) : undefined});
  }
  for(const item of calendar["파두스"]?.items||[]){
   const candidate=item.calendarMatch && key({...item,name:item.calendarMatch});
@@ -272,6 +273,7 @@ function scheduleEvents(data){
   if(existing){
    events.set(id,{...item,...existing,entryUntil:existing.entryUntil||item.entryUntil,
     entryDeadline:existing.entryDeadline||(!existing.entryUntil||existing.entryUntil===item.entryUntil?item.entryDeadline:undefined),
+    deadlineSource:existing.entryUntil ? (existing.deadlineSource||existing.url) : item.deadlineSource,
     stableId:existing.stableId,noticePinId:item.stableId,noticeUrl:item.url});
   }else{
    events.set(id,{...item,groups:noticeGroups(item),audiences:item.audiences||(/동호인|아마추어/.test(item.eligibility||"")?["동호인 참가"]:undefined),noticeUrl:item.url,entryChecked:item.entryChecked||calendar["파두스"].checked});
@@ -294,6 +296,11 @@ function entryFacts(event){
  const facts=element("dl","entryFacts");
  for(const [label,value] of [["참가 자격",event.eligibility],["참가비",event.fee]]){
   facts.append(element("dt","",label),element("dd","",value||"주최처 요강 확인"));
+ }
+ if(event.entryUntil && /^https?:\/\//i.test(event.deadlineSource||"")){
+  const source=element("dd");
+  source.append(sourceLink(event.entryUntil+" 마감 근거 보기 ↗",event.deadlineSource));
+  facts.append(element("dt","","신청 마감 근거"),source);
  }
  if(event.entryNote)facts.append(element("dt","","접수 안내"),element("dd","",event.entryNote));
  if(!event.entryUntil && event.deadlineCheck){

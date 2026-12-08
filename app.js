@@ -434,7 +434,15 @@ function syncDisplay() {
       const channels=element("details");
       channels.append(element("summary","","채널별 재생목록 "+coverage.channels.length+"곳"));
       const byChannel=element("ul");
-      for(const r of [...coverage.channels].sort((a,b)=>compareChannels(a.name,b.name)))byChannel.append(line(r.name,r));
+      const states={ended:"종료",started:"진행 중",pending:"미시작",unavailable:"재생목록 미제공"};
+      for(const r of [...coverage.channels].sort((a,b)=>compareChannels(a.name,b.name))){
+        const entry=line(r.name,r);
+        if(r.playlists){
+          const parts=[["전체 업로드","uploads"],["숏폼","short"],["롱폼","long"]];
+          entry.append(element("div","subtle",parts.map(([label,k])=>label+" "+(states[r.playlists[k]]||"미확인")).join(" · ")));
+        }
+        byChannel.append(entry);
+      }
       channels.append(byChannel);
       const progress=coverage.progress || {};
       const messages=[];
@@ -490,9 +498,33 @@ setInterval(()=>{if(!document.hidden) refreshArchive();},300000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden) refreshArchive();});
 if (location.protocol !== "file:" && "serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(()=>{});
 const appDisplay = matchMedia("(display-mode: standalone), (display-mode: minimal-ui), (display-mode: window-controls-overlay)");
+let installPrompt;
+const installAction=$("installAction");
+window.addEventListener("beforeinstallprompt",event=>{
+  event.preventDefault();
+  installPrompt=event;
+  updateInstallHelp();
+});
+window.addEventListener("appinstalled",()=>{
+  installPrompt=null;
+  updateInstallHelp();
+  if($("installGuide").open)$("installGuide").close();
+});
+if(installAction)installAction.onclick=async()=>{
+  const prompt=installPrompt;
+  if(!prompt)return;
+  installPrompt=null;
+  updateInstallHelp();
+  try{
+    await prompt.prompt();
+    const choice=await prompt.userChoice;
+    if(choice.outcome==="accepted" && $("installGuide").open)$("installGuide").close();
+  }catch{notify("아래 브라우저 메뉴 안내로 설치할 수 있습니다.");}
+};
 function updateInstallHelp(){
   const installedView = appDisplay.matches || navigator.standalone === true;
   $("installHelp").hidden = installedView;
+  if(installAction)installAction.hidden=installedView || !installPrompt;
   if (installedView && $("installGuide").open) $("installGuide").close();
 }
 $("installHelp").onclick = () => $("installGuide").showModal();
