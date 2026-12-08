@@ -89,6 +89,10 @@ class CollectionUpdatesTest(unittest.TestCase):
             run(date(2026,12,9))
         self.assertFalse(state["official"]["pages"][key])
         self.assertFalse(state["official"]["cooldowns"])
+        progress=state["official"]["historicalProgress"]
+        self.assertEqual(progress["pagesRead"],1)
+        self.assertEqual(progress["lastResume"]["query"],"carom")
+        self.assertTrue(progress["lastResume"]["finished"])
         self.assertEqual(library[vid]["format"], "long")
 
     def test_history_coverage_includes_unstarted_and_dense_months(self):

@@ -404,7 +404,14 @@ function syncDisplay() {
   $("syncLine").textContent = latest ? stamp(latest.start)+" 구간 · 숏폼 "+count(latest.short)+" · 롱폼 "+count(latest.long) : "아직 집계된 기록이 없습니다.";
   $("syncDetail").textContent = "정기 수집은 한국시간 03:23 · 09:23 · 15:23 · 21:23입니다. 같은 6시간 구간의 재개분도 합산합니다.";
   if(report?.dedupSince)$("syncDetail").textContent+=" "+stamp(report.dedupSince)+"부터 재수집된 영상 ID는 추가 편수에서 제외합니다.";
-  $("lessonHealth").textContent = collectionHealth(report?.menus?.lessons,6);
+  const health=report?.menus?.lessons;
+  $("lessonHealth").textContent = collectionHealth(health,6);
+  const scheduledLink=$("scheduledRuns");
+  if(scheduledLink){
+    const exact=/^\d+$/.test(health?.scheduledRun);
+    scheduledLink.href="https://github.com/kimbbiru/handi-up/actions/"+(exact?"runs/"+health.scheduledRun:"workflows/refresh.yml?query=event%3Aschedule");
+    scheduledLink.textContent=exact?"마지막 레슨 예약 실행 상세 ↗":"GitHub 예약 실행 기록 ↗";
+  }
   const scope = {search:"영상 검색", data:"영상·채널 정보", html:"원본 페이지"};
   $("retryStatus").textContent = (report?.pauses || []).map(p=>
     scope[p.scope]+" 대기 ("+p.reason+") · "+stamp(p.until)+" 이후 수집 실행에서 재시도"
@@ -422,7 +429,14 @@ function syncDisplay() {
       const byChannel=element("ul");
       for(const r of [...coverage.channels].sort((a,b)=>compareChannels(a.name,b.name)))byChannel.append(line(r.name,r));
       channels.append(byChannel);
-      $("historyCoverage").replaceChildren(list,channels);
+      const progress=coverage.progress || {};
+      const messages=[];
+      if(progress.lastRead){
+        const describe=p=>p.year+"년 ‘"+p.query+"’ · "+stamp(p.checked)+" · "+(p.finished?"마지막 페이지":"다음 페이지 저장");
+        messages.push(element("p","","기록 시작 후 읽은 과거 검색 페이지 "+progress.pagesRead+"개 · 최근 "+describe(progress.lastRead)));
+        if(progress.lastResume)messages.push(element("p","","저장 지점에서 재개한 검색 · "+describe(progress.lastResume)));
+      }else messages.push(element("p","","과거 검색의 다음 페이지를 읽으면 검색어와 확인 시각이 표시됩니다."));
+      $("historyCoverage").replaceChildren(...messages,list,channels);
     }
   }
   const labels = {checked:"확인 완료", limited:"호출 제한", partial:"일부 확인", initial:"초기 자료 포함"};

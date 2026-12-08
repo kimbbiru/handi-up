@@ -60,7 +60,7 @@ def history_coverage(state, today):
         for prefix in ("UU","UUSH","UULF"):
             tally(counts, prefix + cid[2:])
         channels.append(dict(name=name, **counts))
-    return dict(years=years, channels=channels)
+    return dict(years=years, channels=channels, progress=api.get("historicalProgress", {}))
 
 
 def load_state():
@@ -125,6 +125,11 @@ def record_health(report, event, mode, started):
         info.update(checked=started.isoformat(), partial=not ok)
         if event == "schedule":
             info["scheduled"] = started.isoformat()
+            run_id = os.getenv("GITHUB_RUN_ID", "")
+            if run_id.isdecimal():
+                info["scheduledRun"] = run_id
+            else:
+                info.pop("scheduledRun", None)
         if ok:
             info["success"] = started.isoformat()
 

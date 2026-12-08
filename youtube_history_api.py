@@ -312,7 +312,17 @@ def run(key, state, library, base, rejected, lower, upper, relevant, queries, sa
             owner = snippet.get("videoOwnerChannelTitle") or snippet.get("channelTitle", "")
             if vid and relevant(snippet["title"], owner):
                 candidate(vid, form)
+        previous = pages.get(task)
         pages[task] = data.get("nextPageToken", False)
+        if task.startswith("search/") and previous != pages[task]:
+            progress = api.setdefault("historicalProgress", {})
+            progress["pagesRead"] = progress.get("pagesRead", 0) + 1
+            year, query = task.split("/")[1:3]
+            info = dict(year=year, query=query, checked=datetime.now(c.KST).isoformat(timespec="seconds"),
+                        finished=pages[task] is False)
+            progress["lastRead"] = info
+            if previous:
+                progress["lastResume"] = info
 
     refresh = api.setdefault("recentChecks", {})
     playlists = api.setdefault("recentPlaylists", {})

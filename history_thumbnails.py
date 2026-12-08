@@ -18,17 +18,24 @@ def review_url(row):
     return ""
 
 
+def second_pass(row):
+    # Older runs marked a successful OCR call complete even when it read no letters.
+    return row.get("thumbnailReviewed") and row.get("tagReview") == "title" and not row.get("thumbnailRetried")
+
+
 def inspect(row):
     try:
         with urlopen(review_url(row), timeout=8) as response:
             image = response.read(2_000_000)
         if not image.startswith(b"\xff\xd8"):
             return False
-        proc = subprocess.run(["tesseract", "stdin", "stdout", "-l", "kor+eng", "--psm", "11"],
+        proc = subprocess.run(["tesseract", "stdin", "stdout", "-l", "kor+eng", "--psm", "6" if second_pass(row) else "11"],
                               input=image, capture_output=True, timeout=15,
                               env={**os.environ, "OMP_THREAD_LIMIT": "1"})
         if proc.returncode:
             return False
+        if second_pass(row):
+            row["thumbnailRetried"] = True
         c.use_ocr(row, proc.stdout.decode("utf8", "replace"))
         row["thumbnailReviewed"] = True
         return True
@@ -38,8 +45,13 @@ def inspect(row):
 
 def main():
     rows = json.loads(LIBRARY.read_text("utf8")[len(PREFIX):].strip().removesuffix(";"))
-    todo = sorted((r for r in rows if not r.get("thumbnailReviewed") and r.get("tagReview") != "manual" and review_url(r)),
-                  key=lambda r: (r.get("thumbnailAttempt", ""), bool(r.get("shots") or set(r.get("topics", [])) - {"종합 레슨"})))[:600]
+    candidates = [r for r in rows if r.get("tagReview") != "manual" and review_url(r)]
+    def priority(row):
+        return row.get("thumbnailAttempt", ""), bool(row.get("shots") or set(row.get("topics", [])) - {"종합 레슨"})
+    retries = sorted((r for r in candidates if second_pass(r)), key=priority)
+    fresh = sorted((r for r in candidates if not r.get("thumbnailReviewed")), key=priority)
+    todo = retries[:100] + fresh[:600 - min(100, len(retries))]
+    todo += retries[100:100 + 600 - len(todo)]
     now = datetime.now(c.KST).isoformat(timespec="seconds")
     with ThreadPoolExecutor(max_workers=3) as pool:
         count = sum(pool.map(inspect, todo))

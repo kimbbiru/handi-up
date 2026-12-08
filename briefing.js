@@ -505,6 +505,17 @@ function scheduleView(data,out){
    info.append(entryFacts(e),element("p","entryNote",deadlineText(e)+" · "+registration(e,today)));
    if(infoState.openOnly&&e.entryChecked)info.append(element("small","subtle","접수 확인 "+stamp(e.entryChecked)));
    const actions=element("div","dayActions");actions.append(entryInfo(e,today),pinButton(e));
+   const dates=new Map([[e.start,"개최일"]]);
+   if(e.entryUntil)dates.set(e.entryUntil,e.entryUntil===e.start?"개최·마감일":"마감일");
+   for(const [date,label] of dates){
+    const jump=button(label+" 달력","chip",()=>{
+     infoState.day=date;infoState.scheduleMode="달력";showBriefing("schedule");
+     const dayDetails=$("briefContent").querySelector(".dayDetails");
+     if(dayDetails){dayDetails.tabIndex=-1;dayDetails.focus();}
+    });
+    jump.setAttribute("aria-label",e.name+" · "+date+" "+label+" 달력");
+    actions.append(jump);
+   }
    row.append(element("time","","개최 "+e.start+(e.start!==e.end?" ~ "+e.end:"")),info,actions);list.append(row);
   }
   if(!selected.length)list.append(element("p","subtle",infoState.openOnly?"현재 조건에서 접수 중으로 확인된 대회가 없습니다.":"조건에 맞는 일정이 없습니다. 아래 주최처에서 추가 공지를 확인할 수 있습니다."));
