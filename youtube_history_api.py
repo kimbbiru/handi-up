@@ -205,8 +205,8 @@ def refresh_metrics(request, library, base, upper):
     def incomplete(row):
         return row.get("views") is None or not row.get("seconds")
     candidates = [r for r in rows.values()
-                  if (incomplete(r) and (not r.get("metricsStatus") or r.get("apiStatsAttempt", "")[:10] <= retry_before))
-                  or (not incomplete(r) and str(r.get("viewsChecked", ""))[:10] < stale)]
+                  if r.get("apiStatsAttempt", "")[:10] <= retry_before
+                  and (incomplete(r) or str(r.get("viewsChecked", ""))[:10] < stale)]
     candidates.sort(key=lambda r: (not incomplete(r), r.get("apiStatsAttempt", ""), r.get("viewsChecked", ""), r["id"]))
     candidates = candidates[:4000]
     for i in range(0, len(candidates), 50):

@@ -209,7 +209,12 @@ function card(item) {
   const date = element("time","",item.published ? item.published.replaceAll("-",".") : "게시일 미확인");
   if (item.published) date.dateTime = item.published;
   const views = element("span","",Number.isSafeInteger(item.views) ? "조회수 "+item.views.toLocaleString("ko-KR")+"회" : item.metricsStatus==="noResult" ? "조회수 · 원본 조회 불가" : item.metricsStatus==="missingFields" ? "조회수 미제공" : "조회수 미확인");
-  if (item.viewsChecked) views.title = "조회수 확인 "+stamp(item.viewsChecked);
+  if (Number.isSafeInteger(item.views) && item.viewsChecked) views.title = "조회수 확인 "+item.viewsChecked.slice(0,10);
+  if (!Number.isSafeInteger(item.views) && item.apiStatsAttempt && item.metricsStatus) {
+    const checked=element("time","",item.apiStatsAttempt.slice(0,10).replaceAll("-",".")+" 확인");
+    checked.dateTime=item.apiStatsAttempt.slice(0,10);
+    views.append(" (",checked,")");
+  }
   meta.append(date,views);
   info.append(heading,meta,tags);
   node.append(cover,save,info);
@@ -289,15 +294,17 @@ const rowObserver = new ResizeObserver(entries=>entries.forEach(({target})=>targ
 let lastLayout = "";
 function render() {
   const route = page();
-  const library = route === "saved" ? [...lessons, ...savedCopies.values()] : lessons;
+  const library = route === "saved"
+    ? [...lessons.filter(item=>saved.has(item.id)), ...savedCopies.values()].sort(compareLessons)
+    : lessons;
   const counts={short:0,long:0};
   if(route==="saved" && finishedLessonRead){
-    for(const row of library)if(saved.has(row.id))counts[row.format]++;
+    for(const row of library)counts[row.format]++;
     if(!selection.savedFormat)selection.savedFormat=counts.short || !counts.long?"short":"long";
   }
   const format = selectedFormat();
   if(route!=="schedule")renderPinnedEvents(route);
-  const items = library.filter(item => item.format === format && (route !== "saved" || saved.has(item.id)));
+  const items = library.filter(item => item.format === format);
   const name = format === "short" ? "숏폼" : "롱폼";
   $("shelfTitle").textContent = route === "saved" ? "내 연습함" : name + " 레슨관";
   $("savedCount").textContent = saved.size;

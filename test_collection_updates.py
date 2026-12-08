@@ -121,6 +121,17 @@ class CollectionUpdatesTest(unittest.TestCase):
         self.assertEqual(rows["b"]["views"],0)
         self.assertNotIn("metricsStatus",rows["b"])
 
+    def test_stale_public_count_is_preserved_without_requerying_same_day(self):
+        item = {"id":"a","seconds":15,"views":0,"viewsChecked":"2026-08-01"}
+        calls = []
+        def hidden(endpoint, **params):
+            calls.append(params["id"])
+            return {"items":[{"id":"a","statistics":{}}]}
+        for day in (8, 8, 9):
+            api.refresh_metrics(hidden, {"a":item}, {}, date(2026,12,day))
+        self.assertEqual(calls, ["a","a"])
+        self.assertEqual((item["views"],item["viewsChecked"]), (0,"2026-08-01"))
+
     def test_archived_thumbnail_without_api_image_is_reviewable(self):
         from history_thumbnails import review_url
         self.assertEqual(review_url({"id":"aaa12345678","remoteThumb":True}),

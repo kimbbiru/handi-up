@@ -78,7 +78,7 @@ const tournamentFeed = (() => {
       updateFavorites();
     }
   });
-  let nextOriginCheck = 0;
+  let nextOriginCheck = 0, liveFromOrigin = false;
   const formats = ["전체", "PBA", "LPBA", "PBA 팀리그", "KBF", "UMB", "장애인", "기타"];
   function rowLeagues(row) {
     // The offline seed and cached feeds can predate the team-league category.
@@ -255,14 +255,17 @@ const tournamentFeed = (() => {
   }
   async function refresh(force=false) {
     const mode=active;
-    if (!mode || document.hidden || busy[mode]) return;
+    if (!mode || document.hidden) return;
+    if (mode==="live") draw();
+    if (busy[mode]) return;
     const live=mode==="live", interval=live ? 15000 : 3600000;
-    if (!force && Date.now()-(lastRead[mode]||0)<interval) { if(live) draw(); return; }
+    if (!force && Date.now()-(lastRead[mode]||0)<interval) return;
     busy[mode]=true;
     try {
       const read = async (url, headers={}) => {
         const response=await fetch(url,{headers,cache:"no-store",signal:AbortSignal.timeout(10000)});
-        if(url.startsWith("https://api.github.com/")) {
+        const origin=url.startsWith("https://api.github.com/");
+        if(origin) {
           const left=Number(response.headers.get("x-ratelimit-remaining"));
           const reset=Number(response.headers.get("x-ratelimit-reset"))*1000;
           if(reset>Date.now()) nextOriginCheck=Date.now()+Math.max(15000,(reset-Date.now())/Math.max(1,left-5));
@@ -270,7 +273,16 @@ const tournamentFeed = (() => {
         if(!response.ok) throw Error("feed");
         const data=await response.json();
         if(!validFeed(data)) throw Error("feed");
-        if(!cached[mode] || Date.parse(data.checked)>=Date.parse(cached[mode].checked)) cached[mode]=data;
+        const checked=Date.parse(data.checked), previous=Date.parse(cached[mode]?.checked);
+        if(!cached[mode] || checked>previous || (live && checked===previous && origin && !liveFromOrigin)){
+          cached[mode]=data;
+          if(live){
+            liveFromOrigin=origin;
+            readFailed[mode]=false;
+            lastLayout="";
+            if(active===mode)draw();
+          }
+        }
       };
       // A raw branch URL can keep pointing to an older commit at the CDN.
       // Consult the origin for live status, respecting its advertised read budget.

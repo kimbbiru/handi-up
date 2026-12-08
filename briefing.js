@@ -141,6 +141,15 @@ function pinButton(e,keys=eventPinKeys(e)){
  control.setAttribute("aria-label",e.name+" · "+(kept?"찜 해제":"찜하기"));
  return control;
 }
+function compareEntryDeadlines(a,b){
+ const cutoff=e=>{
+  const time=Date.parse(e.entryDeadline);
+  return {day:e.entryUntil || (Number.isFinite(time)?kstDay.format(time):"9999"),time};
+ };
+ const left=cutoff(a),right=cutoff(b);
+ return left.day.localeCompare(right.day) || (Number.isFinite(left.time) && Number.isFinite(right.time)
+  ? left.time-right.time : Number(Number.isFinite(right.time))-Number(Number.isFinite(left.time)));
+}
 function timeToDeadline(e,now){
  const today=kstDay.format(now),cutoff=Date.parse(e.entryDeadline);
  if(e.entryState==="closed"||e.end<today||(e.entryUntil && e.entryUntil<today)||cutoff<=now)return "접수 마감";
@@ -186,7 +195,7 @@ function renderPinnedEvents(route,events){
  const list=element("div","pinList");panel.append(list);
  function update(){
   const now=Date.now(),rank=e=>timeToDeadline(e,now)==="접수 마감"?2:e.entryUntil?0:1;
-  rows.sort((a,b)=>rank(a.record)-rank(b.record)||(a.record.entryDeadline||((a.record.entryUntil||"9999")+"T23:59")).localeCompare(b.record.entryDeadline||((b.record.entryUntil||"9999")+"T23:59")));
+  rows.sort((a,b)=>rank(a.record)-rank(b.record)||compareEntryDeadlines(a.record,b.record));
   for(const [i,row] of rows.entries()){
    const e=row.record;
    if(!row.node){
@@ -494,7 +503,7 @@ function scheduleView(data,out){
     && (isCalendar||infoState.period==="전체"||(infoState.period==="지난 대회"?e.end<today:e.end>=today))
     && (infoState.purpose==="전체"||infoState.purpose==="관람"||audiences.includes(infoState.purpose))
     && matchesScheduleSearch(e,terms);
-  }).sort((a,b)=>infoState.openOnly?(a.entryDeadline||a.entryUntil||"9999").localeCompare(b.entryDeadline||b.entryUntil||"9999"):!isCalendar&&infoState.period==="지난 대회"?b.start.localeCompare(a.start):a.start.localeCompare(b.start));
+  }).sort((a,b)=>infoState.openOnly?compareEntryDeadlines(a,b):!isCalendar&&infoState.period==="지난 대회"?b.start.localeCompare(a.start):a.start.localeCompare(b.start));
   summaryLine.hidden=!infoState.openOnly;
   summaryLine.textContent="신청 가능 "+selected.length+"개"+(isCalendar?" · 전체 기간":" · 마감 빠른 순")+" · 한국시간";
   if(isCalendar){monthCalendar(list,selected,today);return;}
