@@ -29,6 +29,13 @@ class CollectionUpdatesTest(unittest.TestCase):
         report["lastRegularWindow"]=updates.window_start(now)
         self.assertEqual(updates.choose_mode("push",{},report,now),"publish")
 
+    def test_recovered_formats_still_require_lesson_content(self):
+        from lesson_history import is_team_league_clip, relevant
+        clip="앞돌리기 포지션 플레이로 깔끔하게 3득점하며 2세트를 마무리하는 사카이![웰컴저축은행 PBA 팀리그 2023-2024] 1라운드"
+        self.assertFalse(relevant(clip,"PBA TV"))
+        self.assertFalse(is_team_league_clip("앞돌리기 득점 원리 해설 [PBA 팀리그 2023-2024]","PBA TV"))
+        self.assertFalse(is_team_league_clip(clip,"당구레슨"))
+
     def test_pre_extension_standard_videos_and_unknown_modern_formats(self):
         self.assertEqual(api.lesson_format("",61,date(2024,10,14)),"long")
         self.assertEqual(api.lesson_format("",60,date(2024,10,14)),"")

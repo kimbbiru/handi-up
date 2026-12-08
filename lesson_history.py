@@ -26,7 +26,21 @@ def product_review(title):
     return bool(product and testimonial)
 
 
+def is_team_league_clip(title, channel):
+    if channel.strip().casefold() != "pba tv":
+        return False
+    edition = re.search(r"\[[^\]]*PBA\s*팀리그[^\]]*\]", title, re.I)
+    if not edition:
+        return False
+    description = title[:edition.start()] + title[edition.end():]
+    teaching = re.search(r"레슨|강좌|강의|연습|원리|방법|분석|해설|배워|배우|치는\s*법", description)
+    score = re.search(r"득점|\d+\s*세트|세트\s*포인트|승리|역전|승부|연속타", description)
+    return bool(score and not teaching)
+
+
 def relevant(title,channel):
+    if is_team_league_clip(title,channel):
+        return False
     clean=re.sub(r"\s+","",title)
     if product_review(title) or c.EXCLUDED.search(clean) or re.search(r"당구큐판매|중고큐|당구장매매|큐추천|포켓볼|[49]ball|straightpool|snooker",clean,re.I):return False
     if re.search(r"4구|사구",clean) and not re.search(r"3쿠션|쓰리쿠션",clean):return False
@@ -65,8 +79,13 @@ def main():
         for vid in [vid for vid,row in records.items() if product_review(row["title"])]:
             records.pop(vid)
             rejected.add(vid)
-        for item in records.values():
-            c.supplement_title_shots(item)
+        for vid,item in list(records.items()):
+            if item.get("tagReview") != "manual" and is_team_league_clip(item["title"],item["channel"]):
+                # Keep original metadata for review, outside the public lesson catalogue.
+                state.setdefault("teamLeagueClips",{})[vid] = records.pop(vid)
+                rejected.add(vid)
+            else:
+                c.supplement_title_shots(item)
     known["lessons"]=list(base.values())
     pending = state["pending"]
     for vid in known.pop("pending", {}):
