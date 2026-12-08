@@ -119,6 +119,10 @@ function pinSnapshot(e){
 }
 function pinButton(e,key=eventPinKey(e)){
  if(!pinnedKeys.has(key)&&e.noticePinId&&pinnedKeys.has(eventPinPrefix+e.noticePinId))key=eventPinPrefix+e.noticePinId;
+ if(!pinnedKeys.has(key)){
+  const alias=(e.pinAliases||[]).find(id=>pinnedKeys.has(eventPinPrefix+id));
+  if(alias)key=eventPinPrefix+alias;
+ }
  const kept=pinnedKeys.has(key);
  const control=button(kept?"★ 찜 해제":"☆ 찜하기","chip pinButton",()=>{
   try{
@@ -160,6 +164,7 @@ function renderPinnedEvents(route,events){
  for(const e of events||scheduleEvents(window.HANDI_BRIEFING||{})){
   current.set(eventPinKey(e),e);
   if(e.noticePinId)current.set(eventPinPrefix+e.noticePinId,e);
+  for(const alias of e.pinAliases||[])current.set(eventPinPrefix+alias,e);
  }
  const rows=records.map(([key,saved])=>{
   const live=current.get(key),record=live?pinSnapshot(live):displayEvent(saved);
@@ -244,9 +249,12 @@ function scheduleEvents(data){
    entryFrom:item.entryFrom,entryDeadline:item.entryDeadline,entryState:item.entryState,entryChecked:board.checked});
  }
  for(const item of calendar["파두스"]?.items||[]){
-  const id=key(item),existing=events.get(id);
+  const candidate=item.calendarMatch && key({...item,name:item.calendarMatch});
+  const id=candidate && events.has(candidate)?candidate:key(item),existing=events.get(id);
   if(existing){
-   events.set(id,{...item,...existing,stableId:existing.stableId,noticePinId:item.stableId,noticeUrl:item.url});
+   events.set(id,{...item,...existing,entryUntil:existing.entryUntil||item.entryUntil,
+    entryDeadline:existing.entryDeadline||(!existing.entryUntil||existing.entryUntil===item.entryUntil?item.entryDeadline:undefined),
+    stableId:existing.stableId,noticePinId:item.stableId,noticeUrl:item.url});
   }else{
    events.set(id,{...item,groups:noticeGroups(item),audiences:item.audiences||(/동호인|아마추어/.test(item.eligibility||"")?["동호인 참가"]:undefined),noticeUrl:item.url,entryChecked:item.entryChecked||calendar["파두스"].checked});
   }
@@ -272,6 +280,10 @@ function entryFacts(event){
   facts.append(element("dt","",label),element("dd","",value||"주최처 요강 확인"));
  }
  if(event.entryNote)facts.append(element("dt","","접수 안내"),element("dd","",event.entryNote));
+ if(!event.entryUntil && event.deadlineCheck){
+  const stamp=new Intl.DateTimeFormat("ko-KR",{timeZone:"Asia/Seoul",month:"long",day:"numeric",hour:"2-digit",minute:"2-digit"}).format(new Date(event.deadlineCheck));
+  facts.append(element("dt","","마감일 확인"),element("dd","","미확인 · "+stamp+" 확인 시도"));
+ }
  if(event.rulesUrl){
   const link=element("dd");link.append(sourceLink("일정·접수 요강 ↗",event.rulesUrl));
   facts.append(element("dt","","대회 요강"),link);

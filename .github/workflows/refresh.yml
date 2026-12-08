@@ -67,10 +67,10 @@ jobs:
         run: python3 collection_updates.py begin --snapshot "$RUNNER_TEMP/catalogue.json"
       - name: Check tournament poster date and fee rules
         if: env.MODE != 'social'
-        run: python3 -m unittest test_pardus_posters test_collection_updates
+        run: python3 -m unittest test_pardus_posters test_tournament_notices test_collection_updates
       - name: Install lesson and tournament poster OCR
         if: env.MODE == 'regular'
-        run: sudo apt-get update -qq && sudo apt-get install -y tesseract-ocr tesseract-ocr-kor tesseract-ocr-eng python3-pil
+        run: sudo apt-get update -qq && sudo apt-get install -y tesseract-ocr tesseract-ocr-kor tesseract-ocr-eng python3-pil poppler-utils
       - name: Collect recent lessons and resume history via YouTube Data API
         id: history
         if: env.MODE != 'social'

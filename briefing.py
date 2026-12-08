@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone, timedelta
 from html import unescape
 from html.parser import HTMLParser
+from itertools import count
 import json
 from pathlib import Path
 import re
@@ -12,6 +13,7 @@ from urllib.error import URLError
 from urllib.parse import urljoin, urlsplit
 from urllib.request import Request, urlopen
 from pardus_posters import PosterReader, public_image
+from tournament_notices import refresh_notices, link_calendar_sources
 
 ROOT = Path(__file__).resolve().parent
 FILE = ROOT / "briefing-data.js"
@@ -259,6 +261,12 @@ def apply_reviewed_editions(feed):
                "stableId": original.get("stableId") or edition.get("stableId") or f"notice-{primary}",
                "name": facts["name"], "place": facts["place"], "groups": ["당구장·동호인"],
                "audiences": ["동호인 참가"]}
+        row["repostIds"] = sorted(set(edition["reposts"]) | set(original.get("repostIds", [])))
+        if facts.get("entryUntil") and not original.get("entryUntil"):
+            row["_reviewCutoff"] = True
+        row["_summary"] = "\n".join(n["_summary"] for n in matches + notices if n.get("_summary"))
+        if not row["_summary"]:
+            row.pop("_summary")
         if original.get("entryUntil") and original["entryUntil"] != facts.get("entryUntil"):
             row.pop("entryDeadline", None)
             if original.get("entryDeadline"):
@@ -275,10 +283,18 @@ def pardus(now,previous):
     seen_posts=set()
     posters=PosterReader()
     prior_images={r["posterUrl"]:r for r in previous.get("items",[]) if r.get("posterId") and r.get("posterUrl")}
-    for page in (1,2):
-        payload=json.loads(read(f"{PARDUS_API}?page={page}&pageSize=50&sortBy=LATEST&viewType=L"))
-        listing=payload.get("result",{}).get("articleList")
-        if not isinstance(listing,list): raise ValueError("파두스 공개 목록 조회 실패")
+    last_id=previous.get("latestPostId") or max((r["postId"] for r in previous.get("items",[])),default=0)
+    listing_ok=True
+    for page in count(1):
+        try:
+            payload=json.loads(read(f"{PARDUS_API}?page={page}&pageSize=50&sortBy=LATEST&viewType=L"))
+            listing=payload.get("result",{}).get("articleList")
+            if not isinstance(listing,list): raise ValueError("공고 목록 형식 변경")
+        except (OSError, ValueError):
+            if not previous:raise
+            listing_ok=False
+            break
+        before_page=len(seen_posts)
         for wrapper in listing:
             item=wrapper.get("item",{})
             aid=item.get("articleId")
@@ -303,18 +319,23 @@ def pardus(now,previous):
                 if not date: continue
                 before=title[max(0,m.start()-18):m.start()]
                 after=title[m.end():m.end()+18]
-                if re.search(r'(?:접수|신청)\s*(?:마감일?|기한)\s*[:：(~까지]*\s*$',before) or re.match(r'\s*(?:까지|(?:신청|접수)\s*마감)',after):
+                if re.search(r'대진표|추첨|발표|환불|입금',before) or re.match(r'\s*(?:까지\s*)?(?:대진표|추첨|발표|환불)',after):
+                    continue
+                if re.search(r'(?:접수|신청)\s*(?:마감일?|기한)\s*[:：(~까지]*\s*$',before) or re.match(r'\s*(?:까지\s*(?:추가\s*)?(?:접수|신청)|(?:신청|접수)\s*마감)',after):
                     deadline=date
+                elif re.search(r'접수|신청',before) or re.match(r'\s*까지',after):
+                    continue
                 else: held.append(date)
             token=re.sub(r'[\W_]+','',title).lower()
             conflict=bool(held and facts.get("start") and facts["start"] not in held)
             if conflict: facts={}
             if not held and facts.get("start"): held.append(facts["start"])
             if len(held)!=1 or (re.search(r'\d\s*일\s*[~～–-]\s*\d',title) and not facts.get("end")):
-                notice=dict(name=title,url=url,posted=posted.isoformat())
+                notice=dict(name=title,url=url,posted=posted.isoformat(),_summary=plain(item.get("summary") or ""))
+                if deadline:notice["entryUntil"]=deadline
                 notice.update({k:facts[k] for k in POSTER_HOST_FIELDS if k in facts})
                 if image: notice["posterUrl"]=image
-                notices.setdefault(token,notice)
+                notices[aid]=notice
                 continue
             day=held[0]
             venue=re.search(r'([가-힣A-Za-z0-9]+\s*(?:캐롬클럽|당구클럽|당구카페|빌리어드클럽|빌리어드|당구장))',title)
@@ -328,7 +349,7 @@ def pardus(now,previous):
                 signature="|".join((series,cap[1],discipline[0] if discipline else ""))
             key="pardus|"+day+"|"+signature
             row=event(title,day,facts.get("end",day),venue[1] if venue else "",url,[])
-            row.update(stableId=key,postId=aid)
+            row.update(stableId=key,postId=aid,posted=posted.isoformat(),_summary=plain(item.get("summary") or ""))
             area=re.search(r'(?<![가-힣])(서울|부산|인천|대구|대전|울산|세종|경기도|강원도|충북|충남|전북|전남|경북|경남|제주)(?:특별시|광역시|도)?(?=[\s)·]|$)',title)
             if area: row["region"]=region_name(area[1])
             city=re.search(r'(의정부|김포|하남|부천|용인|천안|동대문구|도봉구)',title)
@@ -364,35 +385,22 @@ def pardus(now,previous):
                 if facts.get("eligibility") or conditions:row["eligibility"]=facts.get("eligibility") or " · ".join(conditions)
                 row["posterNote"]="이전에 확인한 공개 포스터" if cached_image else "공개 포스터 반영"
                 row["posterId"]=cached_image["posterId"] if cached_image else posters.digests[image]
-            # Reposts can share an edition. Keep the newest public notice and supplement its missing fields.
-            if key in dated:
-                newer=dated[key]
-                if row.get("posterNote")=="공개 포스터 반영" and not newer.get("posterNote"):
-                    for field in ("posterUrl","posterId","posterNote","place","region","fee","entryUntil","eligibility","individual","team","women",*POSTER_HOST_FIELDS):
-                        if row.get(field) and (not newer.get(field) or field in ("posterUrl","posterNote")):newer[field]=row[field]
-            else:dated[key]=row
-        if len(listing)<50: break
-    if not seen_posts: raise ValueError("파두스 공개 게시글 없음")
-    # Identical dated tournament posters can be announced again under new post titles.
-    # Keep the newest post and the existing pin ID when an older calendar entry matches.
-    editions={}
-    prior_ids={r["postId"]:r["stableId"] for r in previous.get("items",[])}
-    prior_posters={(r["posterId"],r["start"]):r["stableId"] for r in previous.get("items",[]) if r.get("posterId")}
-    for key,row in list(dated.items()):
-        if not row.get("posterId"):continue
-        row["stableId"]=prior_posters.get((row["posterId"],row["start"]),row["stableId"])
-        identity=(row["posterId"],row["start"],row["end"],row.get("eligibility"),row.get("fee"))
-        if identity in editions:
-            kept=editions[identity]
-            if kept["postId"] not in prior_ids and row["postId"] in prior_ids:kept["stableId"]=prior_ids[row["postId"]]
-            del dated[key]
-        else:editions[identity]=row
+            dated[aid]=row
+        if len(listing)<50 or len(seen_posts)==before_page or (page>=2 and (not last_id or min(seen_posts)<=last_id)):
+            break
     for row in previous.get("items",[]):
-        if row["postId"] not in seen_posts and row["end"]>=today.isoformat():
-            if not any(r["stableId"]==row["stableId"] for r in dated.values()):
-                dated[row["stableId"]]=row
+        if row["postId"] not in seen_posts and (not listing_ok or row["end"]>=today.isoformat()):
+            dated[row["postId"]]=dict(row)
+    feed=apply_reviewed_editions(dict(checked=now,items=list(dated.values()),notices=list(notices.values())))
+    result=refresh_notices(feed,previous,posters)
+    result["latestPostId"]=max(seen_posts|{last_id}) if listing_ok else last_id
+    reposts=sum(len(r.get("repostIds", [])) for r in result["items"])
+    pending=sum(bool(r.get("deadlineCheck")) for r in result["items"]+result["notices"])
+    print(f"Tournament notices: {len(result['items'])} dated events, {reposts} reposts, {pending} deadlines to recheck")
+    if not listing_ok:print("Notice list unavailable; rechecked known sources")
     posters.finish()
-    return apply_reviewed_editions(dict(checked=now,items=list(dated.values()),notices=list(notices.values())))
+    return result
+
 
 def read_entry_board():
     try:
@@ -508,6 +516,7 @@ def main():
                 print(k,len(data[kind][k].get("rows") or data[kind][k]["items"]))
             except (ValueError,OSError) as error:
                 print("Keeping last data:",k,error)
+    link_calendar_sources(data["calendar"])
     tmp = FILE.with_suffix(".tmp")
     tmp.write_text(PREFIX+json.dumps(data,ensure_ascii=False,separators=(",",":"))+";\n",encoding="utf-8")
     tmp.replace(FILE)

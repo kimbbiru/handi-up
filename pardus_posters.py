@@ -13,10 +13,10 @@ from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 CACHE = Path(__file__).with_name("pardus-poster-cache.json")
-VERSION = 3
+VERSION = 4
 MAX_BYTES = 12_000_000
 DATE = re.compile(r'(?<!\d)(?:(\d{2}|\d{4})\s*년\s*)?(\d{1,2})\s*월\s*(\d{1,2})\s*일|(?<!\d)(20\d{2})\s*[./-]\s*(\d{1,2})\s*[./-]\s*(\d{1,2})(?!\d)')
-HELD = r'(?:대회|경기|개최)\s*(?:일시|일자|날짜|일정|일)|^일시'
+HELD = r'(?:대회|경기|개최)\s*(?:일시|일자|날짜|일정|기간|일)|^(?:일시|일정)'
 CLOSE = r'(?:참가)?(?:신청|접수)\s*(?:기간|기한|마감(?:일|시간)?)|(?:신청|접수).{0,12}까지|^(?:참가)?(?:신청|접수)[:：].*(?:까지|[~～])'
 MONEY = r'(팀당|1인당|인당|개인당)?\s*(\d{1,3}(?:,\d{3})+|\d{1,7})\s*(만원|원)'
 
@@ -55,14 +55,18 @@ def extract(text,posted):
         if dates and not re.search(r'대진표|추첨|입금|개회식|시상|공지일|발표',label):
             closing = re.search(CLOSE,label)
             held = re.search(HELD,label) or re.search(r'(?:\([월화수목금토일](?:요일)?\)|[월화수목금토일]요일).{0,12}(?:오전|오후|저녁|[AP]M|\d시|\d{1,2}:\d{2})',context,re.I)
-            if closing and (len(dates)==1 or re.search(r'[~～]',context)):
+            has_end = re.search(r'마감|기한|까지|[~～]',label)
+            if closing and has_end and not re.search(r'취소|환불|팀원변경',label) and (len(dates)==1 or re.search(r'[~～]',context)):
                 cutoff=calendar_date(dates[-1],posted)
                 add("entryUntil",cutoff)
                 clock=re.search(r'(오전|오후)?\s*(\d{1,2})(?::(\d{2})|시(?:\s*(\d{1,2})분)?)\s*(?:까지|마감|$)',context[dates[-1].end():])
                 if clock and cutoff:
                     h=int(clock[2]);m=int(clock[3] or clock[4] or 0)
                     if clock[1] and 1<=h<=12:h=h%12+(12 if clock[1]=="오후" else 0)
-                    if h<24 and m<60:add("entryDeadline",f"{cutoff}T{h:02}:{m:02}:00+09:00")
+                    if h==24 and m==0:
+                        midnight=date.fromisoformat(cutoff)+timedelta(days=1)
+                        add("entryDeadline",f"{midnight}T00:00:00+09:00")
+                    elif h<24 and m<60:add("entryDeadline",f"{cutoff}T{h:02}:{m:02}:00+09:00")
             elif held and not re.search(r'마감|신청|접수|까지',label):
                 start=calendar_date(dates[0],posted)
                 if len(dates)==1 and start:

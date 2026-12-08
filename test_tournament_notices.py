@@ -1,0 +1,90 @@
+import unittest
+from datetime import date
+
+from tournament_notices import Bulletin, facts_in_text, link_calendar_sources, merge_editions, refresh_notices
+
+NOW = "2026-12-08T12:00:00+09:00"
+DAY = "2026-12-27"
+NAME = "당구매니아 23~28점 개인전 64강"
+RULES = "https://club.example/events/123"
+POSTER = "https://cafefiles.pstatic.net/notice.jpg"
+
+
+def notice(aid, **fields):
+    return dict({"postId": aid, "url": f"https://cafe.naver.com/pardus/{aid}", "name": NAME,
+                 "posted": "2026-12-07"}, **fields)
+
+
+class SourcesStub:
+    def __init__(self):
+        self.body = f'<a href="{RULES}">공식 대회 요강</a><img src="{POSTER}">'
+        self.terms = {"start": DAY}
+        self.visits = []
+
+    def article(self, aid):
+        self.visits.append(aid)
+        return Bulletin(self.body, RULES)
+
+    def discover(self, row, posted):
+        return ""
+
+    def rules(self, url, posted):
+        return self.terms.copy()
+
+
+class Posters:
+    digests = {POSTER:"abc"}
+
+    def read(self, url, posted):
+        return {"start":DAY}
+
+
+class TournamentRefreshTest(unittest.TestCase):
+    def test_deadline_appears_after_notice_leaves_list(self):
+        sources = SourcesStub()
+        first = refresh_notices({"checked":NOW,"items":[],"notices":[notice(1)]}, {}, Posters(), sources)
+        event, = first["items"]
+        self.assertNotIn("entryUntil", event)
+        self.assertEqual(event["deadlineCheck"], NOW)
+        self.assertEqual(event["rulesUrl"], RULES)
+        pin = event["stableId"]
+        sources.terms.update(entryUntil="2026-12-24",entryDeadline="2026-12-24T18:00:00+09:00")
+        from briefing import pardus
+        from unittest.mock import patch
+        with patch("briefing.read", side_effect=OSError), patch("briefing.refresh_notices",side_effect=lambda f,p,_:refresh_notices(f,p,Posters(),sources)),patch("briefing.PosterReader.finish"):
+            again = pardus(NOW, first)
+        event = next(r for r in again["items"] if r["postId"]==1)
+        self.assertEqual(event["entryUntil"],"2026-12-24")
+        self.assertEqual(event["stableId"],pin)
+        self.assertNotIn("deadlineCheck",event)
+        self.assertEqual(sources.visits.count(1),2)
+
+    def test_same_edition_and_different_brackets(self):
+        a = notice(1, start=DAY, stableId="saved")
+        b = notice(2, start=DAY, name=NAME+" 참가접수", entryUntil="2026-12-25")
+        c = notice(3, start=DAY, name=NAME.replace("64강","32강"))
+        other_day = notice(4,start="2027-01-03")
+        result = merge_editions(NOW,[b,c,other_day,a],{1:a})
+        self.assertEqual(len(result["items"]),3)
+        row = next(r for r in result["items"] if r["stableId"]=="saved")
+        self.assertEqual(row["repostIds"],[2])
+        self.assertEqual(row["entryUntil"],"2026-12-25")
+
+    def test_unknown_dates_and_conflicting_terms(self):
+        s = SourcesStub()
+        s.body = "<p>신청 마감 12월 20일</p>"
+        s.terms = {"start":DAY, "entryUntil":"2026-12-25"}
+        row = notice(1,start=DAY,rulesUrl="https://www.dangumap.com/대회/123")
+        result = refresh_notices({"checked":NOW,"items":[row],"notices":[]},{},Posters(),s)
+        self.assertNotIn("entryUntil",result["items"][0])
+        self.assertNotIn("entryUntil",facts_in_text("참가 접수\n대진표 12월 26일까지 공지\n신청기간 12월 1일부터",date(2026,12,7)))
+        terms = facts_in_text("참가 접수\n12월 9일 24시 마감",date(2026,12,7))
+        self.assertEqual(terms["entryDeadline"],"2026-12-10T00:00:00+09:00")
+
+    def test_organizer_calendar_match_can_supply_cutoff(self):
+        a = notice(1,start=DAY,end=DAY)
+        b = dict(a,name=NAME+" 대회",entryUntil="2026-12-23",url=RULES)
+        link_calendar_sources({"파두스":{"items":[a]},"대대당구":{"items":[b]}})
+        self.assertEqual(a["calendarMatch"], b["name"])
+        self.assertEqual(a["deadlineSource"], RULES)
+
