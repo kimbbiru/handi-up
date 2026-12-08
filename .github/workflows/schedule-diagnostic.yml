@@ -1,0 +1,15 @@
+name: Schedule diagnostic
+
+on:
+  schedule:
+    - cron: '4,14,24,34,44,54 * * * *'
+
+permissions: {}
+
+jobs:
+  timestamp:
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - name: Record UTC time
+        run: date -u '+%Y-%m-%dT%H:%M:%SZ'
