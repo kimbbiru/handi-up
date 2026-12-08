@@ -275,18 +275,24 @@ class Sources:
         if kind.startswith("image/") or kind == "application/pdf":
             return self.attachment(url, posted)
         page = Bulletin(blob.decode(codec, "replace"), url)
-        fields = [facts_in_text(page.text, posted)]
+        fields = [(url, facts_in_text(page.text, posted))]
         # Read a linked rulebook and its poster when the organizer publishes the terms as attachments.
         attachments = [u for u, _ in page.links if urlsplit(u).path.lower().endswith(".pdf")]
         images = [u for u in page.images if re.search(r"\.(?:jpe?g|png|webp)$", urlsplit(u).path, re.I)
                   and not re.search(r"(?:logo|symbol|icon|avatar|banner)", urlsplit(u).path, re.I)]
-        if not fields[0].get("entryUntil"):
+        if not fields[0][1].get("entryUntil"):
             for asset in list(dict.fromkeys(attachments + images))[:4]:
                 values = self.attachment(asset, posted)
-                fields.append(values)
+                fields.append((asset, values))
                 if values.get("entryUntil") and values.get("start"):
                     break
-        return evidence_dates(fields)
+        terms = evidence_dates([facts for _, facts in fields])
+        if terms.get("entryUntil"):
+            for source, facts in fields:
+                if facts.get("entryUntil") == terms["entryUntil"] and (not terms.get("entryDeadline") or facts.get("entryDeadline") == terms["entryDeadline"]):
+                    terms["deadlineSource"] = source
+                    break
+        return terms
 
 
 def refresh_notices(feed, previous, posters, sources=None):
@@ -356,7 +362,7 @@ def refresh_notices(feed, previous, posters, sources=None):
         if rules_url:
             row["rulesUrl"] = rules_url
         if rules:
-            evidence_sources.insert(0,(rules_url,rules))
+            evidence_sources.insert(0,(rules.get("deadlineSource") or rules_url,rules))
         evidence = [facts for _,facts in evidence_sources]
         dates = {part["start"] for part in evidence if part.get("start")}
         if row.get("start"):

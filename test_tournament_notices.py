@@ -1,7 +1,7 @@
 import unittest
 from datetime import date
 
-from tournament_notices import Bulletin, add_title_handicap, facts_in_text, link_calendar_sources, merge_editions, refresh_notices
+from tournament_notices import Bulletin, Sources, add_title_handicap, facts_in_text, link_calendar_sources, merge_editions, refresh_notices
 
 NOW = "2026-12-08T12:00:00+09:00"
 DAY = "2026-12-27"
@@ -40,6 +40,13 @@ class Posters:
 
 
 class TournamentRefreshTest(unittest.TestCase):
+    def test_organizer_rulebook_keeps_attachment_url(self):
+        sources = Sources()
+        sources.fetch = lambda url: (b'<a href="/terms.pdf">PDF</a>', "text/html", "utf8")
+        sources.attachment = lambda url, posted: {"start": DAY, "entryUntil": "2026-12-25"}
+        terms = sources.rules("https://example.org/event", DAY)
+        self.assertEqual(terms["deadlineSource"], "https://example.org/terms.pdf")
+
     def test_poster_deadline_cites_image_not_announcement(self):
         sources=SourcesStub()
         class DeadlinePoster(Posters):

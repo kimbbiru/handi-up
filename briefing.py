@@ -326,6 +326,8 @@ def apply_reviewed_editions(feed):
         if not row["_summary"]:
             row.pop("_summary")
         if original.get("entryUntil") and original["entryUntil"] != facts.get("entryUntil"):
+            if not original.get("deadlineSource"):
+                row.pop("deadlineSource", None)
             row.pop("entryDeadline", None)
             if original.get("entryDeadline"):
                 row["entryDeadline"] = original["entryDeadline"]
