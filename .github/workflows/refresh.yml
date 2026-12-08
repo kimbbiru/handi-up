@@ -138,7 +138,9 @@ jobs:
         run: |
           git add -- archive.js history.js history-state.json.gz collection-updates.js thumbs/ briefing-data.js social-data.js pardus-poster-cache.json
           if ! git diff --cached --quiet; then
-            git -c user.name="Lesson archive" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "Refresh archive data ($MODE)"
+            git config --local user.name "Lesson archive"
+            git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Refresh archive data ($MODE)"
             git pull --rebase origin main
             git push origin HEAD:main
           fi
