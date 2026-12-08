@@ -86,3 +86,36 @@ class CollectionUpdatesTest(unittest.TestCase):
         self.assertFalse(state["official"]["pages"][key])
         self.assertFalse(state["official"]["cooldowns"])
         self.assertEqual(library[vid]["format"], "long")
+
+    def test_history_coverage_includes_unstarted_and_dense_months(self):
+        cid = "UC" + "a"*22
+        year = "search/2025/당구 3쿠션 레슨"
+        state = {"official":{"denseSearch":{year:True}, "channels":{cid:"연습"},
+                 "pages":{year:False, year+"/01":"next", "UU"+cid[2:]:False}}}
+        result = updates.history_coverage(state, date(2026,12,8))
+        self.assertEqual(len(result["years"]), 11)
+        self.assertEqual(result["years"]["2025"], {"total":26,"done":1,"started":1})
+        self.assertEqual(result["channels"], [{"name":"연습","total":3,"done":1,"started":0}])
+
+    def test_missing_metric_and_hidden_video_are_retried_without_erasing_values(self):
+        rows = {"a":{"id":"a","views":7,"viewsChecked":"2026-12-08"},
+                "b":{"id":"b","seconds":10}, "c":{"id":"c","seconds":15}}
+        def request(endpoint, **params):
+            self.assertEqual(set(params["id"].split(",")), set(rows))
+            return {"items":[{"id":"a","contentDetails":{"duration":"PT42S"}},
+                             {"id":"c","statistics":{}}]}
+        api.refresh_metrics(request,rows,{},date(2026,12,8))
+        self.assertEqual((rows["a"]["views"],rows["a"]["seconds"]), (7,42))
+        self.assertEqual(rows["b"]["metricsStatus"],"noResult")
+        self.assertEqual(rows["c"]["metricsStatus"],"missingFields")
+        api.refresh_metrics(lambda *a, **k:self.fail("duplicate retry"),rows,{},date(2026,12,8))
+        api.refresh_metrics(lambda *a, **k:{"items":[{"id":"b","statistics":{"viewCount":"0"}}]},rows,{},date(2026,12,9))
+        self.assertEqual(rows["b"]["views"],0)
+        self.assertNotIn("metricsStatus",rows["b"])
+
+    def test_archived_thumbnail_without_api_image_is_reviewable(self):
+        from history_thumbnails import review_url
+        self.assertEqual(review_url({"id":"aaa12345678","remoteThumb":True}),
+                         "https://i.ytimg.com/vi/aaa12345678/hqdefault.jpg")
+        self.assertEqual(review_url({"id":"../x","remoteThumb":True}),"")
+        self.assertEqual(review_url({"id":"aaa12345678"}),"")

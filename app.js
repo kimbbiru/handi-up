@@ -191,7 +191,7 @@ function card(item) {
   const meta = element("div","metadata");
   const date = element("time","",item.published ? item.published.replaceAll("-",".") : "게시일 미확인");
   if (item.published) date.dateTime = item.published;
-  const views = element("span","",Number.isSafeInteger(item.views) ? "조회수 "+item.views.toLocaleString("ko-KR")+"회" : "조회수 미확인");
+  const views = element("span","",Number.isSafeInteger(item.views) ? "조회수 "+item.views.toLocaleString("ko-KR")+"회" : item.metricsStatus==="noResult" ? "조회수 · 원본 조회 불가" : item.metricsStatus==="missingFields" ? "조회수 미제공" : "조회수 미확인");
   if (item.viewsChecked) views.title = "조회수 확인 "+stamp(item.viewsChecked);
   meta.append(date,views);
   info.append(heading,meta,tags);
@@ -390,6 +390,22 @@ function syncDisplay() {
   $("retryStatus").textContent = (report?.pauses || []).map(p=>
     scope[p.scope]+" 대기 ("+p.reason+") · "+stamp(p.until)+" 이후 수집 실행에서 재시도"
   ).join(" / ");
+  const coverage=report?.coverage;
+  const panel=$("coveragePanel");
+  if(panel){
+    panel.hidden=!coverage;
+    if(coverage){
+      const list=element("ul");
+      const line=(label,r)=>element("li","",label+" · 종료 "+r.done+"/"+r.total+" · 진행 "+r.started+" · 미시작 "+(r.total-r.done-r.started));
+      for(const [year,r] of Object.entries(coverage.years))list.append(line(year+"년",r));
+      const channels=element("details");
+      channels.append(element("summary","","채널별 재생목록 "+coverage.channels.length+"곳"));
+      const byChannel=element("ul");
+      for(const r of [...coverage.channels].sort((a,b)=>compareChannels(a.name,b.name)))byChannel.append(line(r.name,r));
+      channels.append(byChannel);
+      $("historyCoverage").replaceChildren(list,channels);
+    }
+  }
   const labels = {checked:"확인 완료", limited:"호출 제한", partial:"일부 확인", initial:"초기 자료 포함"};
   $("updateRows").replaceChildren(...rows.map(entry=>{
     const tr = element("tr");

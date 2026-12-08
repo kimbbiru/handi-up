@@ -36,6 +36,33 @@ def load_report():
     return js_value(REPORT.read_text("utf8")) if REPORT.exists() else {"windows": [], "pauses": []}
 
 
+def history_coverage(state, today):
+    from lesson_history import QUERIES
+    from youtube_history_api import historical_search_jobs
+    try:
+        start = today.replace(year=today.year - 10)
+    except ValueError:
+        start = today.replace(year=today.year - 10, day=28)
+    api = state.get("official", {})
+    pages = api.get("pages", {})
+    years = {}
+    def tally(counts, task):
+        counts["total"] += 1
+        if task in pages:
+            counts["done" if pages[task] is False else "started"] += 1
+    for task, _, left, _ in historical_search_jobs(start, today, QUERIES, api.get("denseSearch", {})):
+        tally(years.setdefault(str(left.year), dict(total=0, done=0, started=0)), task)
+    channels = []
+    for cid, name in api.get("channels", {}).items():
+        if len(cid) != 24 or not cid.startswith("UC"):
+            continue
+        counts = dict(total=0, done=0, started=0)
+        for prefix in ("UU","UUSH","UULF"):
+            tally(counts, prefix + cid[2:])
+        channels.append(dict(name=name, **counts))
+    return dict(years=years, channels=channels)
+
+
 def load_state():
     return json.loads(gzip.decompress((ROOT / "history-state.json.gz").read_bytes()))
 
@@ -144,7 +171,9 @@ def main():
         args.snapshot.write_text(json.dumps({"start": window_start(now), "ids": list(catalogue())}), "utf8")
     else:
         baseline = json.loads(args.snapshot.read_text("utf8"))
-        report["pauses"] = pauses(load_state(), now)
+        state = load_state()
+        report["pauses"] = pauses(state, now)
+        report["coverage"] = history_coverage(state, now.date())
         if args.mode != "publish":
             status = "partial" if args.partial else ("limited" if report["pauses"] else "checked")
             add_window(report, baseline["start"], set(baseline["ids"]), catalogue(), now.isoformat(timespec="minutes"), status)

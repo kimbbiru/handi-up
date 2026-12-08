@@ -181,18 +181,41 @@ def curated_candidates(request, channels, discovery, relevant, candidate, now):
         scan(lists[pid], "playlistItems", {"playlistId": pid}, consider)
 
 
+def historical_search_jobs(lower, upper, queries, dense):
+    for query in queries:
+        for year in range(lower.year, upper.year + 1):
+            task = f"search/{year}/{query}"
+            yield task, query, max(lower, date(year, 1, 1)), min(upper, date(year, 12, 31))
+    for query in queries:
+        for year in range(lower.year, upper.year + 1):
+            task = f"search/{year}/{query}"
+            if task in dense:
+                for month in range(1, 13):
+                    start = max(lower, date(year, month, 1))
+                    end = min(upper, date(year, month, monthrange(year, month)[1]))
+                    if start <= end:
+                        yield f"{task}/{month:02d}", query, start, end
+
+
 def refresh_metrics(request, library, base, upper):
     stale = (upper - timedelta(days=27)).isoformat()
     rows = dict(library)
     rows.update(base)
-    candidates = [r for r in rows.values() if str(r.get("viewsChecked", ""))[:10] < stale]
-    candidates.sort(key=lambda r: (r.get("apiStatsAttempt", ""), r.get("viewsChecked", ""), r["id"]))
+    retry_before = (upper - timedelta(days=1)).isoformat()
+    def incomplete(row):
+        return row.get("views") is None or not row.get("seconds")
+    candidates = [r for r in rows.values()
+                  if (incomplete(r) and (not r.get("metricsStatus") or r.get("apiStatsAttempt", "")[:10] <= retry_before))
+                  or (not incomplete(r) and str(r.get("viewsChecked", ""))[:10] < stale)]
+    candidates.sort(key=lambda r: (not incomplete(r), r.get("apiStatsAttempt", ""), r.get("viewsChecked", ""), r["id"]))
     candidates = candidates[:4000]
     for i in range(0, len(candidates), 50):
         batch = {r["id"]: r for r in candidates[i:i + 50]}
         data = request("videos", part="snippet,statistics,contentDetails", id=",".join(batch))
+        returned = {item["id"] for item in data.get("items", [])}
         for item in data.get("items", []):
             row = batch[item["id"]]
+            row.pop("metricsStatus", None)
             image = thumbnail_url(item.get("snippet", {}))
             if image:
                 row["thumbnailUrl"] = image
@@ -204,6 +227,16 @@ def refresh_metrics(request, library, base, upper):
                 row["seconds"] = seconds
         for row in batch.values():
             row["apiStatsAttempt"] = upper.isoformat()
+            if incomplete(row):
+                row["metricsStatus"] = "missingFields" if row["id"] in returned else "noResult"
+            # The app merges overlapping entries. Keep both persisted copies consistent.
+            if row["id"] in base and row["id"] in library:
+                other = library[row["id"]]
+                for field in ("views","seconds","viewsChecked","apiStatsAttempt","metricsStatus"):
+                    if field in row:
+                        other[field] = row[field]
+                    elif field == "metricsStatus":
+                        other.pop(field, None)
 
 
 def run(key, state, library, base, rejected, lower, upper, relevant, queries, save, *, discover_recent=True):
@@ -311,21 +344,6 @@ def run(key, state, library, base, rejected, lower, upper, relevant, queries, sa
             if complete:
                 refresh[cid] = checked_at.isoformat()
 
-    def search_jobs():
-        for query in queries:
-            for year in range(lower.year, upper.year + 1):
-                task = f"search/{year}/{query}"
-                yield task, query, max(lower, date(year, 1, 1)), min(upper, date(year, 12, 31))
-        for query in queries:
-            for year in range(lower.year, upper.year + 1):
-                task = f"search/{year}/{query}"
-                if task in dense:
-                    for month in range(1, 13):
-                        start = max(lower, date(year, month, 1))
-                        end = min(upper, date(year, month, monthrange(year, month)[1]))
-                        if start <= end:
-                            yield f"{task}/{month:02d}", query, start, end
-
     def search_page(job):
         task, query, start, end = job
         page(task, "search", dict(historical=True, part="snippet", type="video", q=query, order="date",
@@ -381,7 +399,7 @@ def run(key, state, library, base, rejected, lower, upper, relevant, queries, sa
                 searches += 1
                 after = checked_at + (timedelta(days=28) if pages.get(task) is False else timedelta(hours=5))
                 discovery[query] = {"checked": checked_at.isoformat(), "after": after.isoformat()}
-        for job in search_jobs():
+        for job in historical_search_jobs(lower, upper, queries, dense):
             if pages.get(job[0]) is not False:
                 search_page(job)
                 searches += 1
@@ -408,7 +426,7 @@ def run(key, state, library, base, rejected, lower, upper, relevant, queries, sa
                 if not jobs:
                     if pending:
                         details()
-                    discovery = next((job for job in search_jobs() if pages.get(job[0]) is not False), None)
+                    discovery = next((job for job in historical_search_jobs(lower, upper, queries, dense) if pages.get(job[0]) is not False), None)
                     if not search_quota or not discovery or searches >= HISTORY_RUN_LIMIT:
                         break
                     search_page(discovery)

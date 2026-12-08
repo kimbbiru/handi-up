@@ -47,7 +47,15 @@ function sourceLink(label,url,cls="sourceLink"){
  const a=element("a",cls,label);a.href=url;a.target="_blank";a.rel="noopener noreferrer";return a;
 }
 function choices(node,values,field,route,labels={}){
- node.replaceChildren(...values.map(v=>button(labels[v]||v,"chip",()=>{infoState[field]=v;showBriefing(route);},infoState[field]===v)));
+ const existing=Array.from(node.children);
+ if(existing.length===values.length && existing.every((b,i)=>b.dataset.field===field && b.dataset.value===values[i])){
+  for(const b of existing)b.setAttribute("aria-pressed",String(infoState[field]===b.dataset.value));
+  return;
+ }
+ node.replaceChildren(...values.map(value=>{
+  const chip=button(labels[value]||value,"chip",()=>{infoState[field]=value;showBriefing(route);},infoState[field]===value);
+  chip.dataset.field=field;chip.dataset.value=value;return chip;
+ }));
 }
 function rankingView(data,out){
  choices($("briefFilters"),Object.keys(rankLabels),"ranking","ranking",rankLabels);
