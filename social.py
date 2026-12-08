@@ -124,6 +124,9 @@ def merge_post(items, row):
         return
     if previous.get("image") and not row.get("image"):
         row["image"] = previous["image"]
+    for field in ("postUrl","previewChecked"):
+        if previous.get(field) and not row.get(field):
+            row[field]=previous[field]
     items[row["url"]] = row
 
 

@@ -532,23 +532,28 @@ function socialView(_data,out){
  const last=checks.map(([,status])=>status.checked).sort().pop();
  const delayed=checks.filter(([,status])=>current ? status.failures.includes("@"+current.handle) : status.failures.length).map(([name])=>name);
  const reason=current?feed.feeds["인스타그램"]?.failureReasons?.["@"+current.handle]:"";
- out.append(element("p","subtle socialStatus",items.length+"건 · 1시간마다 수집 (매시 47분 예정)"+(last?" · 최근 확인 "+stamp(last)+" (한국시간)":"")
+ const previews=items.filter(row=>row.image).length;
+ out.append(element("p","subtle socialStatus",items.length+"건 · 미리보기 주소 "+previews+"건 · 대체 "+(items.length-previews)+"건 · 1시간마다 수집 (매시 47분 예정)"+(last?" · 최근 확인 "+stamp(last)+" (한국시간)":"")
    +(reason?" · "+reason:delayed.length?" · 일부 출처 확인 지연 ("+delayed.join(", ")+")":"")));
  function card(row){
-   const link=sourceLink("",row.url,"newsCard socialCard");
+   const link=sourceLink("",row.postUrl||row.url,"newsCard socialCard");
    const cover=element("div","socialCover"), image=element("img");
    image.alt="";image.loading="lazy";image.referrerPolicy="no-referrer";
-   const credit=element("span","socialFallback","대표 이미지");
+   const credit=element("span","socialFallback","대체 이미지");
    function useFallback(){
-     image.onerror=null;image.src="thumbs/hero-carom.webp";credit.hidden=false;
+     image.onerror=null;image.remove();credit.hidden=false;
+     cover.dataset.platform=row.platform;
+     const name=element("strong","previewHeadline",row.title);
+     name.setAttribute("aria-hidden","true");
+     cover.prepend(element("span","previewPlatform",row.platform),name);
    }
+   cover.append(image,credit);
    if(row.image && row.image.startsWith("https://")){
      credit.hidden=true;image.onerror=useFallback;image.src=row.image;
    }else useFallback();
-   cover.append(image,credit);
    const date=kstDay.format(new Date(row.date));
    link.append(cover,element("small","",[row.player ? row.player+" 선수" : row.supplier,row.platform,date].filter(Boolean).join(" · ")),element("h3","",row.title),
-     element("p","",row.source==="Google 뉴스 색인" ? "Google 뉴스 경유 · 게시물 보기 ↗" : row.source+" · 원문 보기 ↗"));
+     element("p","",row.postUrl ? "게시물 원문 보기 ↗" : row.source==="Google 뉴스 색인" ? "Google 뉴스 경유 · 게시물 보기 ↗" : row.source+" · 원문 보기 ↗"));
    return link;
  }
  for(const [category,group] of [["국내 선수",items.filter(r=>r.player)],["국내 용품 업체",items.filter(r=>r.supplier)],["당구",items.filter(r=>!r.player && !r.supplier)]]){

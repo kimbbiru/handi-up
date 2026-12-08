@@ -11,7 +11,7 @@ from html import unescape
 from pathlib import Path
 
 from collect import KST, walk
-from youtube_history_api import ApiError, recent_playlist_pages, thumbnail_url, with_checkpoint
+from youtube_history_api import ApiError, duration, recent_playlist_pages, thumbnail_url, with_checkpoint
 
 ROOT = Path(__file__).resolve().parent
 CHANNELS = {
@@ -170,6 +170,13 @@ def soop_replays(game):
         vid = str(int(vod["title_no"]))
         row = dict(id="soop:"+vid, title=title,event=event,leagues=leagues(event,title,vod.get("user_nick","")),
                    date=day,source="SOOP",url="https://vod.sooplive.com/player/"+vid,thumb=vod.get("thumb",""))
+        row["metricsChecked"]=now()
+        millis=vod.get("total_file_duration")
+        if str(millis).isdigit() and int(millis)>0:
+            row["seconds"]=max(1,int(millis)//1000)
+        views=vod.get("read_cnt")
+        if str(views).isdigit():
+            row["views"]=int(views)
         match = schedule.get(vid, {})
         for field, value in (("publishedAt",vod.get("reg_date")), ("matchAt",match.get("match_datetime"))):
             if value and len(value) >= 16:
@@ -288,6 +295,11 @@ def collect(mode, previous=None, live_feed=None):
         else:
             ids.update(r["id"][3:] for r in rows.values() if r["id"].startswith("yt:") and
                        (not r.get("publishedAt") or r.get("airedAt") and not r.get("endedAt")))
+            # Backfill legacy cards once, and rotate older view counts on later hourly runs.
+            oldest=sorted((r for r in rows.values() if r["id"].startswith("yt:")),
+                          key=lambda r:(r.get("metricsChecked",""),r["id"]))
+            ids.update(r["id"][3:] for r in oldest if not r.get("metricsChecked"))
+            ids.update(r["id"][3:] for r in oldest[:250])
             if live_feed:
                 ids.update(vid[3:] for vid in active_ids)
                 ids.update(v for v in live_feed.get("youtubeState",{}).get("endedStreams",[])
@@ -296,7 +308,7 @@ def collect(mode, previous=None, live_feed=None):
         ids = sorted(ids)
         for i in range(0,len(ids),50):
             def details():
-                return request("videos",part="snippet,liveStreamingDetails,contentDetails,status",id=",".join(ids[i:i+50]))
+                return request("videos",part="snippet,liveStreamingDetails,contentDetails,status"+("" if live else ",statistics"),id=",".join(ids[i:i+50]))
             data = attempt("YouTube 방송 상태",details)
             if data is None:
                 state["pendingLive" if live else "pendingDetails"] = ids[i:]
@@ -324,6 +336,13 @@ def collect(mode, previous=None, live_feed=None):
                 if r:
                     r["thumb"] = thumbnail_url(s)
                     if not live:
+                        r["metricsChecked"]=now()
+                        seconds=duration(item.get("contentDetails",{}).get("duration",""))
+                        if seconds:
+                            r["seconds"]=seconds
+                        views=item.get("statistics",{}).get("viewCount")
+                        if str(views).isdigit():
+                            r["views"]=int(views)
                         r["publishedAt"] = s["publishedAt"]
                         if stream.get("actualStartTime"):
                             r["airedAt"] = stream["actualStartTime"]

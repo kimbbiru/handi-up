@@ -18,9 +18,17 @@ INSTRUCTION=re.compile(r"레슨|강좌|강의|팁|공식|시스템|당구교실|
 SPECIFIC=re.compile(r"3\s*쿠션|쓰리쿠션|3구|3\s*cushion|three[ -]?cushion|carambol[ae]|뒤돌|앞돌|옆돌|제각돌|비껴|빗겨|뱅크샷|대회전|리버스|파이브앤하프|더블쿠션|되돌리기",re.I)
 LESSON_CHANNEL=re.compile(r"당구|3쿠션|3cushion|캐롬|carom|billiard|양빵|빌리어",re.I)
 
+# Purchase testimonials can mention "연습기" and "레슨시스템" without teaching a shot.
+def product_review(title):
+    text = re.sub(r"\s+", "", title).casefold()
+    product = re.search(r"연습기|연습장비|당구용품|당구큐|레슨시스템|billiardstrainer|큐대", text)
+    testimonial = re.search(r"(?:고객|구매자|사용자)인터뷰|(?:고객)?(?:사용|구매|구입)후기|(?:구입|구매)이유", text)
+    return bool(product and testimonial)
+
+
 def relevant(title,channel):
     clean=re.sub(r"\s+","",title)
-    if c.EXCLUDED.search(clean) or re.search(r"당구큐판매|중고큐|당구장매매|큐추천|포켓볼|[49]ball|straightpool|snooker",clean,re.I):return False
+    if product_review(title) or c.EXCLUDED.search(clean) or re.search(r"당구큐판매|중고큐|당구장매매|큐추천|포켓볼|[49]ball|straightpool|snooker",clean,re.I):return False
     if re.search(r"4구|사구",clean) and not re.search(r"3쿠션|쓰리쿠션",clean):return False
     if re.search(r"trois.?bandes|(?:tres|3)\s*bandas|bida.?3.?băng|スリークッション",title,re.I):
         return bool(re.search(r"leçon|système|entraînement|cours|sistema|lecci[oó]n|ejercicio|técnica|patr[oó]n|tutorial|hướng dẫn|kỹ thuật|bài tập|レッスン|練習|解説",title,re.I))
@@ -53,6 +61,11 @@ def main():
     base = {r["id"]: r for r in known["lessons"]}
     library = {r["id"]: r for r in json.loads(LIBRARY.read_text("utf8")[len(PREFIX):].strip().removesuffix(";"))} if LIBRARY.exists() else {}
     rejected = set(state["rejected"])
+    for records in (base,library):
+        for vid in [vid for vid,row in records.items() if product_review(row["title"])]:
+            records.pop(vid)
+            rejected.add(vid)
+    known["lessons"]=list(base.values())
     pending = state["pending"]
     for vid in known.pop("pending", {}):
         pending.setdefault(vid, "")
@@ -63,7 +76,7 @@ def main():
         state["rejected"] = sorted(rejected)
         atomic(LIBRARY, PREFIX.encode() + packed(sorted(library.values(), key=lambda r:(r["published"],r["id"]), reverse=True)) + b";\n")
         atomic(STATE, gzip.compress(packed(state), mtime=0))
-        if known.get("lessons"):
+        if c.OUTPUT.exists() or known["lessons"]:
             atomic(c.OUTPUT, c.PREFIX.encode() + packed(known) + b";\n")
     if args.metrics_only:
         request = with_checkpoint(key, state.setdefault("official", {}))

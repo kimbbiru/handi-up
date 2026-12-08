@@ -10,6 +10,12 @@ import social
 
 
 class FeedRecoveryTest(unittest.TestCase):
+    def test_customer_interviews_are_not_drills(self):
+        from lesson_history import relevant
+        for title in ("스크린당구연습기 BPS 구입 이유 (고객인터뷰)", "전문가용 당구레슨시스템 고객 사용 후기 및 인터뷰"):
+            self.assertFalse(relevant(title,"당구 연습방"))
+        self.assertTrue(relevant("3쿠션 당구연습기로 뒤돌리기 두께 연습하는 방법","당구 연습방"))
+
     def test_organizer_corrections_keep_the_same_pin_and_separate_scotch_dates(self):
         html = """<table><tr><th>대회명</th><td>의장배</td></tr>
         <tr><th>대회기간</th><td>2026-12-09 ~ 2026-12-11</td></tr>

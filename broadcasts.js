@@ -141,6 +141,10 @@ const tournamentFeed = (() => {
     if (info?.stage) cover.append(element("strong","matchStage",info.stage.label));
     const when = row.endedAt && !live ? "중계 종료 "+matchClock.format(Date.parse(row.endedAt)) : info ? info.caption : row.date;
     link.append(cover,element("span","matchSource",row.source+(when ? " · "+when : "")),element("strong","matchTitle",row.title));
+    if(!live){
+      const views=Number.isSafeInteger(row.views)?"조회수 "+row.views.toLocaleString("ko-KR")+"회":row.metricsChecked?"조회수 미제공":"조회수 확인 전";
+      link.append(element("small","matchSource replayMetrics",duration(row.seconds)+" · "+views));
+    }
     return link;
   }
 

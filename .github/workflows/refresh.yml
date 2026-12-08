@@ -57,7 +57,7 @@ jobs:
             fi
             if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
               social=true
-            elif [[ "$GITHUB_EVENT_NAME" == "push" ]] && ! git diff --quiet HEAD^ HEAD -- social.py instagram-accounts.json .github/workflows/refresh.yml; then
+            elif [[ "$GITHUB_EVENT_NAME" == "push" ]] && ! git diff --quiet HEAD^ HEAD -- social.py social-previews.cjs instagram-accounts.json .github/workflows/refresh.yml; then
               social=true
             fi
           fi
@@ -124,7 +124,10 @@ jobs:
         id: social
         continue-on-error: true
         if: needs.plan.outputs.social == 'true'
-        run: python3 social.py
+        run: |
+          python3 social.py
+          npm install --prefix "$RUNNER_TEMP/social-browser" --ignore-scripts --no-audit --no-fund playwright-core@1.65.1
+          NODE_PATH="$RUNNER_TEMP/social-browser/node_modules" node social-previews.cjs
       - name: Record scheduled and successful collection by menu
         env:
           HISTORY: ${{ steps.history.outcome }}

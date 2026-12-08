@@ -58,7 +58,7 @@ const aliases = {
 };
 const basicShots = ["뒤돌리기","앞돌리기","옆돌리기","빗겨치기","더블레일","뱅크샷","세워치기","걸어치기","횡단샷"];
 const basicTopics = ["두께","당점","키스 피하기","회전","스트로크","시스템","격자시스템","대회전","초구","속도","쿠션에 붙은 공","기본기","짧은각","긴각"];
-const selection = {channel:"", shots:new Set(), topics:new Set(), q:"", savedFormat:"short", order:"latest"};
+const selection = {channel:"", shots:new Set(), topics:new Set(), q:"", savedFormat:null, order:"latest"};
 let lessons, saved, noticeTimer;
 const channelCollator = new Intl.Collator("ko", {numeric:true, sensitivity:"base"});
 const channelKey = name => name.normalize("NFKC").replace(/^[^\p{L}\p{N}]+/u,"");
@@ -271,7 +271,13 @@ function channelShelf(name, videos, position) {
 const rowObserver = new ResizeObserver(entries=>entries.forEach(({target})=>target.updateControls?.()));
 let lastLayout = "";
 function render() {
-  const route = page(), format = selectedFormat();
+  const route = page();
+  const counts={short:0,long:0};
+  if(route==="saved" && finishedLessonRead){
+    for(const row of lessons)if(saved.has(row.id))counts[row.format]++;
+    if(!selection.savedFormat)selection.savedFormat=counts.short || !counts.long?"short":"long";
+  }
+  const format = selectedFormat();
   if(route!=="schedule")renderPinnedEvents(route);
   const items = lessons.filter(item => item.format === format && (route !== "saved" || saved.has(item.id)));
   const name = format === "short" ? "숏폼" : "롱폼";
@@ -302,7 +308,7 @@ function render() {
     return;
   }
   $("formats").hidden = route !== "saved";
-  $("formats").replaceChildren(...["short","long"].map(f => button(f === "short" ? "숏폼" : "롱폼","chip",() => {
+  $("formats").replaceChildren(...["short","long"].map(f => button((f === "short" ? "숏폼 " : "롱폼 ")+counts[f]+"편","chip",() => {
     selection.savedFormat = f; clearFilters(); render();
   },f === format)));
   const channels = unique(items.map(item => item.channel)).sort(compareChannels);
@@ -354,6 +360,7 @@ $("reset").onclick = () => { clearFilters(); render(); };
 $("heroAction").onclick = () => $("library").scrollIntoView({block:"start"});
 $("find").onclick = event => {event.preventDefault(); $("q").focus(); $("library").scrollIntoView({block:"start"});};
 window.addEventListener("hashchange",() => {
+  if(page()==="saved")selection.savedFormat=null;
   clearFilters();
   if (page()==="schedule") restoreScheduleProfile();
   render();

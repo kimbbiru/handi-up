@@ -131,3 +131,10 @@ nav{min-width:0;max-width:100%;overflow-x:auto;white-space:nowrap;scrollbar-widt
   .strip:has(> .card:nth-child(6)) { grid-auto-rows: auto; }
 }
 .replayBadge{background:#163a41;color:#e9ffff}
+.socialCover[data-platform]{box-sizing:border-box;display:flex;flex-direction:column;justify-content:center;gap:.35rem;padding:1rem 1rem 1.6rem;background:#263d42;color:white}
+.socialCover[data-platform="페이스북"]{background:#203e65}
+.socialCover[data-platform="인스타그램"]{background:#57324c}
+.socialCover[data-platform="X"]{background:#28333c}
+.socialCover[data-platform="스레드"]{background:#38413a}
+.previewPlatform{font-size:.72rem;font-weight:700}
+.previewHeadline{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.3;font-size:clamp(.82rem,1.5vw,1.15rem)}
