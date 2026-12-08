@@ -10,6 +10,22 @@ import social
 
 
 class FeedRecoveryTest(unittest.TestCase):
+    def test_organizer_corrections_keep_the_same_pin_and_separate_scotch_dates(self):
+        html = """<table><tr><th>대회명</th><td>의장배</td></tr>
+        <tr><th>대회기간</th><td>2026-12-09 ~ 2026-12-11</td></tr>
+        <tr><th>장소</th><td>시흥시당구아카데미</td></tr>
+        <tr><th>신청기간</th><td>2026-11-11 00시 ~ 2026-11-30 23시까지</td></tr></table>
+        생활체육선수부 3 쿠션 스카치 예선 2026.12.12. 본선 2026.12.13. 폐회식
+        동호인선수 마감 12 월 01 일"""
+        pro,club=briefing.gyeonggi_notice(html)
+        self.assertEqual((club["start"],club["end"],club["entryUntil"]),("2026-12-12","2026-12-13","2026-12-01"))
+        self.assertNotIn("entryDeadline",club)
+        revised=html.replace("12-09","12-08").replace("23시","18시 30분").replace("시흥시당구아카데미","정정 장소")
+        updated,scotch=briefing.gyeonggi_notice(revised)
+        self.assertEqual((updated["start"],updated["place"],updated["entryDeadline"]),("2026-12-08","정정 장소","2026-11-30T18:30:00+09:00"))
+        self.assertEqual(pro["url"],updated["url"])
+        self.assertEqual(club["stableId"],scotch["stableId"])
+
     def test_public_posts_include_image_without_loading_article_pages(self):
         row = {"link":"https://cuesports.kr/lesson/","title":{"rendered":"당구"},
                "excerpt":{"rendered":"<p>요약</p>"},"date":"2026-12-08T10:00:00",

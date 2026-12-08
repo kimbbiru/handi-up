@@ -115,7 +115,7 @@ function eventPinKey(e){
  return eventPinPrefix+(dedicated?e.url:e.name.normalize("NFKC").replace(/\s+/g,"")+"|"+e.start);
 }
 function pinSnapshot(e){
- return {name:e.name,start:e.start,end:e.end,url:e.url,entryUntil:e.entryUntil,entryDeadline:e.entryDeadline,entryState:e.entryState};
+ return {name:e.name,start:e.start,end:e.end,place:e.place,url:e.url,entryUntil:e.entryUntil,entryDeadline:e.entryDeadline,entryState:e.entryState};
 }
 function pinButton(e,key=eventPinKey(e)){
  if(!pinnedKeys.has(key)&&e.noticePinId&&pinnedKeys.has(eventPinPrefix+e.noticePinId))key=eventPinPrefix+e.noticePinId;
@@ -184,6 +184,7 @@ function renderPinnedEvents(route,events){
    if(!row.node){
     row.node=element("article","pinRow");row.time=element("strong","pinTime");
     const info=element("div");info.append(sourceLink(e.name,e.url,"eventTitle"),element("small","subtle",deadlineText(e)+(row.live?"":" · 마지막 확인 정보")));
+    info.append(element("small","subtle",[e.start && ("개최 "+e.start+(e.end!==e.start?" ~ "+e.end:"")),e.place].filter(Boolean).join(" · ")));
     row.node.append(row.time,info,pinButton(e,row.key));
    }
    row.time.textContent=timeToDeadline(e,now);
@@ -259,8 +260,6 @@ function scheduleEvents(data){
    events.set(id,{...item,groups:noticeGroups(item),audiences:item.audiences||(/동호인|아마추어/.test(item.eligibility||"")?["동호인 참가"]:undefined),noticeUrl:item.url,entryChecked:item.entryChecked||calendar["파두스"].checked});
   }
  }
- const gyeonggiNotice="https://www.gbpa.or.kr/club/competition_view.php?bc_id=429&cb_id=cb_goyang";
- events.set(gyeonggiNotice,{name:"경기도의장배 전국 3쿠션 당구대회",start:"2026-12-09",end:"2026-12-11",place:"경기 시흥 · 탑클래스당구클럽 등 (세부 종목별 요강 확인)",groups:["KBF 지역","지역 협회"],audiences:["선수 출전","동호인 참가"],url:gyeonggiNotice,entryUrl:gyeonggiNotice,entryUntil:"2026-11-30",entryDeadline:"2026-11-30T23:00:00+09:00"});
  return [...events.values()].map(displayEvent);
 }
 function entryInfo(e,today){
@@ -423,6 +422,11 @@ function monthCalendar(container,events,today){
  sheet.append(toolbar,legend,grid);
  container.replaceChildren(sheet,dayDetails(byDay.get(day)||[],day,today));
 }
+const regionAliases = {서울:"서울시 서울특별시",경기:"경기도",부산:"부산시 부산광역시",대구:"대구시 대구광역시",인천:"인천시 인천광역시",광주:"광주시 광주광역시",대전:"대전시 대전광역시",울산:"울산시 울산광역시",세종:"세종시 세종특별자치시",강원:"강원도 강원특별자치도",충북:"충청북도",충남:"충청남도",전북:"전라북도 전북특별자치도",전남:"전라남도",경북:"경상북도",경남:"경상남도",제주:"제주도 제주특별자치도"};
+function matchesScheduleSearch(event,terms){
+ const text=[event.name,event.place,event.region,regionAliases[event.region]].filter(Boolean).join(" ").normalize("NFKC").toLowerCase();
+ return terms.every(term=>text.includes(term));
+}
 function scheduleView(data,out){
  refreshScheduleIfDue();
  const categories=["전체",...scheduleCategories];
@@ -457,13 +461,14 @@ function scheduleView(data,out){
   const next=Math.min(midnight,...boundaries.filter(t=>t>now));
   nextEntryUpdate=setTimeout(()=>{if(list.isConnected && !out.closest("[hidden]"))display();},next-now+10);
   const category=infoState.schedule;
+  const terms=infoState.region.normalize("NFKC").trim().toLowerCase().split(/\s+/).filter(Boolean);
   const selected=events.filter(e=>{
    const audiences=e.audiences|| (e.groups.includes("당구장·동호인")?["동호인 참가"]:e.groups.some(g=>/^(L?PBA|UMB)/.test(g))?["선수 출전"]:[]);
    return (category==="전체"||e.groups.includes(category)||category.startsWith("UMB")&&e.groups.includes("UMB 오픈"))
     && (!infoState.openOnly||(registration(e,today,now)==="신청 가능" && matchesEntryFilters(e)))
     && (isCalendar||infoState.period==="전체"||(infoState.period==="지난 대회"?e.end<today:e.end>=today))
     && (infoState.purpose==="전체"||infoState.purpose==="관람"||audiences.includes(infoState.purpose))
-    && (e.name+" "+e.place).toLowerCase().includes(infoState.region.trim().toLowerCase());
+    && matchesScheduleSearch(e,terms);
   }).sort((a,b)=>infoState.openOnly?(a.entryDeadline||a.entryUntil||"9999").localeCompare(b.entryDeadline||b.entryUntil||"9999"):!isCalendar&&infoState.period==="지난 대회"?b.start.localeCompare(a.start):a.start.localeCompare(b.start));
   summaryLine.hidden=!infoState.openOnly;
   summaryLine.textContent="신청 가능 "+selected.length+"개"+(isCalendar?"":" · 마감 빠른 순")+" · 한국시간";

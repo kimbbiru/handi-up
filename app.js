@@ -19,6 +19,34 @@ function catalogue() {
   return entries;
 }
 let starter = catalogue();
+const lessonFiles = ["history.js","archive.js"];
+let lessonRequest;
+let attemptedLessons = false;
+let finishedLessonRead = false;
+function lessonRoute(route) {
+  return ["short","long","saved"].includes(route);
+}
+function readScript(file, refresh=false) {
+  return new Promise(resolve=>{
+    const script=document.createElement("script");
+    script.src=file+(refresh?"?refresh="+Date.now():"");
+    for(const type of ["load","error"])script.addEventListener(type,()=>{script.remove();resolve(type==="load");},{once:true});
+    document.head.append(script);
+  });
+}
+function readLessons(refresh=false) {
+  if(lessonRequest)return lessonRequest;
+  attemptedLessons=true;
+  lessonRequest=Promise.all(lessonFiles.map(file=>readScript(file,refresh))).then(results=>{
+    finishedLessonRead=true;starter=catalogue();loadLibrary();
+    if(lessonRoute(page()))render();
+    if(!refresh && results.every(Boolean) && navigator.serviceWorker && location.protocol!=="file:"){
+      navigator.serviceWorker.ready.then(reg=>reg.active?.postMessage("cache-loaded-lessons")).catch(()=>{});
+    }
+    return results.every(Boolean);
+  }).finally(()=>{lessonRequest=null;});
+  return lessonRequest;
+}
 const videoIdPattern = /^[\w-]{11}$/;
 const aliases = {
   "뒤돌리기":["뒤돌","뒤돌려치기"], "앞돌리기":["앞돌","앞돌려치기"],
@@ -248,7 +276,7 @@ function render() {
   const items = lessons.filter(item => item.format === format && (route !== "saved" || saved.has(item.id)));
   const name = format === "short" ? "숏폼" : "롱폼";
   $("shelfTitle").textContent = route === "saved" ? "내 연습함" : name + " 레슨관";
-  $("savedCount").textContent = lessons.filter(item => saved.has(item.id)).length;
+  $("savedCount").textContent = saved.size;
   for (const link of document.querySelectorAll("nav a")) {
     if (link.hash === "#"+route) link.setAttribute("aria-current","page"); else link.removeAttribute("aria-current");
   }
@@ -262,6 +290,15 @@ function render() {
     $("briefHealth").textContent = collectionHealth(window.HANDI_UPDATES?.menus?.[route],route==="social"?1:6);
     document.querySelector(".hero").hidden = true;
     showBriefing(route);
+    return;
+  }
+  if(!attemptedLessons)readLessons().then(ok=>{if(!ok)notify("일부 레슨을 불러오지 못했습니다. 수집 결과 다시 읽기를 이용해 주세요.");});
+  if(!finishedLessonRead){
+    $("cards").replaceChildren();
+    $("shelfTitle").textContent=route==="saved"?"내 연습함":name+" 레슨관";
+    $("count").textContent="레슨 목록을 불러오는 중입니다.";
+    $("heroMeta").textContent="";
+    document.querySelector(".hero").hidden=route==="saved";
     return;
   }
   $("formats").hidden = route !== "saved";
@@ -358,18 +395,32 @@ function syncDisplay() {
 }
 let refreshing = false;
 async function refreshArchive() {
+  const route=page();
   refreshScheduleIfDue();
-  if (refreshing) return;
+  if(route==="live" || route==="tournaments")return;
+  if(refreshing)return;
+  const storedStatus=()=>{
+    const last=window.HANDI_UPDATES?.menus?.lessons?.checked || window.HANDI_ARCHIVE?.checked;
+    return "기기에 저장된 자료를 표시합니다."+(last?" 마지막 수집 확인 "+stamp(last)+" (한국시간)":"");
+  };
+  if(!navigator.onLine){
+    if(lessonRoute(route))$("readStatus").textContent="오프라인입니다. "+storedStatus();
+    return;
+  }
   refreshing=true;
-  const files=["archive.js","history.js","collection-updates.js"];
-  if(page()==="social") files.push("social-data.js");
-  const results=await Promise.all(files.map(file=>new Promise(resolve=>{
-    const script=document.createElement("script");script.src=file+"?refresh="+Date.now();
-    for(const type of ["load","error"])script.addEventListener(type,()=>{script.remove();resolve(type==="load");},{once:true});
-    document.head.append(script);
-  })));
-  refreshing=false;starter=catalogue();loadLibrary();render();syncDisplay();
-  $("readStatus").textContent=results.every(Boolean)?"최신 수집 결과를 읽었습니다.":"일부 수집 결과를 읽지 못했습니다.";
+  try{
+    if(!lessonRoute(route)){
+      const files=route==="social"?["social-data.js","collection-updates.js"]:["collection-updates.js"];
+      await Promise.all(files.map(file=>readScript(file,true)));
+      if(page()===route)render();
+      return;
+    }
+    if(lessonRequest)await lessonRequest;
+    if(!lessonRoute(page()))return;
+    const results=await Promise.all([readLessons(true),readScript("collection-updates.js",true)]);
+    syncDisplay();
+    $("readStatus").textContent=results.every(Boolean)?"최신 수집 결과를 읽었습니다.":"서버에서 일부 자료를 확인하지 못했습니다. "+storedStatus();
+  }finally{refreshing=false;}
 }
 $("reread").onclick=refreshArchive;
 setInterval(()=>{if(!document.hidden) refreshArchive();},300000);

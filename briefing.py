@@ -495,6 +495,55 @@ def entry_board(html):
         rows.append(row)
     return rows
 
+GYEONGGI_NOTICE = "https://www.gbpa.or.kr/club/competition_view.php?bc_id=429&cb_id=cb_goyang"
+
+
+def gyeonggi_notice(html):
+    cells = {plain(k):plain(v) for k,v in re.findall(r"<th\b[^>]*>(.*?)</th>\s*<td\b[^>]*>(.*?)</td>", html, re.I|re.S)}
+    start, end = [datetime.fromisoformat(s).date() for s in re.findall(r"\d{4}-\d{2}-\d{2}",cells["대회기간"])]
+    if end < start or not cells["대회명"] or not cells["장소"]:
+        raise ValueError("Incomplete organizer schedule")
+    url = GYEONGGI_NOTICE
+    groups = ["KBF 지역","지역 협회"]
+    row = event(cells["대회명"],start.isoformat(),end.isoformat(),cells["장소"],url,groups)
+    row.update(region="경기",rulesUrl=url,entryUrl=url)
+    hours = re.findall(r"(\d{4}-\d{2}-\d{2})\s+(\d{1,2})\s*(?:시|:)\s*(?:(\d{1,2})\s*분?)?",cells["신청기간"])
+    if len(hours) == 2:
+        def local_time(parts):
+            day, hour, minute = parts
+            return datetime.fromisoformat(day).replace(tzinfo=timezone(timedelta(hours=9))) + timedelta(hours=int(hour),minutes=int(minute or 0))
+        opening, cutoff = map(local_time,hours)
+        if cutoff < opening:
+            raise ValueError("Invalid registration period")
+        row.update(entryFrom=opening.isoformat(),entryUntil=hours[1][0],entryDeadline=cutoff.isoformat())
+    else:
+        days = re.findall(r"\d{4}-\d{2}-\d{2}",cells["신청기간"])
+        if len(days)==2:
+            row["entryUntil"]=days[-1]
+    if row.get("entryUntil"):
+        row["entryState"]="open" if re.search(r"접수\s*중|신청\s*가능",cells.get("접수상태","")) else "unknown"
+
+    # This entry form covers the professional division. The organizer lists
+    # recreational Scotch matches and their separate cutoff in the same notice.
+    body=plain(re.sub(r"<!--.*?-->|<script\b[^>]*>.*?</script>", "", html, flags=re.I|re.S))
+    program=re.search(r"생활체육선수부\s*3\s*쿠션\s*스카치(.*?)폐회식",body,re.S)
+    if not program:
+        return [row]
+    dates=[datetime(int(y),int(m),int(d)).date() for y,m,d in re.findall(r"(20\d{2})\.\s*(\d{1,2})\.\s*(\d{1,2})",program[1])]
+    if not dates:
+        raise ValueError("Scotch schedule is present without readable dates")
+    club=event(row["name"]+" (생활체육 스카치)",min(dates).isoformat(),max(dates).isoformat(),row["place"],url,groups)
+    club.update(stableId=url+"#scotch",region=row["region"],rulesUrl=url,noticeUrl=url,audiences=["동호인 참가"])
+    deadline=re.search(r"동호인선수\s*마감\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일",body)
+    if deadline:
+        month,day=map(int,deadline.groups())
+        year=min(dates).year-int(month>min(dates).month)
+        club["entryUntil"]=datetime(year,month,day).date().isoformat()
+    row["name"]+=" (전문선수부)"
+    row["audiences"]=["선수 출전"]
+    return [row,club]
+
+
 def calendar(key,now):
     if key in ("PBA","LPBA"):
         rows = tour(key)
@@ -502,6 +551,8 @@ def calendar(key,now):
         rows = international()
     elif key=="KBF":
         rows = federation(now)
+    elif key=="경기도당구연맹":
+        rows = gyeonggi_notice(read(GYEONGGI_NOTICE))
     elif key=="대한체육회":
         rows = entry_board(read_entry_board())
     else:
@@ -568,7 +619,7 @@ def main(retry_failed=False):
     tasks += [("news",k,articles,(k,v,now,data["news"].get(k,{}))) for k,v in PUBLISHERS.items()]
     data.setdefault("calendar",{})
     tasks.append(("calendar","파두스",pardus,(now,data["calendar"].get("파두스",{}))))
-    tasks += [("calendar",k,calendar,(k,now)) for k in ("PBA","LPBA","KBF","UMB","대대당구","대한체육회")]
+    tasks += [("calendar",k,calendar,(k,now)) for k in ("PBA","LPBA","KBF","UMB","대대당구","대한체육회","경기도당구연맹")]
     failed = data.setdefault("failedSources", {})
     if retry_failed:
         tasks = [task for task in tasks if task[1] in failed.get(task[0], [])]
