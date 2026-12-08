@@ -465,19 +465,55 @@ def pardus(now,previous):
     return result
 
 
-def read_entry_board():
+def read_entry_board(url=ENTRY_BOARD):
     try:
-        return read(ENTRY_BOARD)
+        return read(url)
     except URLError as exc:
         if not isinstance(exc.reason,ssl.SSLCertVerificationError):
             raise
         # The system HTTP client may have additional trusted CA certificates.
         try:
-            response = subprocess.run(["curl","--fail","--silent","--show-error","--max-time","16",ENTRY_BOARD],
+            response = subprocess.run(["curl","--fail","--silent","--show-error","--max-time","16",url],
                                       check=True,capture_output=True,timeout=20)
         except subprocess.SubprocessError as error:
             raise OSError("Official entry board unavailable") from error
         return response.stdout.decode("utf-8")
+
+def attach_entry_division(row, html):
+    field = re.search(r"<th\b[^>]*>\s*대회명\s*</th>\s*<td\b[^>]*>(.*?)</td>", html, re.I|re.S)
+    if not field:
+        return
+    title = plain(field[1])
+    match = re.fullmatch(r"(.*?)\s*\(([^()]+)\)\s*", title)
+    if not match or "".join(match[1].split()) != "".join(row["name"].split()):
+        return
+    kinds = [k.strip() for k in re.split(r"[·,/]", match[2])]
+    labels = {"전문체육":"선수 출전", "생활체육":"동호인 참가"}
+    if all(k in labels for k in kinds):
+        row.update(entryDivision=" · ".join(kinds), audiences=list(dict.fromkeys(labels[k] for k in kinds)))
+
+
+def entry_calendar(now, previous):
+    rows = entry_board(read_entry_board())
+    if not rows:
+        raise ValueError("No official entry dates")
+    saved = {r["entryUrl"]:r for r in previous.get("items",[]) if r.get("entryUrl") and r.get("entryDivision")}
+    partial = False
+    for row in rows:
+        url = row.get("entryUrl")
+        old = saved.get(url)
+        if not url or row["end"] < now[:10]:
+            if old and old["name"] == row["name"] and old["start"] == row["start"]:
+                row.update(entryDivision=old["entryDivision"], audiences=old["audiences"])
+            continue
+        try:
+            attach_entry_division(row, read_entry_board(url))
+        except (OSError,ValueError):
+            partial = True
+            if old and old["name"] == row["name"] and old["start"] == row["start"]:
+                row.update(entryDivision=old["entryDivision"], audiences=old["audiences"])
+    return dict(checked=now, items=rows, partial=partial)
+
 
 def entry_board(html):
     rows = []
@@ -558,10 +594,10 @@ def calendar(key,now):
         rows = international()
     elif key=="KBF":
         rows = federation(now)
+    elif key=="대한체육회":
+        return entry_calendar(now,{})
     elif key=="경기도당구연맹":
         rows = gyeonggi_notice(read(GYEONGGI_NOTICE))
-    elif key=="대한체육회":
-        rows = entry_board(read_entry_board())
     else:
         rows = clubs()
     if not rows: raise ValueError("No dated events: "+key)
@@ -626,7 +662,8 @@ def main(retry_failed=False):
     tasks += [("news",k,articles,(k,v,now,data["news"].get(k,{}))) for k,v in PUBLISHERS.items()]
     data.setdefault("calendar",{})
     tasks.append(("calendar","파두스",pardus,(now,data["calendar"].get("파두스",{}))))
-    tasks += [("calendar",k,calendar,(k,now)) for k in ("PBA","LPBA","KBF","UMB","대대당구","대한체육회","경기도당구연맹")]
+    tasks.append(("calendar","대한체육회",entry_calendar,(now,data["calendar"].get("대한체육회",{}))))
+    tasks += [("calendar",k,calendar,(k,now)) for k in ("PBA","LPBA","KBF","UMB","대대당구","경기도당구연맹")]
     failed = data.setdefault("failedSources", {})
     if retry_failed:
         tasks = [task for task in tasks if task[1] in failed.get(task[0], [])]

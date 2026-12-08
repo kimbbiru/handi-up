@@ -76,7 +76,8 @@ def history_coverage(state, today):
             else:
                 playlists[kind] = "ended" if pages[key] is False else "started"
         channels.append(dict(name=name, playlists=playlists, **counts))
-    return dict(years=years, channels=channels, daily=daily, playlistScan=api.get("lastPlaylistScan"), progress=api.get("historicalProgress", {}))
+    return dict(years=years, channels=channels, daily=daily, awaitingFormat=len(api.get("awaitingFormat", {})),
+                formatReview=api.get("lastFormatReview"), playlistScan=api.get("lastPlaylistScan"), progress=api.get("historicalProgress", {}))
 
 
 def load_state():
@@ -94,7 +95,7 @@ def choose_mode(event, state, report, now):
         return "regular"
     retry_due = any(datetime.fromisoformat(p["until"]) <= now
                     for p in state.get("official", {}).get("cooldowns", {}).values())
-    if event == "schedule" and report.get("lastRegularWindow") != window_start(now, report):
+    if event in ("schedule", "push") and report.get("lastRegularWindow") != window_start(now, report):
         return "regular"
     if retry_due:
         return "resume"
@@ -201,6 +202,12 @@ def main():
         report["coverage"] = history_coverage(state, now.date())
         from history_thumbnails import review_url, second_pass
         historical = js_value((ROOT/"history.js").read_text("utf8"))
+        report["historyMetrics"] = {
+            "total": len(historical),
+            "noViews": sum(row.get("views") is None for row in historical),
+            "noDuration": sum(not row.get("seconds") for row in historical),
+            "previousViews": sum(bool(row.get("viewsStatus")) and row.get("views") is not None for row in historical),
+        }
         reviewable = [row for row in historical if row.get("tagReview") != "manual" and review_url(row)]
         report["thumbnailReview"] = {
             "total": len(reviewable),
@@ -216,7 +223,7 @@ def main():
             state["countedLessonIds"] = sorted(seen)
             atomic(STATE, gzip.compress(packed(state), mtime=0))
             report.setdefault("dedupSince", now.isoformat(timespec="minutes"))
-            if args.mode == "regular":
+            if args.mode == "regular" and not args.partial:
                 report["lastRegularWindow"] = baseline["start"]
         save(report)
 

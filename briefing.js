@@ -272,7 +272,8 @@ function scheduleEvents(data){
  for(const item of board?.items||[]){
   const id=key(item),existing=events.get(id);
   if(!existing && !item.name.includes("3쿠션"))continue;
-  events.set(id,{...item,...existing,entryUrl:item.entryUrl||existing?.entryUrl,entryPortal:item.entryPortal||existing?.entryPortal,entryUntil:item.entryUntil,
+  const audiences=[...new Set([...(item.audiences||[]),...(existing?.audiences||[])])];
+  events.set(id,{...item,...existing,audiences:audiences.length?audiences:undefined,entryDivision:item.entryDivision||existing?.entryDivision,entryUrl:item.entryUrl||existing?.entryUrl,entryPortal:item.entryPortal||existing?.entryPortal,entryUntil:item.entryUntil,
    entryFrom:item.entryFrom,entryDeadline:item.entryDeadline,entryState:item.entryState,entryChecked:board.checked,
    deadlineSource:item.entryUntil ? (item.deadlineSource||item.entryUrl||item.url) : undefined});
  }
@@ -305,6 +306,10 @@ function entryFacts(event){
  const facts=element("dl","entryFacts");
  for(const [label,value] of [["참가 자격",event.eligibility],["참가비",event.fee]]){
   facts.append(element("dt","",label),element("dd","",value||"주최처 요강 확인"));
+ }
+ if(event.entryDivision && event.entryUrl){
+  const source=element("dd");source.append(sourceLink(event.entryDivision+" · 공식 참가 구분 ↗",event.entryUrl));
+  facts.append(element("dt","","참가 구분"),source);
  }
  if(event.entryUntil && /^https?:\/\//i.test(event.deadlineSource||"")){
   const source=element("dd");

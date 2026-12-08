@@ -210,6 +210,9 @@ function card(item) {
   if (item.published) date.dateTime = item.published;
   const views = element("span","",Number.isSafeInteger(item.views) ? "조회수 "+item.views.toLocaleString("ko-KR")+"회" : item.metricsStatus==="noResult" ? "조회수 · 원본 조회 불가" : item.metricsStatus==="missingFields" ? "조회수 미제공" : "조회수 미확인");
   if (Number.isSafeInteger(item.views) && item.viewsChecked) views.title = "조회수 확인 "+item.viewsChecked.slice(0,10);
+  if (Number.isSafeInteger(item.views) && item.viewsStatus){
+    views.append(" (이전 확인값"+(item.viewsChecked?" · "+item.viewsChecked.slice(0,10):"")+")");
+  }
   if (!Number.isSafeInteger(item.views) && item.apiStatsAttempt && item.metricsStatus) {
     const checked=element("time","",item.apiStatsAttempt.slice(0,10).replaceAll("-",".")+" 확인");
     checked.dateTime=item.apiStatsAttempt.slice(0,10);
@@ -413,6 +416,11 @@ function syncDisplay() {
   const interval=6*3600000, offset=23*60000;
   const nextSlot=Math.floor((Date.now()-offset)/interval)*interval+interval+offset;
   $("syncDetail").textContent+=" 다음 정기 예약 "+stamp(nextSlot)+" (한국시간).";
+  if(report?.lastRegularWindow){
+    const slot=nextSlot-interval;
+    const processed=Date.parse(report.lastRegularWindow)===slot;
+    $("syncDetail").textContent+=" "+stamp(slot)+" 정기 구간 · "+(processed?"수집 기록 있음":"수집 기록 대기")+".";
+  }
   if(report?.dedupSince)$("syncDetail").textContent+=" "+stamp(report.dedupSince)+"부터 재수집된 영상 ID는 추가 편수에서 제외합니다.";
   const health=report?.menus?.lessons;
   $("lessonHealth").textContent = collectionHealth(health,6);
@@ -455,6 +463,12 @@ function syncDisplay() {
         messages.push(element("p","","검색 결과가 많은 달의 일별 검색 (검색어·날짜 기준) · 종료 "+coverage.daily.done+"/"+coverage.daily.total+"건 · 진행 "+coverage.daily.started+"건"));
         if(progress.lastDaily)messages.push(element("p","","최근 일별 검색 · "+progress.lastDaily.day+" · "+progress.lastDaily.query+" · "+stamp(progress.lastDaily.checked)));
       }
+      if(Number.isInteger(coverage.awaitingFormat)){
+        const last=coverage.formatReview;
+        messages.push(element("p","","숏폼·롱폼 판정 대기 "+coverage.awaitingFormat+"편"+(last?" · 최근 재조회 "+last.checked+" · "+last.examined+"편 중 형식 확인 "+last.resolved+"편":"")));
+      }
+      const metrics=report.historyMetrics;
+      if(metrics)messages.push(element("p","","과거 레슨 "+metrics.total.toLocaleString("ko-KR")+"편 · 조회수 미확인 "+metrics.noViews+"편 · 길이 미확인 "+metrics.noDuration+"편 · 이전 조회수 표시 "+metrics.previousViews+"편"));
       const review=report.thumbnailReview;
       if(review)messages.push(element("p","","과거 레슨 썸네일 문자 검토 · 1차 완료 "+review.reviewed.toLocaleString("ko-KR")+"편 · 1차 대기 "+(review.total-review.reviewed).toLocaleString("ko-KR")+"편 · 재검토 대기 "+review.retry.toLocaleString("ko-KR")+"편"));
       if(progress.lastRead){

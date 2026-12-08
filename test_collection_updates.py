@@ -22,6 +22,48 @@ class CollectionUpdatesTest(unittest.TestCase):
         for minute, expected in [(22,"03:17"),(23,"09:23")]:
             self.assertIn(expected,updates.window_start(datetime.fromisoformat(f"2026-12-08T09:{minute}+09:00"),report))
 
+    def test_push_recovers_an_overdue_regular_window_only_once(self):
+        now=datetime.fromisoformat("2026-12-09T03:25+09:00")
+        report={"lastRegularWindow":"2026-12-08T21:17+09:00"}
+        self.assertEqual(updates.choose_mode("push",{},report,now),"regular")
+        report["lastRegularWindow"]=updates.window_start(now)
+        self.assertEqual(updates.choose_mode("push",{},report,now),"publish")
+
+    def test_pre_extension_standard_videos_and_unknown_modern_formats(self):
+        self.assertEqual(api.lesson_format("",61,date(2024,10,14)),"long")
+        self.assertEqual(api.lesson_format("",60,date(2024,10,14)),"")
+        self.assertEqual(api.lesson_format("",180,date(2024,10,15)),"")
+        self.assertEqual(api.lesson_format("short",80,date(2024,10,15)),"short")
+
+    def test_saved_format_backlog_is_rechecked_in_batches(self):
+        first,second="aaa12345678","bbb12345678"
+        state={"official":{"awaitingFormat":{first:"old",second:"old"}}, "pending":{}}
+        library={}
+        def response(_,endpoint,**params):
+            if endpoint=="playlistItems":
+                return {"items":[]}
+            self.assertEqual(endpoint,"videos")
+            return {"items":[{"id":vid,"snippet":{"publishedAt":"2020-06-01T00:00:00Z",
+                              "title":"3쿠션 레슨","channelTitle":"당구","channelId":"old"},
+                              "status":{"privacyStatus":"public"},"contentDetails":{"duration":duration},
+                              "statistics":{"viewCount":"0"}} for vid,duration in [(first,"PT2M"),(second,"PT30S")]]}
+        with patch.object(api,"get",side_effect=response) as calls:
+            for _ in range(2):
+                api.run("test",state,library,{},set(),date(2016,12,9),date(2026,12,9),lambda *_:True,[],lambda:None,discover_recent=False)
+            self.assertEqual(sum(call.args[1]=="videos" for call in calls.call_args_list),1)
+        self.assertEqual(library[first]["format"],"long")
+        self.assertEqual(set(state["official"]["awaitingFormat"]),{second})
+        self.assertEqual(state["official"]["lastFormatReview"]["resolved"],1)
+
+    def test_official_division_requires_matching_event_name(self):
+        from briefing import attach_entry_division
+        row={"name":"도쿄 오픈"}
+        html="<th>대회명</th><td>다른 오픈(전문체육)</td>"
+        attach_entry_division(row,html)
+        self.assertNotIn("audiences",row)
+        attach_entry_division(row,html.replace("다른","도쿄"))
+        self.assertEqual(row["audiences"],["선수 출전"])
+
     def test_dense_month_splits_into_days_including_leap_day(self):
         dense={"search/2024/q":True,"search/2024/q/02":True}
         jobs=api.historical_search_jobs(date(2024,2,28),date(2024,3,1),["q"],dense)
@@ -188,6 +230,10 @@ class CollectionUpdatesTest(unittest.TestCase):
             api.refresh_metrics(hidden, {"a":item}, {}, date(2026,12,day))
         self.assertEqual(calls, ["a","a"])
         self.assertEqual((item["views"],item["viewsChecked"]), (0,"2026-08-01"))
+        self.assertEqual(item["viewsStatus"],"previous")
+        api.refresh_metrics(lambda *a,**kw:{"items":[{"id":"a","statistics":{"viewCount":"0"}}]},
+                            {"a":item},{},date(2026,12,10))
+        self.assertNotIn("viewsStatus",item)
 
     def test_backfill_shot_aliases_without_overwriting_ocr_or_manual_tags(self):
         import collect

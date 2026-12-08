@@ -208,6 +208,15 @@ def historical_search_jobs(lower, upper, queries, dense):
                                 day += timedelta(days=1)
 
 
+def lesson_format(verified, seconds, published):
+    # Before three-minute Shorts, clips longer than a minute were standard videos.
+    if verified:
+        return verified
+    if seconds > 180 or (seconds > 60 and published < date(2024,10,15)):
+        return "long"
+    return ""
+
+
 def refresh_metrics(request, library, base, upper):
     stale = (upper - timedelta(days=27)).isoformat()
     rows = dict(library)
@@ -224,6 +233,7 @@ def refresh_metrics(request, library, base, upper):
         batch = {r["id"]: r for r in candidates[i:i + 50]}
         data = request("videos", part="snippet,statistics,contentDetails", id=",".join(batch))
         returned = {item["id"] for item in data.get("items", [])}
+        confirmed_views = set()
         for item in data.get("items", []):
             row = batch[item["id"]]
             row.pop("metricsStatus", None)
@@ -234,19 +244,24 @@ def refresh_metrics(request, library, base, upper):
             seconds = duration(item.get("contentDetails", {}).get("duration", ""))
             if views is not None:
                 row.update(views=int(views), viewsChecked=upper.isoformat())
+                confirmed_views.add(row["id"])
             if seconds:
                 row["seconds"] = seconds
         for row in batch.values():
             row["apiStatsAttempt"] = upper.isoformat()
+            if row.get("views") is not None and row["id"] not in confirmed_views:
+                row["viewsStatus"] = "previous"
+            else:
+                row.pop("viewsStatus", None)
             if incomplete(row):
                 row["metricsStatus"] = "missingFields" if row["id"] in returned else "noResult"
             # The app merges overlapping entries. Keep both persisted copies consistent.
             if row["id"] in base and row["id"] in library:
                 other = library[row["id"]]
-                for field in ("views","seconds","viewsChecked","apiStatsAttempt","metricsStatus"):
+                for field in ("views","seconds","viewsChecked","apiStatsAttempt","metricsStatus","viewsStatus"):
                     if field in row:
                         other[field] = row[field]
-                    elif field == "metricsStatus":
+                    elif field in ("metricsStatus","viewsStatus"):
                         other.pop(field, None)
 
 
@@ -270,6 +285,19 @@ def run(key, state, library, base, rejected, lower, upper, relevant, queries, sa
             if form or vid not in unresolved:
                 pending[vid] = form or pending.get(vid, "")
 
+    format_checks = api.setdefault("formatChecks", {})
+    retry_date = (upper - timedelta(days=7)).isoformat()
+    for vid in list(unresolved):
+        if vid in known or vid in rejected:
+            unresolved.pop(vid)
+            format_checks.pop(vid, None)
+    retry_ids = {vid for vid in sorted(unresolved, key=lambda vid:format_checks.get(vid,""))[:50]
+                 if format_checks.get(vid,"") <= retry_date}
+    for vid in sorted(retry_ids):
+        pending.setdefault(vid, "")
+    reviewed_again = set()
+    resolved_again = set()
+
     def details():
         ids = list(pending)[:50]
         if not ids:
@@ -285,7 +313,7 @@ def run(key, state, library, base, rejected, lower, upper, relevant, queries, sa
                 continue
             channels[snippet["channelId"]] = channel
             seconds = duration(item["contentDetails"]["duration"])
-            form = pending[vid] or ("long" if seconds > 180 else "")
+            form = lesson_format(pending[vid], seconds, day)
             if not form or not seconds:
                 unresolved[vid] = snippet["channelId"]
                 continue
@@ -301,7 +329,18 @@ def run(key, state, library, base, rejected, lower, upper, relevant, queries, sa
             library[vid] = row
             known.add(vid)
             unresolved.pop(vid, None)
+        retried = retry_ids.intersection(ids)
+        if retried:
+            reviewed_again.update(retried)
+            resolved_again.update(retried.intersection(known))
+            api["lastFormatReview"] = dict(checked=upper.isoformat(), examined=len(reviewed_again), resolved=len(resolved_again))
         for vid in ids:
+            if vid in rejected:
+                unresolved.pop(vid, None)
+            if vid in unresolved:
+                format_checks[vid] = upper.isoformat()
+            else:
+                format_checks.pop(vid, None)
             pending.pop(vid, None)
 
     def page(task, endpoint, params, form):
