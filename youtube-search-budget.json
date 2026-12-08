@@ -1,1 +1,1 @@
-{"reason": "rateLimitExceeded", "since": "2026-12-08T11:07:14.625631+09:00", "until": "2026-12-08T12:07:14.625631+09:00", "attempts": 3, "day": "2026-12-07", "used": 0, "historical": 0}
+{"reason": "rateLimitExceeded", "since": "2026-12-08T11:07:14.625631+09:00", "until": "2026-12-08T12:07:14.625631+09:00", "attempts": 3, "day": "2026-12-07", "used": 1, "historical": 0, "owner": "da4fbd84b3284b63a04fe821299f3efb", "leaseUntil": "2026-12-08T03:09:07.172596+00:00", "nextCall": "2026-12-08T03:07:39.172596+00:00"}
