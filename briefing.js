@@ -443,7 +443,10 @@ function scheduleView(data,out){
  for(const mode of ["달력","목록"])modes.append(button(mode,"chip",()=>{infoState.scheduleMode=mode;showBriefing("schedule");},infoState.scheduleMode===mode));
  const openToggle=button("지금 신청 가능","chip openOnly",()=>{
   infoState.openOnly=!infoState.openOnly;
-  if(infoState.openOnly){infoState.scheduleMode="목록";infoState.period="진행·예정";}
+  if(infoState.openOnly){
+   if(infoState.scheduleMode!=="달력" || !infoState.day)infoState.scheduleMode="목록";
+   infoState.period="진행·예정";
+  }
   showBriefing("schedule");
  },infoState.openOnly);
  const switches=element("div","scheduleSwitches");switches.append(modes,openToggle);out.append(switches);
@@ -479,7 +482,7 @@ function scheduleView(data,out){
     && matchesScheduleSearch(e,terms);
   }).sort((a,b)=>infoState.openOnly?(a.entryDeadline||a.entryUntil||"9999").localeCompare(b.entryDeadline||b.entryUntil||"9999"):!isCalendar&&infoState.period==="지난 대회"?b.start.localeCompare(a.start):a.start.localeCompare(b.start));
   summaryLine.hidden=!infoState.openOnly;
-  summaryLine.textContent="신청 가능 "+selected.length+"개"+(isCalendar?"":" · 마감 빠른 순")+" · 한국시간";
+  summaryLine.textContent="신청 가능 "+selected.length+"개"+(isCalendar?" · 전체 기간":" · 마감 빠른 순")+" · 한국시간";
   if(isCalendar){monthCalendar(list,selected,today);return;}
   list.replaceChildren();
   for(const e of selected){

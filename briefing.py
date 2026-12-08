@@ -16,7 +16,7 @@ from urllib.parse import urljoin, urlsplit
 from urllib.request import Request, urlopen
 from xml.etree import ElementTree
 from pardus_posters import PosterReader, public_image
-from tournament_notices import refresh_notices, link_calendar_sources
+from tournament_notices import add_title_handicap, refresh_notices, link_calendar_sources
 
 ROOT = Path(__file__).resolve().parent
 FILE = ROOT / "briefing-data.js"
@@ -451,6 +451,8 @@ def pardus(now,previous):
             dated[row["postId"]]=dict(row)
     feed=apply_reviewed_editions(dict(checked=now,items=list(dated.values()),notices=list(notices.values())))
     result=refresh_notices(feed,previous,posters)
+    for row in result["items"]:
+        add_title_handicap(row)
     result["latestPostId"]=max(seen_posts|{last_id}) if listing_ok else last_id
     reposts=sum(len(r.get("repostIds", [])) for r in result["items"])
     pending=sum(bool(r.get("deadlineCheck")) for r in result["items"]+result["notices"])

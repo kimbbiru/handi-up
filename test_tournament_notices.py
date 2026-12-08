@@ -1,7 +1,7 @@
 import unittest
 from datetime import date
 
-from tournament_notices import Bulletin, facts_in_text, link_calendar_sources, merge_editions, refresh_notices
+from tournament_notices import Bulletin, add_title_handicap, facts_in_text, link_calendar_sources, merge_editions, refresh_notices
 
 NOW = "2026-12-08T12:00:00+09:00"
 DAY = "2026-12-27"
@@ -88,3 +88,23 @@ class TournamentRefreshTest(unittest.TestCase):
         self.assertEqual(a["calendarMatch"], b["name"])
         self.assertEqual(a["deadlineSource"], RULES)
 
+
+class TitleHandicapTest(unittest.TestCase):
+    def test_title_limit_with_unclear_basis_is_display_only(self):
+        row={"name":"JMB배 24점이하 3쿠션당구대회 48강"}
+        add_title_handicap(row)
+        self.assertIn("24점 이하",row["eligibility"])
+        self.assertNotIn("individual",row)
+        self.assertNotIn("team",row)
+
+    def test_explicit_basis_and_source_precedence(self):
+        for title, key, bounds in [("합산 핸디 52점 이하", "team", {"max":52}),
+                                   ("20점 이상 개인전", "individual", {"min":20})]:
+            row={"name":title}
+            add_title_handicap(row)
+            self.assertEqual(row[key],bounds)
+        for row in [{"name":"23~28점 이하 개인전"}, {"name":"24점 이하 개인전","eligibility":"주최 측 개정 요강"},
+                    {"name":"24점 이하 18점 이상 개인전"}]:
+            before=dict(row)
+            add_title_handicap(row)
+            self.assertEqual(row,before)

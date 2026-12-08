@@ -124,7 +124,7 @@ const tournamentFeed = (() => {
   }
 
   function newest(a,b) {
-    return Number(b.info.isMatch)-Number(a.info.isMatch) || b.info.at-a.info.at || a.row.id.localeCompare(b.row.id);
+    return b.info.at-a.info.at || Number(b.info.isMatch)-Number(a.info.isMatch) || a.row.id.localeCompare(b.row.id);
   }
 
   function matchCard(row, live, info) {
@@ -148,13 +148,14 @@ const tournamentFeed = (() => {
     return link;
   }
 
-  function draw(error=false) {
+  const readFailed={};
+  function draw(error=readFailed[active]) {
     if (!active) return;
     const live = active==="live", data = cached[active], expired = live && stale(data);
     const warnings = data?.errors || [];
     $("broadcastStatus").textContent = data
       ? (expired ? "중계 상태 갱신 대기" : live ? "중계 확인" : "다시보기 갱신") + " · "+time(data.checked)+" (한국시간)"
-        +(error ? " · 최신 목록을 불러오지 못했습니다." : warnings.length ? " · 일부 출처 확인 지연" : "")
+        +(error ? (live?" · 최신 목록을 불러오지 못했습니다.":" · 저장된 다시보기 목록 표시") : warnings.length ? " · 일부 출처 확인 지연" : "")
         +" · "+collectionHealth(data.health,1)
       : error ? "영상 목록을 불러오지 못했습니다." : "영상 목록을 확인하고 있습니다.";
     const query = queries[active].trim();
@@ -233,6 +234,25 @@ const tournamentFeed = (() => {
     $("broadcastGroups").replaceChildren(...sections);
   }
 
+  const replayCacheName="handiup-replays-"+new URL("./",location.href).pathname;
+  const replayCacheKey=new URL("broadcast-archive.json",location.href).href;
+  async function savedReplays(){
+    if(!("caches" in window))return;
+    const response=await (await caches.open(replayCacheName)).match(replayCacheKey);
+    if(response)return response.json();
+  }
+  function validFeed(data){
+    return Array.isArray(data?.items) && Number.isFinite(Date.parse(data.checked));
+  }
+  async function keepReplays(data){
+    if(!("caches" in window))return;
+    const cache=await caches.open(replayCacheName);
+    const prior=await cache.match(replayCacheKey);
+    if(prior && Date.parse(prior.headers.get("Last-Modified"))>=Date.parse(data.checked))return;
+    await cache.put(replayCacheKey,new Response(JSON.stringify(data),{headers:{
+      "Content-Type":"application/json","Last-Modified":new Date(data.checked).toUTCString()
+    }}));
+  }
   async function refresh(force=false) {
     const mode=active;
     if (!mode || document.hidden || busy[mode]) return;
@@ -249,7 +269,7 @@ const tournamentFeed = (() => {
         }
         if(!response.ok) throw Error("feed");
         const data=await response.json();
-        if(!Array.isArray(data.items)||!Number.isFinite(Date.parse(data.checked))) throw Error("feed");
+        if(!validFeed(data)) throw Error("feed");
         if(!cached[mode] || Date.parse(data.checked)>=Date.parse(cached[mode].checked)) cached[mode]=data;
       };
       // A raw branch URL can keep pointing to an older commit at the CDN.
@@ -262,12 +282,21 @@ const tournamentFeed = (() => {
       }
       const results=await Promise.allSettled(feeds);
       if(results.every(result=>result.status==="rejected")) throw Error("feed");
-      lastRead[mode]=Date.now(); if(active===mode) draw();
+      readFailed[mode]=false;lastRead[mode]=Date.now(); if(active===mode) draw();
+      if(!live)await keepReplays(cached[mode]).catch(()=>{});
     } catch {
+      readFailed[mode]=true;
       if (!live && !cached[mode]) {
         try {
-          const response=await fetch("broadcast-archive.json");
-          if(response.ok) cached[mode]=await response.json();
+          const saved=await savedReplays().catch(()=>null);
+          if(validFeed(saved))cached[mode]=saved;
+          else{
+            const response=await fetch("broadcast-archive.json");
+            if(response.ok){
+              const seed=await response.json();
+              if(validFeed(seed))cached[mode]=seed;
+            }
+          }
         } catch { /* The seed is optional when offline. */ }
       }
       if(active===mode) draw(true);
@@ -295,6 +324,7 @@ const tournamentFeed = (() => {
     }
     filters();draw();refresh(true);
   }
+  window.addEventListener("online",()=>refresh(true));
   setInterval(()=>refresh(),15000);
   document.addEventListener("visibilitychange",()=>{if(!document.hidden)refresh(true);});
   return {open};

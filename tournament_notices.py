@@ -379,6 +379,28 @@ def refresh_notices(feed, previous, posters, sources=None):
     return merge_editions(feed["checked"], rows, old_by_id)
 
 
+def add_title_handicap(row):
+    if row.get("eligibility") or any(row.get(k) for k in ("individual", "team", "women")):
+        return
+    title = row.get("name", "")
+    limits = set(re.findall(r"(?<![\d.])(\d{1,3})\s*점\s*(이하|이상)", title))
+    if len(limits) != 1 or re.search(r"\d\s*점?\s*[~～–-]\s*\d|득점|하이런|애버리지|상금\s*\d+\s*점", title):
+        return
+    score, direction = limits.pop()
+    # Only a named handicap basis is safe to use for an automatic eligibility match.
+    prefix = r"(?:팀\s*합산|합산(?:\s*핸디)?)"
+    suffix = re.escape(score) + r"\s*점\s*" + direction
+    if re.search(prefix + r"\s*[:：]?\s*" + suffix, title):
+        group, label = "team", "팀 합산 핸디"
+    elif re.search(r"개인(?:\s*핸디|전)\s*[:：]?\s*" + suffix, title) or re.search(suffix+r"\s*개인전",title):
+        group, label = "individual", "개인 핸디"
+    else:
+        row["eligibility"] = "공고 제목 기준 " + score + "점 " + direction + " · 개인·팀 적용 기준은 요강 확인"
+        return
+    row[group] = {"max" if direction == "이하" else "min": int(score)}
+    row["eligibility"] = label + " " + score + "점 " + direction
+
+
 def merge_editions(checked, rows, old_by_id):
     merged = []
     # Prefer an existing bookmarked identity; on a first run start with dated records.
