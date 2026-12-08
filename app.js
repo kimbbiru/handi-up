@@ -274,6 +274,7 @@ function render() {
   tournamentFeed.open(broadcast ? (route==="live" ? "live" : "archive") : "");
   if (broadcast) { document.querySelector(".hero").hidden = true; return; }
   if (brief) {
+    $("briefHealth").textContent = collectionHealth(window.HANDI_UPDATES?.menus?.[route],route==="social"?1:6);
     document.querySelector(".hero").hidden = true;
     showBriefing(route);
     return;
@@ -413,16 +414,23 @@ window.addEventListener("storage",event => {
 });
 $("year").onchange = () => { selection.year=$("year").value; render(); };
 const stamp = value => new Intl.DateTimeFormat("ko-KR",{timeZone:"Asia/Seoul",month:"short",day:"numeric",hour:"2-digit",minute:"2-digit",hour12:false}).format(new Date(value));
+function collectionHealth(info,hours) {
+  const display = value => value ? stamp(value) : "기록 대기";
+  const overdue = Date.now()-Date.parse(info?.scheduled || info?.since) > hours*2*3600000;
+  return "마지막 예약 실행 "+display(info?.scheduled)+" · 전체 출처 수집 성공 "+display(info?.success)
+    +(info?.partial ? " · 최근 수집 일부 지연" : "")+(overdue ? " · 예약 실행 지연" : "");
+}
 function syncDisplay() {
   const report = window.HANDI_UPDATES;
   const rows = report?.windows || [];
   const latest = rows[0];
   const count = n => "+" + n.toLocaleString("ko-KR") + "편";
   $("syncLine").textContent = latest ? stamp(latest.start)+" 구간 · 숏폼 "+count(latest.short)+" · 롱폼 "+count(latest.long) : "아직 집계된 기록이 없습니다.";
-  $("syncDetail").textContent = "정기 수집은 한국시간 03:17 · 09:17 · 15:17 · 21:17입니다. 같은 구간의 자동 재개분도 합산합니다.";
+  $("syncDetail").textContent = "정기 수집은 한국시간 03:23 · 09:23 · 15:23 · 21:23입니다. 같은 6시간 구간의 재개분도 합산합니다.";
+  $("lessonHealth").textContent = collectionHealth(report?.menus?.lessons,6);
   const scope = {search:"영상 검색", data:"영상·채널 정보", html:"원본 페이지"};
   $("retryStatus").textContent = (report?.pauses || []).map(p=>
-    scope[p.scope]+" 호출 제한 · "+stamp(p.until)+" 이후 저장 지점부터 자동 재시도"
+    scope[p.scope]+" 대기 ("+p.reason+") · "+stamp(p.until)+" 이후 수집 실행에서 재시도"
   ).join(" / ");
   const labels = {checked:"확인 완료", limited:"호출 제한", partial:"일부 확인", initial:"초기 자료 포함"};
   $("updateRows").replaceChildren(...rows.map(entry=>{

@@ -22,7 +22,8 @@ CHANNELS = {
 }
 DISABILITY = "장애인당구대회"
 SOOP = "https://billiards.sooplive.com"
-EVENT_WORD = re.compile(r"챔피언십|챔피언쉽|선수권|체육대회|당구대회|3쿠션\s*대회|월드컵|팀리그|투어|장애인체전|서바이벌|Festival|그랑프리", re.I)
+TEAM_LEAGUE = re.compile(r"팀\s*리그|team[\s-]*league",re.I)
+EVENT_WORD = re.compile(r"챔피언십|챔피언쉽|선수권|체육대회|당구대회|3쿠션\s*대회|월드컵|팀\s*리그|team[\s-]*league|투어|장애인체전|서바이벌|Festival|그랑프리", re.I)
 EXCLUDE = re.compile(r"기자회견|인터뷰|기자단|예고편|하이라이트 예고|개회식|폐회식|레슨|시상식|스누커|포켓볼|9볼|10볼|예술구", re.I)
 MATCH = re.compile(r"\bvs\.?\s|결승|\d+강|예선|하이라이트|다시보기|경기|세트|준결|테이블|풀매치", re.I)
 ID = re.compile(r"[A-Za-z0-9_-]{11}")
@@ -99,6 +100,8 @@ def leagues(event, title, owner):
     text = event + " " + title
     if re.search(r"장애인|장애인체전|전국장애", text):
         return ["장애인"]
+    if TEAM_LEAGUE.search(text) and re.search(r"(?<![a-z])PBA",text,re.I):
+        return ["PBA 팀리그"]
     if "PBA" in text.upper():
         match_title = re.sub(r"\[[^\]]*\]", "", title).upper()
         if re.search(r"(?<!L)PBA", match_title) and "LPBA" not in match_title:
@@ -202,6 +205,10 @@ def collect(mode, previous=None):
     live = mode == "live"
     previous = previous or {}
     rows = {} if live else {r["id"]:r for r in previous.get("items",[])}
+    for row in rows.values():
+        title = row.get("title","")
+        if TEAM_LEAGUE.search(row["event"]+" "+title) and leagues(row["event"],title,row.get("source","")) == ["PBA 팀리그"]:
+            row["leagues"] = ["PBA 팀리그"]
     errors = []
     def attempt(label, fn, *args):
         try:

@@ -1,5 +1,6 @@
 """Collect public YouTube metadata in batches. Store page cursors between Actions runs."""
 import json
+import os
 import re
 import time
 from calendar import monthrange
@@ -11,9 +12,11 @@ from urllib.parse import urlencode, urlparse
 from urllib.request import Request, urlopen
 
 import collect as c
+from search_budget import HISTORY_RUN_LIMIT, SearchLedger, SearchWait
 
 
 LIMITS = {"quotaExceeded", "dailyLimitExceeded", "rateLimitExceeded", "userRateLimitExceeded", "429"}
+SEARCH_WAITS = LIMITS | {"searchBusy", "searchBudget", "searchLedger"}
 
 
 class ApiError(Exception):
@@ -40,19 +43,30 @@ def resume_time(reason, header, attempts, now):
 
 def with_checkpoint(key, api):
     pauses = api.setdefault("cooldowns", {})
+    ledger = SearchLedger() if os.environ.get("SHARED_YOUTUBE_SEARCH") == "1" else None
 
-    def request(endpoint, **params):
+    def request(endpoint, *, historical=False, **params):
         group = "search" if endpoint == "search" else "data"
         now = datetime.now(c.KST)
         wait = pauses.get(group)
-        if wait and now < datetime.fromisoformat(wait["until"]):
+        if wait and now < datetime.fromisoformat(wait["until"]) and not (
+                group == "search" and wait["reason"] == "searchBudget" and not historical):
             raise ApiError(wait["reason"])
         try:
-            result = get(key, endpoint, **params)
+            if group == "search" and ledger:
+                def delay(exc, attempts):
+                    if isinstance(exc, ApiError) and str(exc) in LIMITS:
+                        return resume_time(str(exc),exc.retry_after,attempts,datetime.now(c.KST))
+                result = ledger.call(lambda: get(key,endpoint,**params), historical, wait, delay)
+            else:
+                result = get(key, endpoint, **params)
+        except SearchWait as exc:
+            pauses[group] = dict(reason=str(exc), since=now.isoformat(), until=exc.until)
+            raise ApiError(str(exc)) from exc
         except ApiError as exc:
             reason = str(exc)
             if reason in LIMITS:
-                tries = wait["attempts"] + 1 if wait else 1
+                tries = wait.get("attempts",0) + 1 if wait else 1
                 until = resume_time(reason, exc.retry_after, tries, now)
                 pauses[group] = dict(reason=reason, since=now.isoformat(), until=until.isoformat(), attempts=tries)
             raise
@@ -237,11 +251,22 @@ def run(key, state, library, base, rejected, lower, upper, relevant, queries, sa
 
     def search_page(job):
         task, query, start, end = job
-        page(task, "search", dict(part="snippet", type="video", q=query, order="date",
+        page(task, "search", dict(historical=True, part="snippet", type="video", q=query, order="date",
              publishedAfter=start.isoformat()+"T00:00:00+09:00",
              publishedBefore=(end+timedelta(days=1)).isoformat()+"T00:00:00+09:00"), "")
 
+    try:
+        recent_uploads()
+        while pending:
+            details()
+    except ApiError as exc:
+        if str(exc) not in LIMITS:
+            raise
+        print("Recent upload check paused:", str(exc))
+    finally:
+        save()
     search_quota = True
+    searches = 0
     try:
         if discover_recent:
             recent = api.setdefault("recentSearch", {})
@@ -263,23 +288,21 @@ def run(key, state, library, base, rejected, lower, upper, relevant, queries, sa
                         progress.pop("start")
                         pages.pop(task)
                         break
-        searches = 0
         for job in search_jobs():
             if pages.get(job[0]) is not False:
                 search_page(job)
                 searches += 1
-                if searches == 6:
+                if searches >= HISTORY_RUN_LIMIT:
                     break
     except ApiError as exc:
-        if str(exc) not in LIMITS:
+        if str(exc) not in SEARCH_WAITS:
             raise
         search_quota = False
-        print("Search quota reached, retaining search cursors.")
+        print("Search paused, retaining search cursors:", str(exc))
     finally:
         save()
     try:
         refresh_metrics(request, library, base, upper)
-        recent_uploads()
         deadline = time.monotonic() + 3600
         iterations = 0
         while time.monotonic() < deadline:
@@ -293,9 +316,10 @@ def run(key, state, library, base, rejected, lower, upper, relevant, queries, sa
                     if pending:
                         details()
                     discovery = next((job for job in search_jobs() if pages.get(job[0]) is not False), None)
-                    if not search_quota or not discovery:
+                    if not search_quota or not discovery or searches >= HISTORY_RUN_LIMIT:
                         break
                     search_page(discovery)
+                    searches += 1
                     continue
                 playlist, form = min(jobs, key=lambda job: (not job[1], page_counts.get(job[0], 0)))
                 page(playlist, "playlistItems", dict(part="snippet", playlistId=playlist), form)
@@ -304,7 +328,7 @@ def run(key, state, library, base, rejected, lower, upper, relevant, queries, sa
                 save()
                 print("Upload scan", iterations, "pages/batches;", len(library), "lessons", flush=True)
     except ApiError as exc:
-        if str(exc) not in LIMITS:
+        if str(exc) not in SEARCH_WAITS:
             raise
         print("Official API paused:", str(exc))
     finally:

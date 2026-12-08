@@ -1,7 +1,7 @@
 name: Tournament replays and live coverage
 on:
   schedule:
-    - cron: '11 * * * *'
+    - cron: '13 * * * *'
   workflow_dispatch:
   push:
     branches: [main]
@@ -9,6 +9,7 @@ on:
       - broadcasts.py
       - collect.py
       - youtube_history_api.py
+      - search_budget.py
       - broadcast_feed.py
       - broadcast-seed.json.gz
       - .github/workflows/broadcasts.yml
@@ -32,5 +33,6 @@ jobs:
       - name: Check sources and publish feed
         env:
           GH_TOKEN: ${{ github.token }}
+          SHARED_YOUTUBE_SEARCH: '1'
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
         run: python3 broadcast_feed.py "${{ matrix.mode }}"

@@ -1,9 +1,9 @@
 name: Collect lessons and publish the archive
 on:
   schedule:
-    - cron: '17 */6 * * *'
-    - cron: '2,32 * * * *'
-    - cron: '41 * * * *'
+    - cron: '23 */6 * * *'
+    - cron: '9,39 * * * *'
+    - cron: '47 * * * *'
   workflow_dispatch:
     inputs:
       social_only:
@@ -33,7 +33,7 @@ jobs:
           fetch-depth: 2
       - id: plan
         env:
-          HOURLY_SOCIAL: ${{ github.event.schedule == '41 * * * *' || inputs.social_only }}
+          HOURLY_SOCIAL: ${{ github.event.schedule == '47 * * * *' || inputs.social_only }}
         run: |
           social=false
           if [[ "$HOURLY_SOCIAL" == "true" ]]; then
@@ -63,11 +63,12 @@ jobs:
         with:
           ref: main
       - name: Snapshot catalogue before collection
-        if: env.MODE != 'social'
-        run: python3 collection_updates.py begin --snapshot "$RUNNER_TEMP/catalogue.json"
+        run: |
+          date -u +%Y-%m-%dT%H:%M:00Z > "$RUNNER_TEMP/collection-start"
+          if [ "$MODE" != social ]; then python3 collection_updates.py begin --snapshot "$RUNNER_TEMP/catalogue.json"; fi
       - name: Check tournament poster date and fee rules
         if: env.MODE != 'social'
-        run: python3 -m unittest test_pardus_posters test_tournament_notices test_collection_updates
+        run: python3 -m unittest test_pardus_posters test_tournament_notices test_collection_updates test_search_budget
       - name: Install lesson and tournament poster OCR
         if: env.MODE == 'regular'
         run: sudo apt-get update -qq && sudo apt-get install -y tesseract-ocr tesseract-ocr-kor tesseract-ocr-eng python3-pil poppler-utils
@@ -77,6 +78,8 @@ jobs:
         continue-on-error: true
         env:
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          SHARED_YOUTUBE_SEARCH: '1'
         run: |
           if [ "$MODE" = publish ]; then
             python3 lesson_history.py --metrics-only
@@ -101,8 +104,16 @@ jobs:
         continue-on-error: true
         run: /usr/bin/python3 briefing.py
       - name: Collect public billiards social posts
+        id: social
+        continue-on-error: true
         if: needs.plan.outputs.social == 'true'
         run: python3 social.py
+      - name: Record scheduled and successful collection by menu
+        env:
+          HISTORY: ${{ steps.history.outcome }}
+          BRIEFING: ${{ steps.briefing.outcome }}
+          SOCIAL: ${{ steps.social.outcome }}
+        run: python3 collection_updates.py health --event "$GITHUB_EVENT_NAME" --mode "$MODE" --started "$(cat "$RUNNER_TEMP/collection-start")"
       - name: Save verified records and collection progress
         run: |
           git add -- archive.js history.js history-state.json.gz collection-updates.js thumbs/ briefing-data.js social-data.js pardus-poster-cache.json
@@ -128,6 +139,7 @@ jobs:
       pages_artifact: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
       history_result: ${{ steps.history.outcome }}
       briefing_result: ${{ steps.briefing.outcome }}
+      social_result: ${{ steps.social.outcome }}
   deploy:
     needs: build
     runs-on: ubuntu-latest
@@ -143,5 +155,5 @@ jobs:
         with:
           artifact_name: ${{ needs.build.outputs.pages_artifact }}
       - name: Report incomplete source checks
-        if: needs.build.outputs.history_result == 'failure' || needs.build.outputs.briefing_result == 'failure'
+        if: needs.build.outputs.history_result == 'failure' || needs.build.outputs.briefing_result == 'failure' || needs.build.outputs.social_result == 'failure'
         run: exit 2

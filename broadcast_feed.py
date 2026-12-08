@@ -73,8 +73,20 @@ def main(mode):
     ensure_branch()
     filename = "broadcast-"+mode+".json"
     old = previous(filename)
-    if mode == "archive":
+    started = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    def collect():
         data = broadcasts.collect(mode,old)
+        health = dict(old.get("health",{}))
+        health.setdefault("since",started)
+        health.update(checked=data["checked"], partial=bool(data["errors"]))
+        if os.environ.get("GITHUB_EVENT_NAME") == "schedule":
+            health["scheduled"] = started
+        if not data["errors"]:
+            health["success"] = data["checked"]
+        data["health"] = health
+        return data
+    if mode == "archive":
+        data = collect()
         publish(filename,data)
         print("Replay archive:",len(data["items"]),"source warnings:",data["errors"])
         return
@@ -88,7 +100,7 @@ def main(mode):
     while time.monotonic() < deadline:
         start = time.monotonic()
         try:
-            data = broadcasts.collect("live",old)
+            data = collect()
             if data["items"] != old.get("items") or data["errors"] != old.get("errors") or start >= heartbeat:
                 publish(filename,data)
                 print(data["checked"],len(data["items"]),"live; source warnings:",data["errors"],flush=True)

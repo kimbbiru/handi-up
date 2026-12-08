@@ -2,6 +2,7 @@
 import argparse
 import gzip
 import json
+import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -75,9 +76,37 @@ def save(report):
     temp.replace(REPORT)
 
 
+def record_health(report, event, mode, started):
+    menus = report.setdefault("menus", {})
+    def record(name, ok):
+        info = menus.setdefault(name, {"since": started.isoformat()})
+        info.update(checked=started.isoformat(), partial=not ok)
+        if event == "schedule":
+            info["scheduled"] = started.isoformat()
+        if ok:
+            info["success"] = started.isoformat()
+
+    def fresh(source):
+        checked = source.get("checked")
+        return checked and datetime.fromisoformat(checked) >= started
+
+    if mode in ("regular","resume"):
+        record("lessons",os.getenv("HISTORY")=="success" and not report.get("pauses"))
+    if mode == "regular":
+        data = js_value((ROOT/"briefing-data.js").read_text("utf8"))
+        for name, key in (("news","news"),("ranking","ranks"),("schedule","calendar")):
+            sources = data.get(key,{})
+            record(name,os.getenv("BRIEFING")=="success" and sources and all(fresh(v) for v in sources.values()))
+    if os.getenv("SOCIAL") in ("failure","success"):
+        feeds = js_value((ROOT/"social-data.js").read_text("utf8")).get("feeds",{})
+        record("social",os.getenv("SOCIAL")=="success" and feeds and all(
+            fresh(v) and not v.get("failures") for v in feeds.values()))
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["gate", "begin", "finish"])
+    parser.add_argument("action", choices=["gate", "begin", "finish", "health"])
+    parser.add_argument("--started")
     parser.add_argument("--snapshot", type=Path)
     parser.add_argument("--event", default="")
     parser.add_argument("--mode", default="")
@@ -87,6 +116,9 @@ def main():
     report = load_report()
     if args.action == "gate":
         print(choose_mode(args.event, load_state(), report, now))
+    elif args.action == "health":
+        record_health(report,args.event,args.mode,datetime.fromisoformat(args.started.replace("Z","+00:00")))
+        save(report)
     elif args.action == "begin":
         args.snapshot.write_text(json.dumps({"start": window_start(now), "ids": list(catalogue())}), "utf8")
     else:

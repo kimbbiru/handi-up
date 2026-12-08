@@ -79,7 +79,14 @@ const tournamentFeed = (() => {
     }
   });
   let nextOriginCheck = 0;
-  const formats = ["전체", "PBA", "LPBA", "KBF", "UMB", "장애인", "기타"];
+  const formats = ["전체", "PBA", "LPBA", "PBA 팀리그", "KBF", "UMB", "장애인", "기타"];
+  function rowLeagues(row) {
+    // The offline seed and cached feeds can predate the team-league category.
+    const name = row.event+" "+row.title;
+    if (/팀\s*리그|team[\s-]*league/i.test(name) && /(?:^|[^a-z])pba/i.test(name) && !row.leagues.includes("장애인"))
+      return ["PBA 팀리그"];
+    return row.leagues;
+  }
   const stale = data => !data || !(Date.now() - Date.parse(data.checked) < 180000);
   const time = value => new Intl.DateTimeFormat("ko-KR",{timeZone:"Asia/Seoul",month:"short",day:"numeric",hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:false}).format(new Date(value));
   const matchClock = new Intl.DateTimeFormat("ko-KR",{timeZone:"Asia/Seoul",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
@@ -107,7 +114,7 @@ const tournamentFeed = (() => {
   }
 
   function replayInfo(row) {
-    const teamLeague = /팀\s*리그/.test(row.event);
+    const teamLeague = rowLeagues(row).includes("PBA 팀리그");
     const stage = stageOf(row.stage,teamLeague) || stageOf(row.title,teamLeague);
     for (const [value,label,isMatch] of [[row.matchAt,"경기",true],[row.airedAt,"중계 시작",true],[row.publishedAt,"게시",false]]) {
       const at=Date.parse(value);
@@ -143,6 +150,7 @@ const tournamentFeed = (() => {
     $("broadcastStatus").textContent = data
       ? (expired ? "중계 상태 갱신 대기" : live ? "중계 확인" : "다시보기 갱신") + " · "+time(data.checked)+" (한국시간)"
         +(error ? " · 최신 목록을 불러오지 못했습니다." : warnings.length ? " · 일부 출처 확인 지연" : "")
+        +" · "+collectionHealth(data.health,1)
       : error ? "영상 목록을 불러오지 못했습니다." : "영상 목록을 확인하고 있습니다.";
     const query = queries[active].trim();
     const words = query.split(/\s+/).map(searchText).filter(Boolean);
@@ -155,7 +163,7 @@ const tournamentFeed = (() => {
     const groups=new Map();
     let count=0;
     for (const row of expired ? [] : data?.items || []) {
-      if (league && !row.leagues.includes(league)) continue;
+      if (league && !rowLeagues(row).includes(league)) continue;
       if (onlyFavorites && !favorites.event.has(searchText(row.event))) {
         const title = searchText(row.title);
         if (!players.some(name=>title.includes(name))) continue;

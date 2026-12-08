@@ -4,6 +4,12 @@ import broadcasts as b
 
 
 class BroadcastTest(unittest.TestCase):
+    def test_team_league_is_distinct_from_individual_tours(self):
+        for event in ("웰컴저축은행 PBA 팀리그","PBA 팀 리그","PBA TEAM LEAGUE"):
+            self.assertEqual(b.leagues(event,"팀 A vs 팀 B","PBA TV"),["PBA 팀리그"])
+        self.assertEqual(b.leagues("PBA 챔피언십","개인전 결승","PBA TV"),["PBA"])
+        self.assertEqual(b.leagues("KBF 팀리그","팀 A vs 팀 B",""),["KBF"])
+
     def test_replay_schedule_join_requires_matching_video_id(self):
         game = {"game_no":42, "playlist_idx":7, "title_ko":"월드컵", "match_min_datetime":"2026-12-01"}
         vod = {"file_type":"REVIEW","reg_date":"2026-12-08 12:01:05","title_name":"A vs B","title_no":234}
