@@ -69,13 +69,25 @@ def publish(filename, data):
             time.sleep(2)
 
 
+def fresh_live(feed):
+    checked = feed.get("checked")
+    if not checked:
+        return False
+    age = datetime.now(timezone.utc) - datetime.fromisoformat(checked)
+    return timedelta(0) <= age < timedelta(minutes=3)
+
+
 def main(mode):
     ensure_branch()
     filename = "broadcast-"+mode+".json"
     old = previous(filename)
+    if mode == "live" and os.environ.get("GITHUB_EVENT_NAME") == "workflow_run" and fresh_live(old):
+        print("Live feed already has a current check")
+        return
+    live_feed = previous("broadcast-live.json") if mode == "archive" else None
     started = datetime.now(timezone.utc).isoformat(timespec="seconds")
     def collect():
-        data = broadcasts.collect(mode,old)
+        data = broadcasts.collect(mode,old,live_feed)
         health = dict(old.get("health",{}))
         health.setdefault("since",started)
         health.update(checked=data["checked"], partial=bool(data["errors"]))
@@ -94,7 +106,8 @@ def main(mode):
     # runner queues in the same concurrency group and then takes over.
     now = datetime.now(timezone.utc)
     handoff = (now + timedelta(hours=1)).replace(minute=16,second=0,microsecond=0)
-    deadline = time.monotonic()+min(65*60,(handoff-now).total_seconds())
+    duration = min(65*60,(handoff-now).total_seconds()) if os.environ.get("GITHUB_EVENT_NAME") == "schedule" else 65*60
+    deadline = time.monotonic()+duration
     heartbeat = 0
     failures = 0
     while time.monotonic() < deadline:

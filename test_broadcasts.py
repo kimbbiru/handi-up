@@ -119,6 +119,37 @@ class BroadcastTest(unittest.TestCase):
             result = b.collect("live")
         self.assertEqual([r["id"] for r in result["items"]], ["yt:aaaaaaaaaaa"])
 
+    def test_broadcast_moves_from_live_to_replay_only_after_confirmed_end(self):
+        vid = "aaaaaaaaaaa"
+        start = "2026-12-07T04:00:00Z"
+        end = "2026-12-07T05:00:00Z"
+        snippet = {"title": "김 vs 박 결승 [전국장애인당구대회]", "channelTitle": "PBA LIVE",
+                   "channelId": b.CHANNELS["TV-ou4mv"][0], "publishedAt": start, "liveBroadcastContent": "live"}
+        stream = {"actualStartTime": start}
+        item = {"id": vid, "snippet": snippet, "status": {"privacyStatus": "public"}, "liveStreamingDetails": stream}
+        def request(endpoint, **params):
+            self.assertEqual(endpoint, "videos")
+            return {"items": [item]}
+        with patch.dict(b.os.environ, {"YOUTUBE_API_KEY": "test"}), patch.object(b, "soop", return_value={}), \
+             patch.object(b, "soop_live", return_value=[]), patch.object(b, "with_checkpoint", return_value=request), \
+             patch.object(b, "match_ids", side_effect=lambda *args: {vid}):
+            live = b.collect("live")
+            self.assertEqual([r["id"] for r in live["items"]], ["yt:" + vid])
+            bad_archive = {"items": live["items"]}
+            self.assertFalse(b.collect("archive", bad_archive, live)["items"])
+            with patch.dict(b.os.environ, {"YOUTUBE_API_KEY": ""}):
+                self.assertFalse(b.collect("archive", bad_archive, live)["items"])
+            # A stream in transition is not yet a replay.
+            snippet["liveBroadcastContent"] = "none"
+            self.assertFalse(b.collect("archive", {}, live)["items"])
+            stream["actualEndTime"] = end
+            with patch.object(b, "match_ids", side_effect=lambda *args: set()):
+                ended = b.collect("live", live)
+                self.assertFalse(ended["items"])
+                self.assertIn(vid, ended["youtubeState"]["endedStreams"])
+                replay, = b.collect("archive", {}, ended)["items"]
+                self.assertEqual((replay["id"], replay["endedAt"]), ("yt:"+vid, end))
+
     def test_missing_key_preserves_archive_and_still_checks_soop(self):
         row = {"id":"yt:aaaaaaaaaaa","event":"대회","date":"2026-12-07"}
         with patch.dict(b.os.environ, {}, clear=True), patch.object(b, "soop", return_value={}), \

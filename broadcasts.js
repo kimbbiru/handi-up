@@ -137,8 +137,9 @@ const tournamentFeed = (() => {
       cover.append(image);
     }
     if (live) cover.append(element("strong","onAir","LIVE"));
+    else if (row.endedAt) cover.append(element("strong","replayBadge","다시보기"));
     if (info?.stage) cover.append(element("strong","matchStage",info.stage.label));
-    const when = info ? info.caption : row.date;
+    const when = row.endedAt && !live ? "중계 종료 "+matchClock.format(Date.parse(row.endedAt)) : info ? info.caption : row.date;
     link.append(cover,element("span","matchSource",row.source+(when ? " · "+when : "")),element("strong","matchTitle",row.title));
     return link;
   }
@@ -163,6 +164,8 @@ const tournamentFeed = (() => {
     const groups=new Map();
     let count=0;
     for (const row of expired ? [] : data?.items || []) {
+      if (live && row.endedAt) continue;
+      if (!live && row.id.startsWith("yt:") && (!row.publishedAt || (row.airedAt && !row.endedAt))) continue;
       if (league && !rowLeagues(row).includes(league)) continue;
       if (onlyFavorites && !favorites.event.has(searchText(row.event))) {
         const title = searchText(row.title);
@@ -206,6 +209,16 @@ const tournamentFeed = (() => {
         more.setAttribute("aria-label",name+" 경기 더 보기");section.append(more);
       }
       sections.push(section);
+    }
+    if (live && ((data && expired) || (!data && error))) {
+      const help=element("div","sourceLinks");
+      help.append(element("p","subtle","중계 목록 갱신이 지연되고 있습니다. 공식 채널에서 현재 방송을 확인할 수 있습니다."));
+      for (const [name,channel] of [["PBA TV","UCuXTHFVxa6tPC_jmqwpyOUA"],["PBA LIVE","UCuTdkEtpwkyWKGtR2KtjJRg"],["빌리어즈TV","UC4n_ME6BVRofHr4fVoBTdNg"]]) {
+        const link=element("a","chip",name+" 방송 목록 ↗");
+        link.href="https://www.youtube.com/channel/"+channel+"/streams";link.target="_blank";link.rel="noopener noreferrer";
+        help.append(link);
+      }
+      sections.push(help);
     }
     if (!sections.length && data) sections.push(element("p","matchEmpty",expired ? "최근 중계 상태를 확인하고 있습니다."
       : onlyFavorites && !favorites.player.size && !favorites.event.size ? "선수나 대회를 찜하면 여기에 경기가 표시됩니다."

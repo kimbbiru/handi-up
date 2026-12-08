@@ -3,6 +3,10 @@ on:
   schedule:
     - cron: '13 * * * *'
   workflow_dispatch:
+  workflow_run:
+    workflows: ["Collect lessons and publish the archive"]
+    types: [completed]
+    branches: [main]
   push:
     branches: [main]
     paths:
@@ -14,7 +18,29 @@ on:
       - broadcast-seed.json.gz
       - .github/workflows/broadcasts.yml
 jobs:
+  recovery:
+    if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      needed: ${{ steps.check.outputs.needed }}
+    steps:
+      - uses: actions/checkout@v6
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from broadcast_feed import fresh_live, previous
+          needed = not fresh_live(previous("broadcast-live.json"))
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              print("needed=" + str(needed).lower(), file=out)
+          PY
   feed:
+    needs: recovery
+    if: ${{ !cancelled() && (github.event_name != 'workflow_run' || needs.recovery.outputs.needed == 'true') }}
     name: ${{ matrix.mode }}
     runs-on: ubuntu-latest
     timeout-minutes: 75
@@ -23,7 +49,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [archive, live]
+        mode: ${{ fromJSON(github.event_name == 'workflow_run' && '["live"]' || '["archive","live"]') }}
     concurrency:
       group: tournament-feed-${{ matrix.mode }}
       cancel-in-progress: ${{ github.event_name == 'push' }}

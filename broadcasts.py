@@ -197,7 +197,8 @@ def match_ids(request, live, state, attempt):
     for handle, (cid, _) in CHANNELS.items():
         playlist = "UU" + cid[2:]
         if live:
-            discover(handle, 600, "playlistItems", part="contentDetails", playlistId=playlist, maxResults=12)
+            interval = 120 if handle in ("pbatv", "TV-ou4mv", "BilliardsTV_Official") else 600
+            discover(handle, interval, "playlistItems", part="contentDetails", playlistId=playlist, maxResults=12)
             continue
         cache = state.setdefault(handle, {})
         head = cache.setdefault("recent", {})
@@ -237,10 +238,13 @@ def match_ids(request, live, state, attempt):
     return candidates
 
 
-def collect(mode, previous=None):
+def collect(mode, previous=None, live_feed=None):
     live = mode == "live"
     previous = previous or {}
     rows = {} if live else {r["id"]:r for r in previous.get("items",[])}
+    active_ids = {r["id"] for r in (live_feed or {}).get("items", []) if r["id"].startswith("yt:")}
+    for vid in active_ids:
+        rows.pop(vid, None)
     for row in rows.values():
         title = row.get("title","")
         if TEAM_LEAGUE.search(row["event"]+" "+title) and leagues(row["event"],title,row.get("source","")) == ["PBA 팀리그"]:
@@ -282,7 +286,12 @@ def collect(mode, previous=None):
             ids.update(r["id"][3:] for r in previous.get("items", []) if r["id"].startswith("yt:"))
             ids.update(state.get("pendingLive", []))
         else:
-            ids.update([r["id"][3:] for r in rows.values() if r["id"].startswith("yt:") and not r.get("publishedAt")][:100])
+            ids.update(r["id"][3:] for r in rows.values() if r["id"].startswith("yt:") and
+                       (not r.get("publishedAt") or r.get("airedAt") and not r.get("endedAt")))
+            if live_feed:
+                ids.update(vid[3:] for vid in active_ids)
+                ids.update(v for v in live_feed.get("youtubeState",{}).get("endedStreams",[])
+                           if not rows.get("yt:"+v,{}).get("endedAt"))
             ids.update(state.get("pendingDetails", []))
         ids = sorted(ids)
         for i in range(0,len(ids),50):
@@ -302,6 +311,11 @@ def collect(mode, previous=None):
                     continue
                 stream = item.get("liveStreamingDetails",{})
                 is_live = s.get("liveBroadcastContent")=="live" and not stream.get("actualEndTime")
+                if live and stream.get("actualEndTime"):
+                    ended = state.setdefault("endedStreams",[])
+                    if item["id"] not in ended:
+                        ended.append(item["id"])
+                        del ended[:-200]
                 if is_live != live or (not live and stream and not stream.get("actualEndTime")):
                     continue
                 stamp = stream.get("actualStartTime") or s["publishedAt"]
@@ -313,6 +327,8 @@ def collect(mode, previous=None):
                         r["publishedAt"] = s["publishedAt"]
                         if stream.get("actualStartTime"):
                             r["airedAt"] = stream["actualStartTime"]
+                        if stream.get("actualEndTime"):
+                            r["endedAt"] = stream["actualEndTime"]
                     rows[r["id"]] = r
         else:
             state.pop("pendingLive" if live else "pendingDetails", None)
