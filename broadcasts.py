@@ -211,21 +211,23 @@ def match_ids(request, live, state, attempt):
                 if "scan" not in head and head.get("checked"):
                     cache["next"] = now_seconds + 3600
             attempt(handle, recent)
-        # Each source gets one older page per hour, even during a search cooldown.
-        if (not history.get("done") and now_seconds >= history.get("next", 0)
-                and not state.get("pendingDetails")):
+        # Each archive run advances unfinished sources independently of the latest-upload cache.
+        if not history.get("done") and not state.get("pendingDetails"):
             def older():
-                try:
-                    data = request("playlistItems", part="contentDetails", playlistId=playlist,
-                                   pageToken=history.get("token"), maxResults=50)
-                except ApiError as exc:
-                    if str(exc) == "invalidPageToken" and history.get("token"):
-                        history.pop("token")
+                for _ in range(4):
+                    try:
+                        data = request("playlistItems", part="contentDetails", playlistId=playlist,
+                                       pageToken=history.get("token"), maxResults=50)
+                    except ApiError as exc:
+                        if str(exc) == "invalidPageToken" and history.get("token"):
+                            history.pop("token")
+                            return
+                        raise
+                    candidates.update(item["contentDetails"]["videoId"] for item in data.get("items", []))
+                    token = data.get("nextPageToken")
+                    history.update(token=token, done=not token)
+                    if not token:
                         return
-                    raise
-                candidates.update(item["contentDetails"]["videoId"] for item in data.get("items", []))
-                token = data.get("nextPageToken")
-                history.update(token=token, done=not token, next=now_seconds + 3600)
             attempt(handle+" 과거 영상", older)
     if live:
         discover("대회 생중계 검색", 4*3600, "search", part="id", type="video", eventType="live",

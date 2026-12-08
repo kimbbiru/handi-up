@@ -34,6 +34,7 @@ jobs:
       - id: plan
         env:
           HOURLY_SOCIAL: ${{ github.event.schedule == '47 * * * *' || inputs.social_only }}
+          PUSH_BEFORE: ${{ github.event.before }}
         run: |
           social=false
           if [[ "$HOURLY_SOCIAL" == "true" ]]; then
@@ -41,6 +42,14 @@ jobs:
             social=true
           else
             mode=$(python3 collection_updates.py gate --event "$GITHUB_EVENT_NAME")
+            if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+              if [[ "$PUSH_BEFORE" == "0000000000000000000000000000000000000000" ]]; then
+                mode=regular
+              else
+                git cat-file -e "$PUSH_BEFORE^{commit}" 2>/dev/null || git fetch --depth=1 origin "$PUSH_BEFORE"
+                if ! git diff --quiet "$PUSH_BEFORE" HEAD -- lesson-sources.json; then mode=regular; fi
+              fi
+            fi
             if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
               social=true
             elif [[ "$GITHUB_EVENT_NAME" == "push" ]] && ! git diff --quiet HEAD^ HEAD -- social.py instagram-accounts.json .github/workflows/refresh.yml; then

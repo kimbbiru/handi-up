@@ -33,11 +33,26 @@ class BroadcastTest(unittest.TestCase):
             feed = b.collect("archive", feed)
             self.assertEqual(details[0], details[1])
             self.assertNotIn("pendingDetails", feed["youtubeState"])
-            self.assertEqual(calls, [None, "page2"])
-            feed["youtubeState"]["ch"]["history"]["next"] = 0
+            self.assertEqual(calls, [None, "page2", "page3"])
             feed = b.collect("archive", feed)
             self.assertTrue(feed["youtubeState"]["ch"]["history"]["done"])
             self.assertEqual(calls[-1], "page3")
+
+    def test_archive_page_limit_and_saved_cursor(self):
+        tokens = []
+        def request(endpoint, **params):
+            if endpoint != "playlistItems":
+                return {"items": []}
+            token = int(params.get("pageToken") or 0)
+            tokens.append(token)
+            return {"items": [], "nextPageToken": str(token + 1)}
+        state = {"ch": {"recent": {"head": ["v"]}, "next": 9999999999,
+                        "history": {"next": 9999999999, "token": "3"}}}
+        with patch.dict(b.CHANNELS, {"ch": ("UCabc", "test")}, clear=True):
+            for _ in range(2):
+                b.match_ids(request, False, state, lambda name, fn: fn())
+        self.assertEqual(tokens, list(range(3, 11)))
+        self.assertEqual(state["ch"]["history"]["token"], "11")
 
     def test_team_league_is_distinct_from_individual_tours(self):
         for event in ("웰컴저축은행 PBA 팀리그","PBA 팀 리그","PBA TEAM LEAGUE"):

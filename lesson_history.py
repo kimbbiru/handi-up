@@ -11,12 +11,6 @@ import collect as c
 STATE=c.ROOT/"history-state.json.gz"
 LIBRARY=c.ROOT/"history.js"
 PREFIX="window.HANDI_HISTORY = "
-LESSON_SOURCES = {
-    "UCuyG4uGziiiHc4co2KLsoQA": "공짜당구TV",
-    "UCyEIpGnCiocwCcKspX7-eaQ": "정파고수",
-    "UCwD1MLKuYYW-DZ1XxIQQJ4w": "한국당구아카데미",
-    "UCs2UntXH35vUcGZtL4FdsFA": "AM Billiard Academy",
-}
 QUERIES=("당구 3쿠션 레슨","3쿠션 뒤돌리기 앞돌리기","3쿠션 당점 두께 시스템","3쿠션 쇼츠 레슨","three cushion billiards lesson",
          "당구 옆돌리기 제각돌리기","당구 뱅크샷 비껴치기","3쿠션 분리각 스트로크","3구 난구 풀이","3 cushion billiards systems",
          "billard trois bandes leçon","billar tres bandas sistemas","hướng dẫn bida 3 băng","スリークッション レッスン")
@@ -82,7 +76,8 @@ def main():
             save()
     else:
         channels = state.setdefault("official", {}).setdefault("channels", {})
-        for cid, name in LESSON_SOURCES.items():
+        sources = json.loads((c.ROOT / "lesson-sources.json").read_text(encoding="utf8"))
+        for cid, name in sources.items():
             channels.setdefault(cid, name)
         run(key, state, library, base, rejected, lower, upper, relevant, QUERIES, save)
 
