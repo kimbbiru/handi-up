@@ -100,9 +100,16 @@ function compareLessons(a,b) {
   }
   return (b.published || "").localeCompare(a.published || "") || a.id.localeCompare(b.id);
 }
+function validLesson(item,id) {
+  return item?.id === id && ["short","long"].includes(item.format) &&
+    [item.title,item.channel,item.caption].every(value => typeof value === "string") &&
+    [item.shots,item.topics].every(tags => Array.isArray(tags) && tags.every(t => typeof t === "string"));
+}
+let savedCopies = new Map();
 function loadLibrary() {
   const videos = new Map(starter);
   saved = new Set();
+  savedCopies = new Map();
   try {
     for (const key of Object.keys(localStorage)) {
       if (!key.startsWith(storagePrefix)) continue;
@@ -112,10 +119,20 @@ function loadLibrary() {
       if (kind !== "lesson") continue;
       try {
         const item = JSON.parse(localStorage.getItem(key));
-        if (item.id === id && ["short","long"].includes(item.format) &&
-            [item.title,item.channel,item.caption].every(value => typeof value === "string") &&
-            [item.shots,item.topics].every(tags => Array.isArray(tags) && tags.every(t => typeof t === "string"))) videos.set(id,{...videos.get(id),...item});
+        if (validLesson(item,id)) videos.set(id,{...videos.get(id),...item});
       } catch { /* Ignore an unreadable item; other lessons remain accessible. */ }
+    }
+    for (const id of saved) {
+      const key = storagePrefix + "save." + id;
+      try {
+        const raw = localStorage.getItem(key);
+        if (videos.has(id)) {
+          if (raw === "1" && finishedLessonRead) localStorage.setItem(key,JSON.stringify(videos.get(id)));
+        } else {
+          const copy = JSON.parse(raw);
+          if (validLesson(copy,id)) savedCopies.set(id,copy);
+        }
+      } catch { /* Keep the bookmark even when the snapshot cannot be read or upgraded. */ }
     }
   } catch { notify("브라우저 저장소를 사용할 수 없습니다."); }
   lessons = [...videos.values()].sort(compareLessons);
@@ -161,7 +178,7 @@ function filterRow(kind, label, items) {
 function bookmark(item) {
   try {
     const key = storagePrefix + "save." + item.id;
-    if (saved.has(item.id)) localStorage.removeItem(key); else localStorage.setItem(key,"1");
+    if (saved.has(item.id)) localStorage.removeItem(key); else localStorage.setItem(key,JSON.stringify(item));
     loadLibrary(); render();
   } catch { notify("연습함을 저장할 수 없습니다. 브라우저 저장 설정을 확인하세요."); }
 }
@@ -272,14 +289,15 @@ const rowObserver = new ResizeObserver(entries=>entries.forEach(({target})=>targ
 let lastLayout = "";
 function render() {
   const route = page();
+  const library = route === "saved" ? [...lessons, ...savedCopies.values()] : lessons;
   const counts={short:0,long:0};
   if(route==="saved" && finishedLessonRead){
-    for(const row of lessons)if(saved.has(row.id))counts[row.format]++;
+    for(const row of library)if(saved.has(row.id))counts[row.format]++;
     if(!selection.savedFormat)selection.savedFormat=counts.short || !counts.long?"short":"long";
   }
   const format = selectedFormat();
   if(route!=="schedule")renderPinnedEvents(route);
-  const items = lessons.filter(item => item.format === format && (route !== "saved" || saved.has(item.id)));
+  const items = library.filter(item => item.format === format && (route !== "saved" || saved.has(item.id)));
   const name = format === "short" ? "숏폼" : "롱폼";
   $("shelfTitle").textContent = route === "saved" ? "내 연습함" : name + " 레슨관";
   $("savedCount").textContent = saved.size;

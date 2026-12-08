@@ -125,17 +125,15 @@ function eventPinKey(e){
 function pinSnapshot(e){
  return {name:e.name,start:e.start,end:e.end,place:e.place,url:e.url,entryUntil:e.entryUntil,entryDeadline:e.entryDeadline,entryState:e.entryState};
 }
-function pinButton(e,key=eventPinKey(e)){
- if(!pinnedKeys.has(key)&&e.noticePinId&&pinnedKeys.has(eventPinPrefix+e.noticePinId))key=eventPinPrefix+e.noticePinId;
- if(!pinnedKeys.has(key)){
-  const alias=(e.pinAliases||[]).find(id=>pinnedKeys.has(eventPinPrefix+id));
-  if(alias)key=eventPinPrefix+alias;
- }
- const kept=pinnedKeys.has(key);
+function eventPinKeys(e) {
+ return [...new Set([eventPinKey(e), ...[e.noticePinId,...(e.pinAliases||[])].filter(Boolean).map(id=>eventPinPrefix+id)])];
+}
+function pinButton(e,keys=eventPinKeys(e)){
+ const kept=keys.some(key=>pinnedKeys.has(key));
  const control=button(kept?"★ 찜 해제":"☆ 찜하기","chip pinButton",()=>{
   try{
-   if(kept)localStorage.removeItem(key);
-   else localStorage.setItem(key,JSON.stringify(pinSnapshot(e)));
+   if(kept){for(const key of keys)localStorage.removeItem(key);}
+   else localStorage.setItem(keys[0],JSON.stringify(pinSnapshot(e)));
   }catch{notify("대회 찜을 변경할 수 없습니다. 브라우저 저장 설정을 확인하세요.");return;}
   if(page()==="schedule")showBriefing("schedule");else renderPinnedEvents(page());
   notify(kept?"대회 찜을 해제했습니다.":"이 브라우저에 대회를 찜했습니다.");
@@ -145,7 +143,7 @@ function pinButton(e,key=eventPinKey(e)){
 }
 function timeToDeadline(e,now){
  const today=kstDay.format(now),cutoff=Date.parse(e.entryDeadline);
- if(e.entryState==="closed"||e.end<today||e.entryUntil<today||cutoff<=now)return "접수 마감";
+ if(e.entryState==="closed"||e.end<today||(e.entryUntil && e.entryUntil<today)||cutoff<=now)return "접수 마감";
  if(!e.entryUntil)return "마감일 미공개";
  const days=Math.round((Date.parse(e.entryUntil)-Date.parse(today))/86400000);
  if(days>0)return "D-"+days;
@@ -170,17 +168,19 @@ function renderPinnedEvents(route,events){
  if(!records.length)return;
  const current=new Map();
  for(const e of events||scheduleEvents(window.HANDI_BRIEFING||{})){
-  current.set(eventPinKey(e),e);
-  if(e.noticePinId)current.set(eventPinPrefix+e.noticePinId,e);
-  for(const alias of e.pinAliases||[])current.set(eventPinPrefix+alias,e);
+  for(const key of eventPinKeys(e))current.set(key,e);
  }
- const rows=records.map(([key,saved])=>{
+ const groups=new Map();
+ for(const [key,saved] of records){
   const live=current.get(key),record=live?pinSnapshot(live):displayEvent(saved);
+  const groupKey=live?eventPinKey(live):key;
+  if(!groups.has(groupKey))groups.set(groupKey,{record,live:!!live,keys:[]});
+  groups.get(groupKey).keys.push(key);
   if(live && JSON.stringify(record)!==JSON.stringify(saved)){
    try{if(localStorage.getItem(key)!==null)localStorage.setItem(key,JSON.stringify(record));}catch{}
   }
-  return {key,record,live:!!live};
- });
+ }
+ const rows=[...groups.values()];
  panel.hidden=false;
  panel.append(element("h2","","찜한 대회"),element("small","subtle","신청 마감순 · 한국시간"));
  const list=element("div","pinList");panel.append(list);
@@ -193,7 +193,7 @@ function renderPinnedEvents(route,events){
     row.node=element("article","pinRow");row.time=element("strong","pinTime");
     const info=element("div");info.append(sourceLink(e.name,e.url,"eventTitle"),element("small","subtle",deadlineText(e)+(row.live?"":" · 마지막 확인 정보")));
     info.append(element("small","subtle",[e.start && ("개최 "+e.start+(e.end!==e.start?" ~ "+e.end:"")),e.place].filter(Boolean).join(" · ")));
-    row.node.append(row.time,info,pinButton(e,row.key));
+    row.node.append(row.time,info,pinButton(e,row.keys));
    }
    row.time.textContent=timeToDeadline(e,now);
    if(list.children[i]!==row.node)list.insertBefore(row.node,list.children[i]||null);

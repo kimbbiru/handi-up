@@ -19,14 +19,24 @@ self.addEventListener("fetch",event => {
   const key = url.pathname.slice(local.pathname.length) || "index.html";
   if (!shell.includes(key) && !lessonFiles.includes(key)) return;
   event.respondWith((async()=>{
-    const cache = await caches.open(cacheName);
+    let response;
     try {
-      const response = await fetch(event.request,{cache:"no-store"});
-      if (!response.ok) throw new Error("offline");
-      await cache.put(key,response.clone()); return response;
-    } catch {
-      if(url.searchParams.has("refresh"))return Response.error();
-      return (await cache.match(key)) || Response.error();
+      response = await fetch(event.request,{cache:"no-store"});
+    } catch { /* An ordinary offline visit can use the last stored response. */ }
+    if (response?.ok) {
+      try {
+        const cache = await caches.open(cacheName);
+        await cache.put(key,response.clone());
+      } catch { /* Storage can be unavailable or full while the network is healthy. */ }
+      return response;
     }
+    if (!url.searchParams.has("refresh")) {
+      try {
+        const cache = await caches.open(cacheName);
+        const cached = await cache.match(key);
+        if (cached) return cached;
+      } catch { /* Fall back to the network response when cache reads fail. */ }
+    }
+    return response || Response.error();
   })());
 });
