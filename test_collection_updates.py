@@ -17,11 +17,46 @@ class CollectionUpdatesTest(unittest.TestCase):
         self.assertEqual(updates.scheduled_plan({}, report, {}, now), ("skip", False, "skip"))
         self.assertEqual(updates.scheduled_plan({}, report, {}, now+timedelta(hours=7)), ("regular", True, "full"))
 
+    def test_legacy_window_finishes_before_new_schedule_boundary(self):
+        report={"windows":[{"start":"2026-12-08T03:17+09:00"}]}
+        for minute, expected in [(22,"03:17"),(23,"09:23")]:
+            self.assertIn(expected,updates.window_start(datetime.fromisoformat(f"2026-12-08T09:{minute}+09:00"),report))
+
+    def test_dense_month_splits_into_days_including_leap_day(self):
+        dense={"search/2024/q":True,"search/2024/q/02":True}
+        jobs=api.historical_search_jobs(date(2024,2,28),date(2024,3,1),["q"],dense)
+        days=[(key,start,end) for key,_,start,end in jobs if key.count("/")==4]
+        self.assertEqual([key[-2:] for key,_,_ in days],["28","29"])
+        self.assertTrue(all(start==end for _,start,end in days))
+
+    def test_thumbnail_formats_and_size_limit(self):
+        import io
+        import subprocess
+        import history_thumbnails as thumbnails
+        for data, accepted in [(bytes.fromhex("89504e470d0a1a0a"),True),
+                               (b"RIFF1234WEBP",True),(b"RIFF1234WAVE",False),
+                               (b"RIFF1234WEBP"+bytes(2_000_000),False)]:
+            row={"thumbnailUrl":"https://i.ytimg.com/example"}
+            with patch.object(thumbnails,"urlopen",return_value=io.BytesIO(data)), \
+                 patch.object(thumbnails.subprocess,"run",return_value=subprocess.CompletedProcess([],0,b"")) as run, \
+                 patch.object(thumbnails.c,"use_ocr"):
+                self.assertEqual(thumbnails.inspect(row),accepted)
+                self.assertEqual(run.called,accepted)
+
+    def test_entry_detail_requires_known_numeric_identifiers(self):
+        import briefing
+        row="<tr><td>1</td><td>도쿄 오픈</td><td>도쿄</td><td>2027.01.16 ~ 2027.01.17</td><td>26.11.26 00:00 ~ 12.23 23:00</td><td>{}</td></tr>"
+        detail,=briefing.entry_board(row.format("""<button onclick="fnEventInfo('42','202700001')">모집중</button>"""))
+        self.assertTrue(detail["entryUrl"].endswith("classCd=42&toCd=202700001"))
+        portal,=briefing.entry_board(row.format("모집중"))
+        self.assertEqual(portal["entryPortal"],briefing.ENTRY_BOARD)
+        self.assertNotIn("entryUrl",portal)
+
     def test_six_hour_boundaries_and_id_counts(self):
-        start = "2026-12-08T03:17+09:00"
+        start = "2026-12-08T03:23+09:00"
         now = datetime.fromisoformat(start)
         self.assertEqual(updates.window_start(now), start)
-        self.assertEqual(updates.window_start(now - timedelta(seconds=1)), "2026-12-07T21:17+09:00")
+        self.assertEqual(updates.window_start(now - timedelta(seconds=1)), "2026-12-07T21:23+09:00")
         report = {"windows": []}
         seen = set()
         after = {"old": "short", "new": "long"}
@@ -36,7 +71,7 @@ class CollectionUpdatesTest(unittest.TestCase):
         self.assertEqual((report["windows"][0]["short"], report["windows"][0]["long"]), (0,0))
 
     def test_gate_waits_until_due_and_handles_missed_regular_slot(self):
-        now = datetime.fromisoformat("2026-12-08T03:20+09:00")
+        now = datetime.fromisoformat("2026-12-08T03:25+09:00")
         report = {"lastRegularWindow": updates.window_start(now)}
         state = {"official": {"cooldowns": {"search": {"until": (now+timedelta(minutes=10)).isoformat()}}}}
         self.assertEqual(updates.choose_mode("schedule", state, report, now), "skip")

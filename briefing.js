@@ -263,9 +263,9 @@ function scheduleEvents(data){
  for(const item of board?.items||[]){
   const id=key(item),existing=events.get(id);
   if(!existing && !item.name.includes("3쿠션"))continue;
-  events.set(id,{...item,...existing,entryUrl:item.entryUrl,entryUntil:item.entryUntil,
+  events.set(id,{...item,...existing,entryUrl:item.entryUrl||existing?.entryUrl,entryPortal:item.entryPortal||existing?.entryPortal,entryUntil:item.entryUntil,
    entryFrom:item.entryFrom,entryDeadline:item.entryDeadline,entryState:item.entryState,entryChecked:board.checked,
-   deadlineSource:item.entryUntil ? (item.deadlineSource||item.url) : undefined});
+   deadlineSource:item.entryUntil ? (item.deadlineSource||item.entryUrl||item.url) : undefined});
  }
  for(const item of calendar["파두스"]?.items||[]){
   const candidate=item.calendarMatch && key({...item,name:item.calendarMatch});

@@ -26,8 +26,9 @@ def second_pass(row):
 def inspect(row):
     try:
         with urlopen(review_url(row), timeout=8) as response:
-            image = response.read(2_000_000)
-        if not image.startswith(b"\xff\xd8"):
+            image = response.read(2_000_001)
+        webp = image.startswith(b"RIFF") and image[8:12] == b"WEBP"
+        if len(image) > 2_000_000 or not (webp or image.startswith((b"\xff\xd8", b"\x89PNG\r\n\x1a\n"))):
             return False
         proc = subprocess.run(["tesseract", "stdin", "stdout", "-l", "kor+eng", "--psm", "6" if second_pass(row) else "11"],
                               input=image, capture_output=True, timeout=15,

@@ -26,9 +26,14 @@ def catalogue():
     return result
 
 
-def window_start(stamp):
-    utc = stamp.astimezone(UTC) - timedelta(minutes=17)
-    start = utc.replace(hour=utc.hour // 6 * 6, minute=17, second=0, microsecond=0)
+def window_start(stamp, report=None):
+    # Finish an already-open legacy bucket before switching to the :23 schedule.
+    for entry in (report or {}).get("windows", [])[:1]:
+        legacy = datetime.fromisoformat(entry["start"])
+        if legacy.minute == 17 and legacy <= stamp < legacy + timedelta(hours=6, minutes=6):
+            return entry["start"]
+    utc = stamp.astimezone(UTC) - timedelta(minutes=23)
+    start = utc.replace(hour=utc.hour // 6 * 6, minute=23, second=0, microsecond=0)
     return start.astimezone(KST).isoformat(timespec="minutes")
 
 
@@ -50,8 +55,11 @@ def history_coverage(state, today):
         counts["total"] += 1
         if task in pages:
             counts["done" if pages[task] is False else "started"] += 1
+    daily = dict(total=0, done=0, started=0)
     for task, _, left, _ in historical_search_jobs(start, today, QUERIES, api.get("denseSearch", {})):
         tally(years.setdefault(str(left.year), dict(total=0, done=0, started=0)), task)
+        if task.count("/") == 4:
+            tally(daily, task)
     channels = []
     for cid, name in api.get("channels", {}).items():
         if len(cid) != 24 or not cid.startswith("UC"):
@@ -68,7 +76,7 @@ def history_coverage(state, today):
             else:
                 playlists[kind] = "ended" if pages[key] is False else "started"
         channels.append(dict(name=name, playlists=playlists, **counts))
-    return dict(years=years, channels=channels, progress=api.get("historicalProgress", {}))
+    return dict(years=years, channels=channels, daily=daily, progress=api.get("historicalProgress", {}))
 
 
 def load_state():
@@ -86,7 +94,7 @@ def choose_mode(event, state, report, now):
         return "regular"
     retry_due = any(datetime.fromisoformat(p["until"]) <= now
                     for p in state.get("official", {}).get("cooldowns", {}).values())
-    if event == "schedule" and report.get("lastRegularWindow") != window_start(now):
+    if event == "schedule" and report.get("lastRegularWindow") != window_start(now, report):
         return "regular"
     if retry_due:
         return "resume"
@@ -183,12 +191,20 @@ def main():
         record_health(report,args.event,args.mode,datetime.fromisoformat(args.started.replace("Z","+00:00")))
         save(report)
     elif args.action == "begin":
-        args.snapshot.write_text(json.dumps({"start": window_start(now), "ids": list(catalogue())}), "utf8")
+        args.snapshot.write_text(json.dumps({"start": window_start(now, report), "ids": list(catalogue())}), "utf8")
     else:
         baseline = json.loads(args.snapshot.read_text("utf8"))
         state = load_state()
         report["pauses"] = pauses(state, now)
         report["coverage"] = history_coverage(state, now.date())
+        from history_thumbnails import review_url, second_pass
+        historical = js_value((ROOT/"history.js").read_text("utf8"))
+        reviewable = [row for row in historical if row.get("tagReview") != "manual" and review_url(row)]
+        report["thumbnailReview"] = {
+            "total": len(reviewable),
+            "reviewed": sum(bool(row.get("thumbnailReviewed")) for row in reviewable),
+            "retry": sum(bool(second_pass(row)) for row in reviewable),
+        }
         if args.mode != "publish":
             status = "partial" if args.partial else ("limited" if report["pauses"] else "checked")
             from lesson_history import STATE, atomic, packed

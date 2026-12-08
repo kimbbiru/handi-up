@@ -194,7 +194,13 @@ def historical_search_jobs(lower, upper, queries, dense):
                     start = max(lower, date(year, month, 1))
                     end = min(upper, date(year, month, monthrange(year, month)[1]))
                     if start <= end:
-                        yield f"{task}/{month:02d}", query, start, end
+                        month_key = f"{task}/{month:02d}"
+                        yield month_key, query, start, end
+                        if month_key in dense:
+                            day = start
+                            while day <= end:
+                                yield f"{month_key}/{day.day:02d}", query, day, day
+                                day += timedelta(days=1)
 
 
 def refresh_metrics(request, library, base, upper):
@@ -305,7 +311,7 @@ def run(key, state, library, base, rejected, lower, upper, relevant, queries, sa
                 pages.pop(task, None)
                 return
             raise
-        if endpoint == "search" and data.get("pageInfo", {}).get("totalResults", 0) >= 450:
+        if task.startswith("search/") and task.count("/") < 4 and data.get("pageInfo", {}).get("totalResults", 0) >= 450:
             dense[task] = True
         for row in data.get("items", []):
             snippet = row["snippet"]
@@ -322,6 +328,9 @@ def run(key, state, library, base, rejected, lower, upper, relevant, queries, sa
             year, query = task.split("/")[1:3]
             info = dict(year=year, query=query, checked=datetime.now(c.KST).isoformat(timespec="seconds"),
                         finished=pages[task] is False)
+            if task.count("/") == 4:
+                info["day"] = "-".join((year, *task.split("/")[3:]))
+                progress["lastDaily"] = info
             progress["lastRead"] = info
             if previous:
                 progress["lastResume"] = info
@@ -394,6 +403,17 @@ def run(key, state, library, base, rejected, lower, upper, relevant, queries, sa
             except ApiError as exc:
                 if str(exc) != "searchBudget":
                     raise
+        # Reserve one history slot for an overcrowded month without delaying recent searches on a local budget limit.
+        if searches < HISTORY_RUN_LIMIT and not (resume and resume[0].count("/") == 4):
+            daily = next((job for job in historical_search_jobs(lower, upper, queries, dense)
+                          if job[0].count("/") == 4 and pages.get(job[0]) is not False), None)
+            if daily:
+                try:
+                    search_page(daily)
+                    searches += 1
+                except ApiError as exc:
+                    if str(exc) != "searchBudget":
+                        raise
         if discover_recent:
             recent = api.setdefault("recentSearch", {})
             for query in ("3쿠션 레슨", "당구 3쿠션 강좌"):
@@ -415,7 +435,7 @@ def run(key, state, library, base, rejected, lower, upper, relevant, queries, sa
                         pages.pop(task)
                         break
         # A relevance-ordered page can reveal creators missed by date-ordered searches.
-        if discover_recent and queries:
+        if discover_recent and queries and searches < HISTORY_RUN_LIMIT:
             discovery = api.setdefault("creatorSearch", {})
             eligible = [q for q in queries if discovery.get(q, {}).get("after", "") <= checked_at.isoformat()]
             if eligible:
@@ -429,11 +449,11 @@ def run(key, state, library, base, rejected, lower, upper, relevant, queries, sa
                 after = checked_at + (timedelta(days=28) if pages.get(task) is False else timedelta(hours=5))
                 discovery[query] = {"checked": checked_at.isoformat(), "after": after.isoformat()}
         for job in historical_search_jobs(lower, upper, queries, dense):
+            if searches >= HISTORY_RUN_LIMIT:
+                break
             if pages.get(job[0]) is not False:
                 search_page(job)
                 searches += 1
-                if searches >= HISTORY_RUN_LIMIT:
-                    break
     except ApiError as exc:
         if str(exc) not in SEARCH_WAITS:
             raise

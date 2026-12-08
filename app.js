@@ -410,6 +410,9 @@ function syncDisplay() {
   const count = n => "+" + n.toLocaleString("ko-KR") + "편";
   $("syncLine").textContent = latest ? stamp(latest.start)+" 구간 · 숏폼 "+count(latest.short)+" · 롱폼 "+count(latest.long) : "아직 집계된 기록이 없습니다.";
   $("syncDetail").textContent = "정기 수집은 한국시간 03:23 · 09:23 · 15:23 · 21:23입니다. 같은 6시간 구간의 재개분도 합산합니다.";
+  const interval=6*3600000, offset=23*60000;
+  const nextSlot=Math.floor((Date.now()-offset)/interval)*interval+interval+offset;
+  $("syncDetail").textContent+=" 다음 정기 예약 "+stamp(nextSlot)+" (한국시간).";
   if(report?.dedupSince)$("syncDetail").textContent+=" "+stamp(report.dedupSince)+"부터 재수집된 영상 ID는 추가 편수에서 제외합니다.";
   const health=report?.menus?.lessons;
   $("lessonHealth").textContent = collectionHealth(health,6);
@@ -446,6 +449,12 @@ function syncDisplay() {
       channels.append(byChannel);
       const progress=coverage.progress || {};
       const messages=[];
+      if(coverage.daily?.total){
+        messages.push(element("p","","검색 결과가 많은 달의 일별 검색 (검색어·날짜 기준) · 종료 "+coverage.daily.done+"/"+coverage.daily.total+"건 · 진행 "+coverage.daily.started+"건"));
+        if(progress.lastDaily)messages.push(element("p","","최근 일별 검색 · "+progress.lastDaily.day+" · "+progress.lastDaily.query+" · "+stamp(progress.lastDaily.checked)));
+      }
+      const review=report.thumbnailReview;
+      if(review)messages.push(element("p","","과거 레슨 썸네일 문자 검토 · 1차 완료 "+review.reviewed.toLocaleString("ko-KR")+"편 · 1차 대기 "+(review.total-review.reviewed).toLocaleString("ko-KR")+"편 · 재검토 대기 "+review.retry.toLocaleString("ko-KR")+"편"));
       if(progress.lastRead){
         const describe=p=>p.year+"년 ‘"+p.query+"’ · "+stamp(p.checked)+" · "+(p.finished?"마지막 페이지":"다음 페이지 저장");
         messages.push(element("p","","기록 시작 후 읽은 과거 검색 페이지 "+progress.pagesRead+"개 · 최근 "+describe(progress.lastRead)));

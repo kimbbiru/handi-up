@@ -492,7 +492,12 @@ def entry_board(html):
         cutoff = datetime.strptime(str(opening.year)+"."+period[2],"%Y.%m.%d %H:%M").replace(tzinfo=zone)
         if cutoff<opening: cutoff=cutoff.replace(year=cutoff.year+1)
         row = event(cells[1],dates[1].replace(".","-"),dates[2].replace(".","-"),cells[2],ENTRY_BOARD,["KBF 대회"])
-        row.update(region=region_name(cells[2]),entryUrl=ENTRY_BOARD,entryFrom=opening.isoformat(),entryUntil=cutoff.date().isoformat(),entryDeadline=cutoff.isoformat(),
+        detail = re.search(r"""fnEventInfo\(\s*['"](\d+)['"]\s*,\s*['"](\d+)['"]\s*\)""", tr)
+        if detail:
+            row["entryUrl"] = f"https://result.sports.or.kr/BI/INF102.do?classCd={detail[1]}&toCd={detail[2]}"
+        else:
+            row["entryPortal"] = ENTRY_BOARD
+        row.update(region=region_name(cells[2]),entryFrom=opening.isoformat(),entryUntil=cutoff.date().isoformat(),entryDeadline=cutoff.isoformat(),
                    entryState={"모집중":"open","모집완료":"closed","모집예정":"upcoming"}.get(cells[5],"unknown"))
         rows.append(row)
     return rows
