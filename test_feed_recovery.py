@@ -57,6 +57,18 @@ class FeedRecoveryTest(unittest.TestCase):
         self.assertEqual([row["url"] for row in result["items"]],[url])
         self.assertEqual(result["items"][0]["image"],"https://cuesports.kr/news.jpg")
 
+    def test_rss_preview_survives_unavailable_article(self):
+        url = "https://cuesports.kr/news/"
+        feed = f"""<rss xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><item>
+        <title>당구</title><link>{url}</link><description>기사 요약</description>
+        <pubDate>Mon, 07 Dec 2026 21:18:23 +0000</pubDate>
+        <content:encoded><![CDATA[<img src="https://cuesports.kr/news.jpg">]]></content:encoded>
+        </item></channel></rss>"""
+        with patch.object(briefing, "read", side_effect=[OSError("unavailable"),feed]) as read:
+            result = briefing.articles("큐스포츠", briefing.PUBLISHERS["큐스포츠"], "now", {})
+        self.assertEqual(read.call_count, 2)
+        self.assertEqual(result["items"][0]["date"], "2026-12-08")
+
     def test_instagram_retry_after_respects_provider_interval(self):
         now = datetime(2026,12,8,tzinfo=timezone.utc)
         for header, delta in [("7200",7200),(None,3600),("Tue, 08 Dec 2026 03:00:00 GMT",10800)]:

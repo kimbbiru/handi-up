@@ -1,6 +1,7 @@
 """Refresh the public ranking tables and article previews used by the static site."""
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone, timedelta
+from email.utils import parsedate_to_datetime
 from html import unescape
 from html.parser import HTMLParser
 from itertools import count
@@ -77,6 +78,7 @@ def articles(name, config, now, previous):
     base, pattern = config
     urls = []
     previews = {}
+    diagnostics = []
     if name == "큐스포츠":
         try:
             endpoint = "wp-json/wp/v2/posts?per_page=12&_embed=wp:featuredmedia&_fields=link,title,excerpt,date,_links,_embedded"
@@ -92,8 +94,8 @@ def articles(name, config, now, previous):
                     previews[url] = dict(title=title,url=url,summary=desc[:110],image=image,
                                          date=post["date"][:10],topic=topic(title))
                     urls.append(url)
-        except (OSError,ValueError,KeyError,TypeError):
-            pass
+        except (OSError,ValueError,KeyError,TypeError) as exc:
+            diagnostics.append(f"posts: {exc}")
     if name == "큐스포츠" and not urls:
         try:
             feed = ElementTree.fromstring(read(urljoin(base,"feed/")).lstrip("\ufeff \r\n\t"))
@@ -101,10 +103,29 @@ def articles(name, config, now, previous):
                 url = item.findtext("link", "").strip()
                 if urlsplit(url).scheme == "https" and urlsplit(url).netloc == urlsplit(base).netloc and url not in urls:
                     urls.append(url)
-        except (OSError, ElementTree.ParseError):
-            pass
+                    content = item.findtext("{http://purl.org/rss/1.0/modules/content/}encoded","")
+                    photo = re.search(r"""<img\b[^>]*?\ssrc=["']([^"']+)""",content,re.I)
+                    title = plain(item.findtext("title",""))
+                    summary = plain(item.findtext("description",""))
+                    if photo and title and summary and urlsplit(photo[1]).scheme in ("http","https"):
+                        try:
+                            date = parsedate_to_datetime(item.findtext("pubDate","")).astimezone(timezone(timedelta(hours=9))).date().isoformat()
+                        except (TypeError,ValueError,OverflowError):
+                            date = ""
+                        previews[url] = dict(title=title,url=url,summary=summary[:110],image=unescape(photo[1]),
+                                             date=date,topic=topic(title))
+        except (OSError, ElementTree.ParseError) as exc:
+            diagnostics.append(f"RSS: {exc}")
     if not urls:
-        for href in Page(read(base)).links:
+        markup = read(base)
+        if name == "큐스포츠":
+            for section in re.findall(r"<article\b[^>]*>.*?</article>",markup,re.I|re.S):
+                links = Page(section).links
+                if links:
+                    url = urljoin(base,links[0])
+                    if urlsplit(url).scheme == "https" and urlsplit(url).netloc == urlsplit(base).netloc and url not in urls:
+                        urls.append(url)
+        for href in Page(markup).links:
             url = urljoin(base, href).split("#")[0]
             if urlsplit(url).netloc==urlsplit(base).netloc and re.fullmatch(pattern, url[len(base)-1:]) and url not in urls:
                 urls.append(url)
@@ -132,7 +153,7 @@ def articles(name, config, now, previous):
     with ThreadPoolExecutor(max_workers=3) as pool:
         result = [v for v in pool.map(article,urls[:12]) if v]
     if not result:
-        raise ValueError("No article previews: "+name)
+        raise ValueError(f"No article previews: {name} ({len(urls)} links; {'; '.join(diagnostics)})")
     by_url = {i["url"]:i for i in result}
     for row in previous.get("items",[]):
         by_url.setdefault(row["url"],row)
