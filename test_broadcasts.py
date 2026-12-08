@@ -4,6 +4,41 @@ import broadcasts as b
 
 
 class BroadcastTest(unittest.TestCase):
+    def test_carom_channel_disciplines(self):
+        row = b.youtube_row("aaaaaaaaaaa", "Jaspers vs Kim | 3-Cushion World Cup 2026", "Kozoom Carom")
+        self.assertEqual(row["leagues"], ["UMB"])
+        self.assertIsNone(b.youtube_row("aaaaaaaaaaa", "Final | 5-Pins World Championship", "Kozoom Carom"))
+
+    def test_archive_backfills_and_retries_unverified_videos(self):
+        calls, details = [], []
+        def request(endpoint, **params):
+            if endpoint == "search":
+                return {"items": []}
+            if endpoint == "videos":
+                details.append(params["id"])
+                if len(details) == 1:
+                    raise b.ApiError("quotaExceeded")
+                return {"items": []}
+            token = params.get("pageToken")
+            calls.append(token)
+            vid = "aaaaaaaaaaa" if not token else "bbbbbbbbbbb"
+            page = {"items": [{"snippet": {"resourceId": {"videoId": vid}}, "contentDetails": {"videoId": vid}}]}
+            if token != "page3":
+                page["nextPageToken"] = "page3" if token else "page2"
+            return page
+        with patch.dict(b.os.environ, {"YOUTUBE_API_KEY": "test"}), patch.object(b, "soop", return_value={}), \
+                patch.object(b, "with_checkpoint", return_value=request), patch.dict(b.CHANNELS, {"ch": ("UCabc","test")}, clear=True):
+            feed = b.collect("archive")
+            self.assertEqual(feed["youtubeState"]["pendingDetails"], ["aaaaaaaaaaa", "bbbbbbbbbbb"])
+            feed = b.collect("archive", feed)
+            self.assertEqual(details[0], details[1])
+            self.assertNotIn("pendingDetails", feed["youtubeState"])
+            self.assertEqual(calls, [None, "page2"])
+            feed["youtubeState"]["ch"]["history"]["next"] = 0
+            feed = b.collect("archive", feed)
+            self.assertTrue(feed["youtubeState"]["ch"]["history"]["done"])
+            self.assertEqual(calls[-1], "page3")
+
     def test_team_league_is_distinct_from_individual_tours(self):
         for event in ("웰컴저축은행 PBA 팀리그","PBA 팀 리그","PBA TEAM LEAGUE"):
             self.assertEqual(b.leagues(event,"팀 A vs 팀 B","PBA TV"),["PBA 팀리그"])

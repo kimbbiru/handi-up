@@ -11,7 +11,7 @@ from html import unescape
 from pathlib import Path
 
 from collect import KST, walk
-from youtube_history_api import thumbnail_url, with_checkpoint
+from youtube_history_api import ApiError, recent_playlist_pages, thumbnail_url, with_checkpoint
 
 ROOT = Path(__file__).resolve().parent
 CHANNELS = {
@@ -19,13 +19,15 @@ CHANNELS = {
     "TV-ou4mv": ("UCuTdkEtpwkyWKGtR2KtjJRg", "PBA LIVE"),
     "BilliardsTV_Official": ("UC4n_ME6BVRofHr4fVoBTdNg", "빌리어즈TV"),
     "당구tvbillizone": ("UCDoGmgLZBiCVGPSnfqcMkcA", "당구TV & Billizone"),
+    "CUESCO": ("UCI7Yi-z3P_Ss9O6oRblsZrA", "CUESCO"),
+    "Kozoom Carom": ("UCOwcct1FjXWzlvmQxaR4Y8Q", "Kozoom Carom"),
 }
 DISABILITY = "장애인당구대회"
 SOOP = "https://billiards.sooplive.com"
 TEAM_LEAGUE = re.compile(r"팀\s*리그|team[\s-]*league",re.I)
-EVENT_WORD = re.compile(r"챔피언십|챔피언쉽|선수권|체육대회|당구대회|3쿠션\s*대회|월드컵|팀\s*리그|team[\s-]*league|투어|장애인체전|서바이벌|Festival|그랑프리", re.I)
+EVENT_WORD = re.compile(r"챔피언십|챔피언쉽|선수권|체육대회|당구대회|3쿠션\s*대회|월드컵|팀\s*리그|team[\s-]*league|world (?:cup|championships?)|투어|장애인체전|서바이벌|Festival|그랑프리", re.I)
 EXCLUDE = re.compile(r"기자회견|인터뷰|기자단|예고편|하이라이트 예고|개회식|폐회식|레슨|시상식|스누커|포켓볼|9볼|10볼|예술구", re.I)
-MATCH = re.compile(r"\bvs\.?\s|결승|\d+강|예선|하이라이트|다시보기|경기|세트|준결|테이블|풀매치", re.I)
+MATCH = re.compile(r"\bvs\.?\s|\b(?:semi[- ]?|quarter[- ]?)?finals?\b|결승|\d+강|예선|하이라이트|다시보기|경기|세트|준결|테이블|풀매치", re.I)
 ID = re.compile(r"[A-Za-z0-9_-]{11}")
 
 
@@ -113,7 +115,7 @@ def leagues(event, title, owner):
         if re.search(r"(?<!L)PBA",title,re.I) and "LPBA" not in title.upper():
             return ["PBA"]
         return [league for league, pattern in (("PBA", r"(?<!L)PBA"), ("LPBA", "LPBA")) if re.search(pattern, text, re.I)]
-    if re.search(r"UMB|월드컵|세계.*선수권", text, re.I):
+    if re.search(r"UMB|월드컵|세계.*선수권|world (?:cup|championships?)", text, re.I):
         return ["UMB"]
     if re.search(r"KBF|대한당구연맹|대한체육회장배|K-Billiards", text + " " + owner, re.I):
         return ["KBF"]
@@ -121,6 +123,8 @@ def leagues(event, title, owner):
 
 
 def youtube_row(vid, title, owner, day="", description="", confirmed_stream=False):
+    if "kozoom" in owner.lower() and not re.search(r"(?:3|three)[ -]?cushions?|3[ -]?(?:bandes|bandas)|3쿠션", title, re.I):
+        return None
     if not ID.fullmatch(vid) or EXCLUDE.search(title) or not (MATCH.search(title) or confirmed_stream and EVENT_WORD.search(title)):
         return None
     event = event_name(title, day, owner, description)
@@ -191,8 +195,38 @@ def match_ids(request, live, state, attempt):
                 cache = state[name] = {"ids": ids, "next": now_seconds + interval}
         candidates.update(cache.get("ids", []))
     for handle, (cid, _) in CHANNELS.items():
-        discover(handle, 600 if live else 3600, "playlistItems", part="contentDetails",
-                 playlistId="UU" + cid[2:], maxResults=12 if live else 50)
+        playlist = "UU" + cid[2:]
+        if live:
+            discover(handle, 600, "playlistItems", part="contentDetails", playlistId=playlist, maxResults=12)
+            continue
+        cache = state.setdefault(handle, {})
+        head = cache.setdefault("recent", {})
+        history = cache.setdefault("history", {})
+        if now_seconds >= cache.get("next", 0) or "scan" in head or not head:
+            def recent():
+                last = cache.get("next")
+                previous = datetime.fromtimestamp(last - 3600, KST).isoformat() if last else None
+                for items in recent_playlist_pages(request, playlist, head, datetime.now(KST), previous, history=history):
+                    candidates.update(item["contentDetails"]["videoId"] for item in items)
+                if "scan" not in head and head.get("checked"):
+                    cache["next"] = now_seconds + 3600
+            attempt(handle, recent)
+        # Each source gets one older page per hour, even during a search cooldown.
+        if (not history.get("done") and now_seconds >= history.get("next", 0)
+                and not state.get("pendingDetails")):
+            def older():
+                try:
+                    data = request("playlistItems", part="contentDetails", playlistId=playlist,
+                                   pageToken=history.get("token"), maxResults=50)
+                except ApiError as exc:
+                    if str(exc) == "invalidPageToken" and history.get("token"):
+                        history.pop("token")
+                        return
+                    raise
+                candidates.update(item["contentDetails"]["videoId"] for item in data.get("items", []))
+                token = data.get("nextPageToken")
+                history.update(token=token, done=not token, next=now_seconds + 3600)
+            attempt(handle+" 과거 영상", older)
     if live:
         discover("대회 생중계 검색", 4*3600, "search", part="id", type="video", eventType="live",
                  q="당구|billiards|3쿠션", maxResults=50)
@@ -246,12 +280,15 @@ def collect(mode, previous=None):
             ids.update(r["id"][3:] for r in previous.get("items", []) if r["id"].startswith("yt:"))
         else:
             ids.update([r["id"][3:] for r in rows.values() if r["id"].startswith("yt:") and not r.get("publishedAt")][:100])
+            ids.update(state.get("pendingDetails", []))
         ids = sorted(ids)
         for i in range(0,len(ids),50):
             def details():
                 return request("videos",part="snippet,liveStreamingDetails,contentDetails,status",id=",".join(ids[i:i+50]))
             data = attempt("YouTube 방송 상태",details)
             if data is None:
+                if not live:
+                    state["pendingDetails"] = ids[i:]
                 break
             for v in ids[i:i+50]:
                 rows.pop("yt:"+v,None)
@@ -275,4 +312,7 @@ def collect(mode, previous=None):
                         if stream.get("actualStartTime"):
                             r["airedAt"] = stream["actualStartTime"]
                     rows[r["id"]] = r
+        else:
+            if not live:
+                state.pop("pendingDetails", None)
     return {"checked":now(),"youtubeState":state,"errors":sorted(set(errors)), "items":sorted(rows.values(),key=lambda r:(r["date"],r["event"],r["id"]),reverse=True)}

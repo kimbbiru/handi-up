@@ -7,6 +7,47 @@ from search_budget import HISTORY_RUN_LIMIT, SearchLedger, SearchWait, reserve
 
 
 class BudgetTest(unittest.TestCase):
+    def test_curated_discovery_uses_original_creator_and_resumes_playlist(self):
+        now = datetime.now(timezone.utc)
+        found, state = [], {}
+        def request(endpoint, **params):
+            if endpoint == "playlists":
+                return {"items": [{"id": "lesson-list", "snippet": {"title": "lessons"}}]}
+            token = params.get("pageToken")
+            item = {"snippet": {"title": "lesson", "videoOwnerChannelTitle": "original coach",
+                                "resourceId": {"videoId": "second" if token else "first"}}}
+            return {"items": [item], **({} if token else {"nextPageToken": "next"})}
+        for stamp in (now, now + timedelta(hours=6)):
+            api.curated_candidates(request, {"known": "curator"}, state,
+                                   lambda title, owner: title == "lessons" or owner == "original coach",
+                                   lambda vid, _: found.append(vid), stamp)
+        self.assertEqual(found, ["first", "second"])
+        self.assertIsNone(state["lists"]["lesson-list"]["token"])
+
+    def test_recent_uploads_resume_until_previous_head(self):
+        now = datetime.now(timezone.utc)
+        state = {"head": ["old"], "checked": (now - timedelta(hours=6)).isoformat()}
+        calls = []
+        def request(endpoint, **params):
+            index = int(params.get("pageToken") or 0)
+            calls.append(index)
+            vid = "old" if index == 4 else str(index)
+            return {"items": [{"snippet": {"resourceId": {"videoId": vid}}}], "nextPageToken": str(index + 1)}
+        self.assertEqual(len(list(api.recent_playlist_pages(request, "UU", state, now))), 3)
+        self.assertEqual(state["head"], ["old"])
+        self.assertEqual(len(list(api.recent_playlist_pages(request, "UU", state, now))), 2)
+        self.assertEqual(calls, [0, 1, 2, 3, 4])
+        self.assertEqual(state["head"], ["0"])
+        self.assertNotIn("scan", state)
+
+    def test_expired_page_token_restarts_without_losing_previous_head(self):
+        now = datetime.now(timezone.utc)
+        state = {"head": ["old"], "checked": now.isoformat(), "scan": {"token": "expired", "started": now.isoformat()}}
+        def request(*args, **kwargs):
+            raise api.ApiError("invalidPageToken")
+        self.assertEqual(list(api.recent_playlist_pages(request, "UU", state, now)), [])
+        self.assertEqual(state, {"head": ["old"], "checked": now.isoformat()})
+
     def test_provider_backoff_is_shared_with_another_collector(self):
         state = {}
         def change(update,seed=None):

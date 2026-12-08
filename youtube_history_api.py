@@ -110,6 +110,77 @@ def thumbnail_url(snippet):
     return ""
 
 
+def recent_playlist_pages(request, playlist, checkpoint, checked_at, previous_check=None, *, history=None):
+    """Walk from the newest upload to the previous head, with bounded catch-up."""
+    anchor = set(checkpoint.get("head", []))
+    scan = checkpoint.setdefault("scan", {"started": checked_at.isoformat()})
+    previous = checkpoint.get("checked") or previous_check
+    cutoff = datetime.fromisoformat(previous) - timedelta(days=1) if previous else None
+    for _ in range(3):
+        try:
+            data = request("playlistItems", part="snippet,contentDetails", playlistId=playlist,
+                           pageToken=scan.get("token"), maxResults=50)
+        except ApiError as exc:
+            if str(exc) == "invalidPageToken" and scan.get("token"):
+                checkpoint.pop("scan")
+                return
+            raise
+        items = data.get("items", [])
+        ids = [item.get("snippet", {}).get("resourceId", {}).get("videoId") for item in items]
+        if "head" not in scan:
+            scan["head"] = [vid for vid in ids if vid]
+        yield items
+        token = data.get("nextPageToken")
+        if history is not None and "token" not in history and not scan.get("token"):
+            history.update(token=token, done=not token)
+        # The date fallback also covers deleted anchors and pre-upgrade state.
+        dates = [item.get("contentDetails", {}).get("videoPublishedAt") for item in items]
+        past = cutoff and dates and all(d and datetime.fromisoformat(d.replace("Z", "+00:00")) < cutoff for d in dates)
+        if not token or anchor.intersection(ids) or past or (not previous and not anchor):
+            checkpoint.update(head=scan["head"], checked=scan["started"])
+            checkpoint.pop("scan")
+            return
+        scan["token"] = token
+
+
+def curated_candidates(request, channels, discovery, relevant, candidate, now):
+    """Find original uploaders in public playlists without spending search calls."""
+    sources = discovery.setdefault("sources", {})
+    lists = discovery.setdefault("lists", {})
+    for cid in channels:
+        sources.setdefault(cid, {})
+    def due(entries, limit):
+        return sorted((k for k in entries if entries[k].get("after", "") <= now.isoformat()),
+                      key=lambda k: (entries[k].get("checked", ""), k))[:limit]
+
+    def scan(checkpoint, endpoint, params, consume):
+        try:
+            data = request(endpoint, part="snippet", maxResults=50, pageToken=checkpoint.get("token"), **params)
+        except ApiError as exc:
+            if str(exc) not in {"invalidPageToken", "playlistNotFound", "channelNotFound", "playlistItemsNotAccessible"}:
+                raise
+            data = {}
+        for item in data.get("items", []):
+            consume(item)
+        token = data.get("nextPageToken")
+        checkpoint.update(token=token, checked=now.isoformat(),
+                          after=(now if token else now + timedelta(days=7)).isoformat())
+
+    for cid in due(sources, 8):
+        def remember(item):
+            if relevant(item["snippet"]["title"], channels[cid]):
+                lists.setdefault(item["id"], {})
+        scan(sources[cid], "playlists", {"channelId": cid}, remember)
+    for pid in due(lists, 16):
+        def consider(item):
+            snippet = item["snippet"]
+            owner = snippet.get("videoOwnerChannelTitle", "")
+            vid = snippet.get("resourceId", {}).get("videoId")
+            if vid and relevant(snippet["title"], owner):
+                candidate(vid, "")
+        scan(lists[pid], "playlistItems", {"playlistId": pid}, consider)
+
+
 def refresh_metrics(request, library, base, upper):
     stale = (upper - timedelta(days=27)).isoformat()
     rows = dict(library)
@@ -210,29 +281,35 @@ def run(key, state, library, base, rejected, lower, upper, relevant, queries, sa
                 candidate(vid, form)
         pages[task] = data.get("nextPageToken", False)
 
-    # Only the first page is needed for a regular recent-upload check. Keep its
-    # cursor separate from historical pagination, even when the scan is unfinished.
     refresh = api.setdefault("recentChecks", {})
+    playlists = api.setdefault("recentPlaylists", {})
     checked_at = datetime.now(c.KST)
     cutoff = (checked_at - timedelta(hours=5)).isoformat()
     def recent_uploads():
         for cid in sorted(channels, key=lambda cid: refresh.get(cid, "")):
             if refresh.get(cid, "") >= cutoff:
                 continue
+            complete = True
             for prefix, form in (("UUSH", "short"), ("UULF", "long"), ("UU", "")):
                 playlist = prefix + cid[2:]
+                checkpoint = playlists.setdefault(playlist, {})
+                if checkpoint.get("checked", "") >= cutoff and "scan" not in checkpoint:
+                    continue
                 try:
-                    data = request("playlistItems", part="snippet", playlistId=playlist, maxResults=50)
+                    for items in recent_playlist_pages(request, playlist, checkpoint, checked_at, refresh.get(cid)):
+                        for item in items:
+                            snippet = item["snippet"]
+                            vid = snippet.get("resourceId", {}).get("videoId", "")
+                            if vid and relevant(snippet["title"], channels[cid]):
+                                candidate(vid, form)
+                    if checkpoint.get("checked", "") < cutoff or "scan" in checkpoint:
+                        complete = False
                 except ApiError as exc:
                     if str(exc) != "playlistNotFound":
                         raise
-                    continue
-                for item in data.get("items", []):
-                    snippet = item["snippet"]
-                    vid = snippet.get("resourceId", {}).get("videoId", "")
-                    if vid and relevant(snippet["title"], channels[cid]):
-                        candidate(vid, form)
-            refresh[cid] = checked_at.isoformat()
+                    checkpoint.clear()
+            if complete:
+                refresh[cid] = checked_at.isoformat()
 
     def search_jobs():
         for query in queries:
@@ -257,6 +334,8 @@ def run(key, state, library, base, rejected, lower, upper, relevant, queries, sa
 
     try:
         recent_uploads()
+        if discover_recent:
+            curated_candidates(request, channels, api.setdefault("curatedDiscovery", {}), relevant, candidate, checked_at)
         while pending:
             details()
     except ApiError as exc:
@@ -288,6 +367,20 @@ def run(key, state, library, base, rejected, lower, upper, relevant, queries, sa
                         progress.pop("start")
                         pages.pop(task)
                         break
+        # A relevance-ordered page can reveal creators missed by date-ordered searches.
+        if discover_recent and queries:
+            discovery = api.setdefault("creatorSearch", {})
+            eligible = [q for q in queries if discovery.get(q, {}).get("after", "") <= checked_at.isoformat()]
+            if eligible:
+                query = min(eligible, key=lambda q: discovery.get(q, {}).get("checked", ""))
+                task = "creators/" + query
+                if pages.get(task) is False:
+                    pages.pop(task)
+                page(task, "search", dict(historical=True, part="snippet", type="video", q=query, order="relevance",
+                     publishedAfter=lower.isoformat()+"T00:00:00+09:00"), "")
+                searches += 1
+                after = checked_at + (timedelta(days=28) if pages.get(task) is False else timedelta(hours=5))
+                discovery[query] = {"checked": checked_at.isoformat(), "after": after.isoformat()}
         for job in search_jobs():
             if pages.get(job[0]) is not False:
                 search_page(job)
