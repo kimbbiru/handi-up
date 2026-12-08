@@ -70,6 +70,25 @@ class CollectionUpdatesTest(unittest.TestCase):
         updates.add_window(report, updates.window_start(tomorrow), {"old"}, after, start, "checked", seen=seen)
         self.assertEqual((report["windows"][0]["short"], report["windows"][0]["long"]), (0,0))
 
+    def test_window_keeps_separate_verified_run_links(self):
+        report={"windows":[]}
+        for source, run in [("schedule","100"),("push","101"),("schedule","102"),("schedule","bad")]:
+            updates.add_window(report,"slot",set(),{},"now","checked",seen=set(),event=source,run_id=run)
+        runs=report["windows"][0]["lastRuns"]
+        self.assertEqual({k:v["id"] for k,v in runs.items()},{"schedule":"102","push":"101"})
+
+    def test_upload_history_gets_a_turn_before_second_format_pages(self):
+        jobs=[("short","short"),("long","long"),("uploads","")]
+        self.assertEqual(api.next_playlist(jobs,{"short":3,"long":1}),("uploads",""))
+        self.assertTrue(api.next_playlist(jobs,{})[1])
+
+    def test_existing_lessons_gain_cue_tip_topic(self):
+        import collect
+        row={"title":"상단 원팁으로 뒤돌리기", "tagReview":"ocr","topics":["스트로크"],"shots":[]}
+        for _ in range(2):
+            collect.supplement_title_shots(row)
+        self.assertEqual(row["topics"],["스트로크","당점"])
+
     def test_gate_waits_until_due_and_handles_missed_regular_slot(self):
         now = datetime.fromisoformat("2026-12-08T03:25+09:00")
         report = {"lastRegularWindow": updates.window_start(now)}

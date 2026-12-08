@@ -181,6 +181,11 @@ def curated_candidates(request, channels, discovery, relevant, candidate, now):
         scan(lists[pid], "playlistItems", {"playlistId": pid}, consider)
 
 
+def next_playlist(jobs, counts):
+    # Give untouched playlists a turn even if a popular channel has years of Shorts.
+    return min(jobs, key=lambda job: (counts.get(job[0], 0), not job[1], job[0]))
+
+
 def historical_search_jobs(lower, upper, queries, dense):
     for query in queries:
         for year in range(lower.year, upper.year + 1):
@@ -334,6 +339,7 @@ def run(key, state, library, base, rejected, lower, upper, relevant, queries, sa
             progress["lastRead"] = info
             if previous:
                 progress["lastResume"] = info
+        return True
 
     refresh = api.setdefault("recentChecks", {})
     playlists = api.setdefault("recentPlaylists", {})
@@ -465,6 +471,7 @@ def run(key, state, library, base, rejected, lower, upper, relevant, queries, sa
         refresh_metrics(request, library, base, upper)
         deadline = time.monotonic() + 3600
         iterations = 0
+        scanned = dict(uploads=0, short=0, long=0)
         while time.monotonic() < deadline:
             iterations += 1
             if len(pending) >= 50:
@@ -481,8 +488,10 @@ def run(key, state, library, base, rejected, lower, upper, relevant, queries, sa
                     search_page(discovery)
                     searches += 1
                     continue
-                playlist, form = min(jobs, key=lambda job: (not job[1], page_counts.get(job[0], 0)))
-                page(playlist, "playlistItems", dict(part="snippet", playlistId=playlist), form)
+                playlist, form = next_playlist(jobs, page_counts)
+                if page(playlist, "playlistItems", dict(part="snippet", playlistId=playlist), form):
+                    scanned[form or "uploads"] += 1
+                    api["lastPlaylistScan"] = dict(checked=checked_at.isoformat(), **scanned)
                 page_counts[playlist] = page_counts.get(playlist, 0) + 1
             if iterations % 100 == 0:
                 save()

@@ -449,6 +449,8 @@ function syncDisplay() {
       channels.append(byChannel);
       const progress=coverage.progress || {};
       const messages=[];
+      const scan=coverage.playlistScan;
+      if(scan)messages.push(element("p","","최근 채널 과거 목록 조회 · "+stamp(scan.checked)+" · 전체 업로드 "+scan.uploads+"페이지 · 숏폼 "+scan.short+"페이지 · 롱폼 "+scan.long+"페이지"));
       if(coverage.daily?.total){
         messages.push(element("p","","검색 결과가 많은 달의 일별 검색 (검색어·날짜 기준) · 종료 "+coverage.daily.done+"/"+coverage.daily.total+"건 · 진행 "+coverage.daily.started+"건"));
         if(progress.lastDaily)messages.push(element("p","","최근 일별 검색 · "+progress.lastDaily.day+" · "+progress.lastDaily.query+" · "+stamp(progress.lastDaily.checked)));
@@ -469,7 +471,15 @@ function syncDisplay() {
     const date = element("th","",stamp(entry.start));
     date.scope = "row";
     const status = (entry.initial && entry.status !== "initial" ? "초기 자료 포함 · " : "") + (labels[entry.status] || "확인 중");
-    tr.append(date,element("td","",count(entry.short)),element("td","",count(entry.long)),element("td","",status));
+    const statusCell=element("td","",status);
+    for(const [kind, label] of [["schedule","예약"],["workflow_dispatch","수동"],["push","변경 배포"]]){
+      const run=entry.lastRuns?.[kind];
+      if(!run || !/^\d+$/.test(run.id))continue;
+      const wrapper=element("div");
+      wrapper.append(sourceLink(label+" 수집 "+stamp(run.checked)+" ↗","https://github.com/kimbbiru/handi-up/actions/runs/"+run.id));
+      statusCell.append(wrapper);
+    }
+    tr.append(date,element("td","",count(entry.short)),element("td","",count(entry.long)),statusCell);
     return tr;
   }));
 }

@@ -183,7 +183,7 @@ function renderPinnedEvents(route,events){
  for(const [key,saved] of records){
   const live=current.get(key),record=live?pinSnapshot(live):displayEvent(saved);
   const groupKey=live?eventPinKey(live):key;
-  if(!groups.has(groupKey))groups.set(groupKey,{record,live:!!live,keys:[]});
+  if(!groups.has(groupKey))groups.set(groupKey,{record,live,keys:[]});
   groups.get(groupKey).keys.push(key);
   if(live && JSON.stringify(record)!==JSON.stringify(saved)){
    try{if(localStorage.getItem(key)!==null)localStorage.setItem(key,JSON.stringify(record));}catch{}
@@ -202,9 +202,18 @@ function renderPinnedEvents(route,events){
     row.node=element("article","pinRow");row.time=element("strong","pinTime");
     const info=element("div");info.append(sourceLink(e.name,e.url,"eventTitle"),element("small","subtle",deadlineText(e)+(row.live?"":" · 마지막 확인 정보")));
     info.append(element("small","subtle",[e.start && ("개최 "+e.start+(e.end!==e.start?" ~ "+e.end:"")),e.place].filter(Boolean).join(" · ")));
+    if(row.live && (row.live.entryUrl || row.live.entryPortal)){
+     row.entry=sourceLink("",row.live.entryUrl || row.live.entryPortal,"entryLink");
+     info.append(row.entry);
+    }
     row.node.append(row.time,info,pinButton(e,row.keys));
    }
    row.time.textContent=timeToDeadline(e,now);
+   if(row.entry){
+    const state=registration(row.live,kstDay.format(now),now);
+    row.entry.hidden=!["신청 가능","대기 접수"].includes(state);
+    row.entry.textContent=state==="대기 접수"?"대기 신청 ↗":row.live.entryUrl?"참가 신청·접수 현황 ↗":"협회 출전 접수처 ↗";
+   }
    if(list.children[i]!==row.node)list.insertBefore(row.node,list.children[i]||null);
   }
   pinClock=setTimeout(update,60000-now%60000+20);

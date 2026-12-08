@@ -76,7 +76,7 @@ def history_coverage(state, today):
             else:
                 playlists[kind] = "ended" if pages[key] is False else "started"
         channels.append(dict(name=name, playlists=playlists, **counts))
-    return dict(years=years, channels=channels, daily=daily, progress=api.get("historicalProgress", {}))
+    return dict(years=years, channels=channels, daily=daily, playlistScan=api.get("lastPlaylistScan"), progress=api.get("historicalProgress", {}))
 
 
 def load_state():
@@ -114,7 +114,7 @@ def scheduled_plan(state, report, failures, now):
     return mode, social, briefing
 
 
-def add_window(report, start, before, after, checked, status, *, seen):
+def add_window(report, start, before, after, checked, status, *, seen, event="", run_id=""):
     windows = {w["start"]: w for w in report["windows"]}
     row = windows.setdefault(start, {"start": start, "short": 0, "long": 0})
     if row.get("status") == "initial" or status == "initial":
@@ -123,6 +123,8 @@ def add_window(report, start, before, after, checked, status, *, seen):
     for vid in after.keys() - seen:
         row[after[vid]] += 1
     seen.update(after)
+    if event in ("schedule", "workflow_dispatch", "push") and run_id.isascii() and run_id.isdecimal():
+        row.setdefault("lastRuns", {})[event] = {"id":run_id, "checked":checked}
     row.update(checked=checked, status=status)
     report["windows"] = [windows[key] for key in sorted(windows, reverse=True)[:120]]
 
@@ -209,7 +211,8 @@ def main():
             status = "partial" if args.partial else ("limited" if report["pauses"] else "checked")
             from lesson_history import STATE, atomic, packed
             seen = set(state.get("countedLessonIds", []))
-            add_window(report, baseline["start"], set(baseline["ids"]), catalogue(), now.isoformat(timespec="minutes"), status, seen=seen)
+            add_window(report, baseline["start"], set(baseline["ids"]), catalogue(), now.isoformat(timespec="minutes"), status, seen=seen,
+                       event=os.getenv("GITHUB_EVENT_NAME", ""), run_id=os.getenv("GITHUB_RUN_ID", ""))
             state["countedLessonIds"] = sorted(seen)
             atomic(STATE, gzip.compress(packed(state), mtime=0))
             report.setdefault("dedupSince", now.isoformat(timespec="minutes"))
