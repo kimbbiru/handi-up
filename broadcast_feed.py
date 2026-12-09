@@ -2,9 +2,12 @@
 from concurrent.futures import ThreadPoolExecutor
 import base64
 import gzip
+import io
 import json
 import os
+import subprocess
 import sys
+import tempfile
 import time
 from datetime import datetime, timedelta, timezone
 from urllib.error import HTTPError
@@ -111,6 +114,38 @@ def freshness_window(published, checked, visible_at):
     return {"since":since, "gaps":gaps}
 
 
+def origin_history(repo, last_checked):
+    """Rebuild the rolling window from checks and their actual public commit times."""
+    since = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
+    with tempfile.TemporaryDirectory() as directory:
+        def git(*args, stdin=None):
+            return subprocess.run(["git", "-C", directory, *args], input=stdin, stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE, timeout=25, check=True).stdout
+        git("init", "--bare", "--quiet")
+        git("remote", "add", "origin", "https://github.com/" + repo + ".git")
+        git("fetch", "--quiet", "--filter=blob:limit=150k", "--shallow-since=" + since, "origin", BRANCH)
+        lines = git("log", "--first-parent", "--reverse", "--format=%ct %H",
+                    "--grep=^Refresh broadcast-live[.]json$", "FETCH_HEAD").splitlines()
+        entries = [line.split() for line in lines]
+        query = b"".join(sha + b":broadcast-live.json\n" for _, sha in entries)
+        records = io.BytesIO(git("cat-file", "--batch", stdin=query))
+        published = {}
+        for stamp, _ in entries:
+            _, kind, size = records.readline().split()
+            if kind != b"blob":
+                raise ValueError("Missing public snapshot")
+            checked = json.loads(records.read(int(size)))["checked"]
+            records.readline()
+            if published:
+                window = freshness_window(published, checked, int(stamp))
+            else:
+                window = {"since":int(stamp), "gaps":[]}
+            published = {"checked":checked, "freshness":window}
+            if checked == last_checked:
+                return {**window, "through":int(stamp)}
+        raise ValueError("Latest public snapshot absent from history")
+
+
 def main(mode):
     ensure_branch()
     filename = "broadcast-"+mode+".json"
@@ -143,9 +178,23 @@ def main(mode):
     standby = None
     has_published = False
     enabled = os.environ.get("LIVE_HANDOFF") == "on"
-    with ThreadPoolExecutor(max_workers=1) as control:
+    checkpoint = old.get("checked")
+    with ThreadPoolExecutor(max_workers=2) as control:
+        audit_task = None
+        if checkpoint and os.environ.get("GITHUB_REPOSITORY"):
+            audit_task = control.submit(origin_history, os.environ["GITHUB_REPOSITORY"], checkpoint)
         while time.monotonic() < deadline:
             start = time.monotonic()
+            if audit_task is not None and audit_task.done():
+                try:
+                    audit = audit_task.result()
+                    tail = [[max(a, audit["through"]), b] for a, b in published.get("freshness", {}).get("gaps", [])
+                            if b > audit["through"]]
+                    published = {**published, "freshness":{"since":audit["since"], "gaps":audit["gaps"] + tail}}
+                    heartbeat = 0
+                except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+                    print("Public history audit unavailable; continuing from last feed:", type(exc).__name__, flush=True)
+                audit_task = None
             try:
                 data = collect()
                 handoff_changed = any(data["youtubeState"].get(k) != old.get("youtubeState", {}).get(k)
