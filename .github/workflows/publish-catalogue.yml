@@ -4,6 +4,10 @@ on:
   push:
     branches: [main]
     paths:
+      - 'app.js'
+      - 'index.html'
+      - 'sw.js'
+      - 'assemble-site.sh'
       - 'archive.js'
       - 'history.js'
       - 'soop-lessons.js'

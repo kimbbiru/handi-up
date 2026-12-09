@@ -9,12 +9,16 @@ echo 'window.HANDI_SCHEDULED = true;' > site/runtime.js
 # Give each UI asset a content-specific URL so installed apps fetch the matching layout.
 python3 - <<'PY'
 from hashlib import sha256
+from html.parser import HTMLParser
 from pathlib import Path
 
 site = Path("site")
 index = (site / "index.html").read_text(encoding="utf8")
 worker = (site / "sw.js").read_text(encoding="utf8")
-for name in ("app.js", "lesson-tools.js", "style.css"):
+# Older installed pages can still request the separate ranking helpers by hash.
+legacy = site / "lesson-tools.js"
+(site / f"lesson-tools.{sha256(legacy.read_bytes()).hexdigest()[:16]}.js").write_bytes(legacy.read_bytes())
+for name in ("app.js", "style.css"):
     asset = site / name
     data = asset.read_bytes()
     stamped = f"{asset.stem}.{sha256(data).hexdigest()[:16]}{asset.suffix}"
@@ -22,6 +26,13 @@ for name in ("app.js", "lesson-tools.js", "style.css"):
     assert f'"{name}"' in index and f'"{name}"' in worker
     index = index.replace(f'"{name}"', f'"{stamped}"')
     worker = worker.replace(f'"{name}"', f'"{stamped}"')
+class ScriptCheck(HTMLParser):
+    def handle_starttag(self, tag, attrs):
+        src = dict(attrs).get("src")
+        if tag == "script" and src and not (site / src).is_file():
+            raise FileNotFoundError(f"Missing page script: {src}")
+
+ScriptCheck().feed(index)
 (site / "index.html").write_text(index, encoding="utf8")
 (site / "sw.js").write_text(worker, encoding="utf8")
 PY

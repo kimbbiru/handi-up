@@ -1,5 +1,5 @@
 const cacheName = "handiup-" + new URL(self.registration.scope).pathname + "-v3";
-const shell = ["index.html","channel-stats.js","lesson-tools.js","style.css","app.js","collection-updates.js","runtime.js","lessons.js","briefing.js","broadcasts.js","briefing-data.js","social-data.js","app.webmanifest","icon-192.png","icon-512.png","thumbs/hero-carom.webp","thumbs/source-youtube.png","thumbs/source-soop.png"];
+const shell = ["index.html","style.css","app.js","collection-updates.js","runtime.js","lessons.js","briefing.js","broadcasts.js","briefing-data.js","social-data.js","app.webmanifest","icon-192.png","icon-512.png","thumbs/hero-carom.webp","thumbs/source-youtube.png","thumbs/source-soop.png"];
 const lessonFiles = ["history.js","archive.js","soop-lessons.js"];
 // The first visit may load these scripts before the worker controls the page.
 self.addEventListener("message",event=>{
@@ -9,7 +9,14 @@ self.addEventListener("message",event=>{
   }))));
 });
 self.addEventListener("install",event => {
-  event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(shell.map(file => new Request(file,{cache:"reload"})))).then(()=>self.skipWaiting()));
+  event.waitUntil((async () => {
+    const cache = await caches.open(cacheName);
+    await cache.addAll(shell.map(file => new Request(file, {cache:"reload"})));
+    try {
+      await cache.add("channel-stats.js");
+    } catch { /* Subscriber counts are optional when viewing lessons offline. */ }
+    await self.skipWaiting();
+  })());
 });
 self.addEventListener("activate",event => event.waitUntil(self.clients.claim()));
 self.addEventListener("fetch",event => {
@@ -17,7 +24,7 @@ self.addEventListener("fetch",event => {
   const local = new URL(self.registration.scope);
   if (event.request.method!=="GET" || url.origin!==local.origin || !url.pathname.startsWith(local.pathname)) return;
   const key = url.pathname.slice(local.pathname.length) || "index.html";
-  if (!shell.includes(key) && !lessonFiles.includes(key)) return;
+  if (!shell.includes(key) && !lessonFiles.includes(key) && key !== "channel-stats.js") return;
   event.respondWith((async()=>{
     let response;
     try {
