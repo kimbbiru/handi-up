@@ -98,7 +98,17 @@ class SearchLedger:
 
     def call(self, fetch, history, seed, delay):
         owner = uuid4().hex
-        wait = self.change(lambda state: reserve(state,datetime.now(timezone.utc),owner,history), seed)
+        deadline = time.monotonic() + 95
+        while True:
+            try:
+                wait = self.change(lambda state: reserve(state,datetime.now(timezone.utc),owner,history), seed)
+                break
+            except SearchWait as exc:
+                # A concurrent collector releases its short lease after reading one page.
+                remaining = deadline - time.monotonic()
+                if not history or str(exc) != "searchBusy" or remaining <= 0:
+                    raise
+                time.sleep(min(5, remaining))
         time.sleep(wait)
         try:
             response = fetch()

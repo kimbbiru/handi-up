@@ -7,6 +7,16 @@ from search_budget import HISTORY_RUN_LIMIT, SearchLedger, SearchWait, reserve
 
 
 class BudgetTest(unittest.TestCase):
+    def test_history_waits_for_busy_collector_but_stops_on_budget(self):
+        ledger = object.__new__(SearchLedger)
+        until = (datetime.now(timezone.utc)+timedelta(seconds=90)).isoformat()
+        with patch.object(ledger,"change",side_effect=[SearchWait("searchBusy",until),0,None]), patch("search_budget.time.sleep"):
+            self.assertEqual(ledger.call(lambda:"one page",True,None,None),"one page")
+        with patch.object(ledger,"change",side_effect=SearchWait("searchBudget",until)), patch("search_budget.time.sleep") as sleep:
+            with self.assertRaisesRegex(SearchWait,"searchBudget"):
+                ledger.call(lambda:self.fail("unexpected fetch"),True,None,None)
+            sleep.assert_not_called()
+
     def test_curated_discovery_uses_original_creator_and_resumes_playlist(self):
         now = datetime.now(timezone.utc)
         found, state = [], {}
