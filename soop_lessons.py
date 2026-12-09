@@ -116,6 +116,20 @@ def main():
         return term, found, channels, error
 
     # SOOP search can return other authors for a channel ID. Check ownership on every result.
+    from soop_station import scan_lessons
+    state_file = c.ROOT / "soop-lesson-stations.json"
+    states = json.loads(state_file.read_text("utf8")) if state_file.exists() else {}
+    def station(owner):
+        found = {}
+        def consume(x):
+            item = lesson(x, lower.isoformat(), upper.isoformat())
+            if item:
+                found[item["id"]] = item
+        try:
+            scan_lessons(owner, states[owner], consume, lower.isoformat())
+            return owner,found,None
+        except (OSError,ValueError,KeyError,broadcasts.subprocess.SubprocessError) as exc:
+            return owner,found,type(exc).__name__
     with ThreadPoolExecutor(max_workers=3) as pool:
         for term, found, channels, error in pool.map(collect_search, QUERIES):
             records.update(found)
@@ -126,6 +140,13 @@ def main():
             records.update(found)
             if error:
                 errors.append(term)
+        for owner in import_sources:
+            states.setdefault(owner,{})
+        for owner,found,error in pool.map(station, sorted(states)):
+            records.update(found)
+            if error:
+                errors.append(owner)
+    atomic(state_file, packed(states))
     atomic(FILE, PREFIX.encode() + packed(sorted(records.values(),key=lambda x:x["id"])) + b";\n")
     if errors:
         raise SystemExit("Unfinished searches: " + ", ".join(errors))

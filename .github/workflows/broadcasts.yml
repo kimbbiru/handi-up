@@ -20,6 +20,9 @@ on:
       - youtube_history_api.py
       - search_budget.py
       - broadcast_feed.py
+      - soop_replay_history.py
+      - soop_station.py
+      - soop_lessons.py
       - broadcast-seed.json.gz
       - .github/workflows/broadcasts.yml
 jobs:
@@ -62,7 +65,7 @@ jobs:
       queue: max
     steps:
       - uses: actions/checkout@v6
-      - run: python3 -m unittest test_broadcasts
+      - run: python3 -m unittest test_broadcasts test_soop_replay_history
       - name: Check sources and publish feed
         env:
           GH_TOKEN: ${{ github.token }}

@@ -19,7 +19,7 @@ class SoopReplayTest(unittest.TestCase):
     def test_resume_and_stop_on_last_page(self):
         def page(owner,number):
             return dict(DATA=[{"title_no":str(number)}],HAS_MORE_LIST=number<7,TOTAL_CNT=7)
-        with patch.object(h,"OWNERS",("pba01",)), patch.object(h,"search_result",side_effect=page) as req:
+        with patch.object(h,"OWNERS",("pba01",)), patch.object(h,"station_page",side_effect=page), patch.object(h,"search_result",side_effect=page) as req:
             state,errors=h.collect({}, {})
             self.assertFalse(errors)
             self.assertEqual(state["pba01"]["page"],6)

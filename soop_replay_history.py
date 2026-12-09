@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 
 import broadcasts as b
 from soop_lessons import search_result
+from soop_station import station_page
 
 OWNERS = ("kpcsports", "pba01", "kbfsports", *(f"kbfsports{i}" for i in range(1,11)),
           *(f"afbilliards{i}" for i in range(1,6)))
@@ -56,10 +57,13 @@ def replay(item, owner):
 
 
 def collect(previous, rows):
-    progress = {owner:dict(previous.get(owner, {})) for owner in OWNERS}
+    sources = [key for owner in OWNERS for key in (owner, "station:"+owner)]
+    progress = {key:dict(previous.get(key, {})) for key in sources}
     errors = []
-    def scan(owner):
-        state = progress[owner]
+    def scan(key):
+        native = key.startswith("station:")
+        owner = key.removeprefix("station:")
+        state = progress[key]
         if state.get("done"):
             if time.time() < state.get("nextReview",0):
                 return []
@@ -71,7 +75,7 @@ def collect(previous, rows):
         found = []
         for _ in range(5):
             try:
-                result = search_result(owner,page)
+                result = station_page(owner,page) if native else search_result(owner,page)
                 items = result["DATA"]
                 marker = tuple(str(item["title_no"]) for item in items[:3])
                 if (items and list(marker)==state.get("last")) or (not items and result["HAS_MORE_LIST"]):
@@ -89,7 +93,7 @@ def collect(previous, rows):
                     state.update(head=state.get("newHead",[]),nextReview=int(time.time())+3600)
                     if not state.get("stopAt"):
                         state["fullReview"]=int(time.time())+7*86400
-                    if int(result.get("TOTAL_CNT",0))>=10000:
+                    if not native and int(result.get("TOTAL_CNT",0))>=10000:
                         state["capped"]=True
                     break
             except (OSError,ValueError,KeyError,b.subprocess.SubprocessError) as exc:
@@ -98,7 +102,7 @@ def collect(previous, rows):
                 break
         return found
     with ThreadPoolExecutor(max_workers=3) as pool:
-        for group in pool.map(scan, OWNERS):
+        for group in pool.map(scan, sources):
             for row in group:
                 rows.setdefault(row["id"],row)
     return progress,errors

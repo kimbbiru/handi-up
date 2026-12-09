@@ -141,7 +141,7 @@ jobs:
         run: python3 collection_updates.py health --event "$GITHUB_EVENT_NAME" --mode "$MODE" --started "$(cat "$RUNNER_TEMP/collection-start")"
       - name: Save verified records and collection progress
         run: |
-          git add -- soop-lessons.js archive.js history.js history-state.json.gz collection-updates.js thumbs/ briefing-data.js social-data.js pardus-poster-cache.json
+          git add -- soop-lesson-stations.json soop-lessons.js archive.js history.js history-state.json.gz collection-updates.js thumbs/ briefing-data.js social-data.js pardus-poster-cache.json
           if ! git diff --cached --quiet; then
             git config --local user.name "Lesson archive"
             git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
