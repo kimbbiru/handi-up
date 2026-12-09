@@ -165,3 +165,31 @@ class BroadcastTest(unittest.TestCase):
             result = b.collect("archive", {"items":[row]})
         self.assertEqual(result["items"], [row])
         self.assertTrue(result["errors"])
+
+
+class LiveContinuityTest(unittest.TestCase):
+    def test_dispatches_only_if_no_live_replacement(self):
+        import broadcast_feed as feed
+        active = {"id":42, "status":"in_progress", "event":"push"}
+        other = {"id":43, "status":"queued", "event":"schedule"}
+        for jobs, dispatch in (([{"name":"live","status":"queued"}], False),
+                               ([{"name":"archive","status":"in_progress"}], True),
+                               ([{"name":"live","status":"completed"}], True)):
+            with self.subTest(jobs=jobs), patch.dict(feed.os.environ, {"GITHUB_RUN_ID":"42"}), patch.object(feed,"github") as api:
+                api.side_effect = [{"workflow_runs":[active,other]}, {"jobs":jobs}, None]
+                feed.queue_successor()
+                self.assertEqual(api.call_count, 3 if dispatch else 2)
+                if dispatch:
+                    api.assert_called_with("actions/workflows/broadcasts.yml/dispatches", {"ref":"main","inputs":{"live_only":"true"}}, "POST")
+
+    def test_freshness_counts_unpublished_intervals_and_clips_window(self):
+        import broadcast_feed as feed
+        from datetime import datetime, timezone
+        iso = lambda stamp: datetime.fromtimestamp(stamp,timezone.utc).isoformat()
+        previous = {"checked":iso(1000)}
+        first = feed.freshness_window(previous, iso(1300), 1302)
+        self.assertEqual(first, {"since":1000,"gaps":[[1180,1302]]})
+        previous = {"checked":iso(1300),"freshness":first}
+        self.assertEqual(feed.freshness_window(previous,iso(1380),1380), first)
+        previous["checked"] = iso(87700)
+        self.assertEqual(feed.freshness_window(previous,iso(87720),87720), {"since":1320,"gaps":[]})

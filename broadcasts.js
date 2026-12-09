@@ -151,6 +151,26 @@ const tournamentFeed = (() => {
     return link;
   }
 
+  function liveHealth(data) {
+    const window = data.freshness;
+    const health = data.health;
+    if (!Number.isFinite(window?.since) || !Array.isArray(window?.gaps))
+      return health?.success ? "전체 출처 수집 성공 " + time(health.success) : "전체 출처 확인 중";
+    const now = Math.floor(Date.now()/1000);
+    const start = Math.max(window.since, now-86400);
+    const seconds = now-start;
+    if (seconds <= 0) return "갱신 지연률 측정 시작";
+    const intervals = [...window.gaps, [Date.parse(data.checked)/1000+180, now]];
+    let end = start, delayed = 0;
+    for (const [from,to] of intervals) {
+      delayed += Math.max(0, Math.min(to,now)-Math.max(from,end));
+      end = Math.max(end,Math.min(to,now));
+    }
+    const rate = (100*delayed/seconds).toFixed(3)+"%";
+    const period = seconds >= 86400 ? "최근 24시간" : "관측 "+Math.floor(seconds/60)+"분";
+    return period+" · 피드 갱신 지연률 "+rate+" (3분 초과)";
+  }
+
   const readFailed={};
   function draw(error=readFailed[active]) {
     if (!active) return;
@@ -159,7 +179,7 @@ const tournamentFeed = (() => {
     $("broadcastStatus").textContent = data
       ? (expired ? "중계 상태 갱신 대기" : live ? "중계 확인" : "다시보기 갱신") + " · "+time(data.checked)+" (한국시간)"
         +(error ? (live?" · 최신 목록을 불러오지 못했습니다.":" · 저장된 다시보기 목록 표시") : warnings.length ? " · 일부 출처 확인 지연" : "")
-        +" · "+collectionHealth(data.health,1)
+        +" · "+(live ? liveHealth(data) : collectionHealth(data.health,1))
       : error ? "영상 목록을 불러오지 못했습니다." : "영상 목록을 확인하고 있습니다.";
     const query = queries[active].trim();
     const words = query.split(/\s+/).map(searchText).filter(Boolean);
@@ -289,7 +309,14 @@ const tournamentFeed = (() => {
       };
       // A raw branch URL can keep pointing to an older commit at the CDN.
       // Consult the origin for live status, respecting its advertised read budget.
-      const feeds=[read(root+mode+".json?t="+Math.floor(Date.now()/(live?15000:60000)))];
+      const suffix=mode+".json?t="+Math.floor(Date.now()/(live?15000:60000));
+      const feeds=[(async()=>{
+        try { await read(root+suffix); }
+        catch (error) { if (!live) throw error; }
+        if (live && stale(cached.live)) {
+          await read(root.replace("/broadcast-data/", "/refs/heads/broadcast-data/")+suffix);
+        }
+      })()];
       if(live && Date.now()>=nextOriginCheck){
         nextOriginCheck=Date.now()+75000;
         feeds.push(read("https://api.github.com/repos/kimbbiru/handi-up/contents/broadcast-live.json?ref=broadcast-data&t="+Math.floor(Date.now()/15000),

@@ -3,8 +3,13 @@ on:
   schedule:
     - cron: '13 * * * *'
   workflow_dispatch:
+    inputs:
+      live_only:
+        description: 'LIVE 수집기 교대'
+        type: boolean
+        default: false
   workflow_run:
-    workflows: ["Collect lessons and publish the archive"]
+    workflows: ["Collect lessons and publish the archive", "Schedule diagnostic"]
     types: [completed]
     branches: [main]
   push:
@@ -46,10 +51,11 @@ jobs:
     timeout-minutes: 75
     permissions:
       contents: write
+      actions: write
     strategy:
       fail-fast: false
       matrix:
-        mode: ${{ fromJSON(github.event_name == 'workflow_run' && '["live"]' || '["archive","live"]') }}
+        mode: ${{ fromJSON((github.event_name == 'workflow_run' || inputs.live_only == true) && '["live"]' || '["archive","live"]') }}
     concurrency:
       group: tournament-feed-${{ matrix.mode }}
       cancel-in-progress: false
@@ -60,6 +66,7 @@ jobs:
       - name: Check sources and publish feed
         env:
           GH_TOKEN: ${{ github.token }}
+          LIVE_HANDOFF: ${{ vars.LIVE_HANDOFF != 'off' && 'on' || 'off' }}
           SHARED_YOUTUBE_SEARCH: '1'
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
         run: python3 broadcast_feed.py "${{ matrix.mode }}"
