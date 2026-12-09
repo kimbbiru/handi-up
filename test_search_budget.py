@@ -104,6 +104,13 @@ class BudgetTest(unittest.TestCase):
         with self.assertRaisesRegex(SearchWait,"searchBudget"):
             reserve(state,now+timedelta(minutes=2),"archive",False)
 
+    def test_resume_queue_rotates_only_jobs_with_saved_pages(self):
+        jobs=[("a",),("b",),("c",),("d",)]
+        pages={"a":"token-a","b":"token-b","c":False}
+        self.assertEqual(api.resume_queue(jobs,pages,{}),jobs[:2])
+        self.assertEqual(api.resume_queue(jobs,pages,{"a":"2026-12-09"}),[("b",),("a",)])
+        self.assertEqual(pages["a"],"token-a")
+
     def test_history_budget_across_both_loops_and_token_resume(self):
         state = {"pending":{},"rejected":[]}
         seen = []

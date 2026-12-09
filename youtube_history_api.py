@@ -218,6 +218,11 @@ def historical_search_jobs(lower, upper, queries, dense):
                                 day += timedelta(days=1)
 
 
+def resume_queue(jobs, pages, touched):
+    pending = [job for job in jobs if pages.get(job[0])]
+    return sorted(pending, key=lambda job: touched.get(job[0], ""))
+
+
 def playlist_form(request, vid, channel):
     matches = []
     for prefix, form in (("UUSH","short"), ("UULF","long")):
@@ -299,6 +304,7 @@ def run(key, state, library, base, rejected, lower, upper, relevant, queries, sa
     request = with_checkpoint(key, api)
     pages = api.setdefault("pages", {})
     page_counts = api.setdefault("pageCounts", {})
+    touched = api.setdefault("historyPageReadAt", {})
     missing_playlists = api.setdefault("missingPlaylists", {})
     channels = api.setdefault("channels", {})
     for row in [*library.values(), *base.values()]:
@@ -385,6 +391,7 @@ def run(key, state, library, base, rejected, lower, upper, relevant, queries, sa
                 return
             if str(exc) == "invalidPageToken":
                 pages.pop(task, None)
+                touched.pop(task, None)
                 return
             raise
         if task.startswith("search/") and task.count("/") < 4 and data.get("pageInfo", {}).get("totalResults", 0) >= 450:
@@ -407,6 +414,10 @@ def run(key, state, library, base, rejected, lower, upper, relevant, queries, sa
             if task.count("/") == 4:
                 info["day"] = "-".join((year, *task.split("/")[3:]))
                 progress["lastDaily"] = info
+            if pages[task]:
+                touched[task] = info["checked"]
+            else:
+                touched.pop(task, None)
             progress["lastRead"] = info
             if previous:
                 progress["lastResume"] = info
@@ -483,8 +494,8 @@ def run(key, state, library, base, rejected, lower, upper, relevant, queries, sa
     searches = 0
     try:
         # Give a partially read historical page the first eligible history slot.
-        resume = next((job for job in historical_search_jobs(lower, upper, queries, dense)
-                       if pages.get(job[0])), None)
+        queue = resume_queue(historical_search_jobs(lower, upper, queries, dense), pages, touched)
+        resume = queue[0] if queue else None
         if resume:
             try:
                 search_page(resume)

@@ -240,6 +240,13 @@ class CollectionUpdatesTest(unittest.TestCase):
         self.assertEqual(channel["playlists"]["uploads"],"unavailable")
         self.assertEqual((channel["done"],channel["unavailable"],channel["total"]),(0,1,3))
 
+    def test_pending_query_reports_frozen_search_dates_without_tokens(self):
+        from lesson_history import QUERIES
+        task="search/2024/"+QUERIES[0]
+        state={"official":{"pages":{task:"private-page-token"},"searchWindows":{task:["2024-02-01","2024-04-01"]}}}
+        self.assertEqual(updates.history_coverage(state,date(2026,12,9))["resumeQueue"],
+                         [{"query":QUERIES[0],"start":"2024-02-01","end":"2024-03-31"}])
+
     def test_only_completed_regular_passes_record_regular_trigger(self):
         report={"windows":[]}
         for event,regular in [("push",True),("schedule",False),("workflow_dispatch",True)]:

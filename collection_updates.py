@@ -43,7 +43,7 @@ def load_report():
 
 def history_coverage(state, today):
     from lesson_history import QUERIES
-    from youtube_history_api import historical_search_jobs
+    from youtube_history_api import historical_search_jobs, resume_queue
     try:
         start = today.replace(year=today.year - 10)
     except ValueError:
@@ -56,7 +56,17 @@ def history_coverage(state, today):
         if task in pages:
             counts["done" if pages[task] is False else "started"] += 1
     daily = dict(total=0, done=0, started=0)
-    for task, _, left, _ in historical_search_jobs(start, today, QUERIES, api.get("denseSearch", {})):
+    jobs = list(historical_search_jobs(start, today, QUERIES, api.get("denseSearch", {})))
+    queue = resume_queue(jobs, pages, api.get("historyPageReadAt", {}))
+    resume = []
+    windows = api.get("searchWindows", {})
+    for task, query, left, right in queue:
+        if task in windows:
+            first, stop = windows[task]
+            left = datetime.fromisoformat(first).date()
+            right = datetime.fromisoformat(stop).date() - timedelta(days=1)
+        resume.append(dict(query=query,start=left.isoformat(),end=right.isoformat()))
+    for task, _, left, _ in jobs:
         tally(years.setdefault(str(left.year), dict(total=0, done=0, started=0)), task)
         if task.count("/") == 4:
             tally(daily, task)
@@ -79,7 +89,7 @@ def history_coverage(state, today):
             else:
                 playlists[kind] = "ended" if pages[key] is False else "started"
         channels.append(dict(name=name, playlists=playlists, **counts))
-    return dict(years=years, channels=channels, daily=daily, awaitingFormat=len(api.get("awaitingFormat", {})),
+    return dict(years=years, channels=channels, daily=daily, resumeQueue=resume, awaitingFormat=len(api.get("awaitingFormat", {})),
                 membership=api.get("lastMembershipCheck"), formatReview=api.get("lastFormatReview"), playlistScan=api.get("lastPlaylistScan"), progress=api.get("historicalProgress", {}))
 
 

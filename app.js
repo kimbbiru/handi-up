@@ -23,6 +23,7 @@ const lessonFiles = ["history.js","archive.js"];
 let lessonRequest;
 let attemptedLessons = false;
 let finishedLessonRead = false;
+let completeLessonRead = false;
 function lessonRoute(route) {
   return ["short","long","saved"].includes(route);
 }
@@ -38,7 +39,7 @@ function readLessons(refresh=false) {
   if(lessonRequest)return lessonRequest;
   attemptedLessons=true;
   lessonRequest=Promise.all(lessonFiles.map(file=>readScript(file,refresh))).then(results=>{
-    finishedLessonRead=true;starter=catalogue();loadLibrary();
+    finishedLessonRead=true;completeLessonRead=results.every(Boolean);starter=catalogue();loadLibrary();
     if(lessonRoute(page()))render();
     if(!refresh && results.every(Boolean) && navigator.serviceWorker && location.protocol!=="file:"){
       navigator.serviceWorker.ready.then(reg=>reg.active?.postMessage("cache-loaded-lessons")).catch(()=>{});
@@ -119,7 +120,12 @@ function loadLibrary() {
       if (kind !== "lesson") continue;
       try {
         const item = JSON.parse(localStorage.getItem(key));
-        if (validLesson(item,id)) videos.set(id,{...videos.get(id),...item});
+        if (validLesson(item,id)) {
+          const current=videos.get(id);
+          const merged={...item,...current};
+          if(item.tagReview==="manual")Object.assign(merged,{shots:item.shots,topics:item.topics,tagReview:"manual"});
+          videos.set(id,merged);
+        }
       } catch { /* Ignore an unreadable item; other lessons remain accessible. */ }
     }
     for (const id of saved) {
@@ -127,7 +133,13 @@ function loadLibrary() {
       try {
         const raw = localStorage.getItem(key);
         if (videos.has(id)) {
-          if (raw === "1" && finishedLessonRead) localStorage.setItem(key,JSON.stringify(videos.get(id)));
+          if(completeLessonRead && raw!==null){
+            const latest=JSON.stringify(videos.get(id));
+            if(raw!==latest)localStorage.setItem(key,latest);
+          }else if(raw && raw!=="1"){
+            const copy=JSON.parse(raw);
+            if(validLesson(copy,id))videos.set(id,copy);
+          }
         } else {
           const copy = JSON.parse(raw);
           if (validLesson(copy,id)) savedCopies.set(id,copy);
@@ -415,23 +427,31 @@ async function checkSchedule(){
   control.disabled=true;
   out.textContent="GitHub 조회 중…";
   const repo="https://api.github.com/repos/kimbbiru/handi-up";
-  async function read(path){
-    const res=await fetch(repo+path,{cache:"no-store",signal:AbortSignal.timeout(12000)});
+  async function read(path,raw=false){
+    const res=await fetch(repo+path,{cache:"no-store",signal:AbortSignal.timeout(12000),
+      headers:{Accept:raw?"application/vnd.github.raw+json":"application/vnd.github+json"}});
     if(!res.ok)throw new Error("HTTP "+res.status);
-    return res.json();
+    return raw?res.text():res.json();
   }
   try{
     const branch=(await read("")).default_branch;
-    const results=await Promise.all([["수집","refresh.yml"],["예약 진단","schedule-diagnostic.yml"]].map(async ([label,file])=>{
+    const workflows=[["수집","refresh.yml"],["예약 진단","schedule-diagnostic.yml"]];
+    const results=await Promise.allSettled(workflows.map(async ([label,file])=>{
       const path="/actions/workflows/"+file;
-      const [flow,events]=await Promise.all([read(path),read(path+"/runs?event=schedule&per_page=1&branch="+encodeURIComponent(branch))]);
+      const ref=encodeURIComponent(branch);
+      const [flow,events,config]=await Promise.all([read(path),read(path+"/runs?event=schedule&per_page=1&branch="+ref),
+        read("/contents/.github/workflows/"+file+"?ref="+ref,true)]);
+      const expressions=[...config.matchAll(/^\s*-\s*cron:\s*['"]([^'"]+)['"]/gm)].map(match=>match[1]);
       const row=element("p","",label+" · "+(flow.state==="active"?"활성":flow.state)+" · ");
       const run=events.workflow_runs[0];
       if(run)row.append(sourceLink("최근 예약 "+stamp(run.created_at)+" ↗",run.html_url));
       else row.append("예약 실행 기록 없음");
+      row.append(" · 예약 이력 "+events.total_count+"건 · ",sourceLink("기본 브랜치 예약식 ↗","https://github.com/kimbbiru/handi-up/blob/"+ref+"/.github/workflows/"+file));
+      if(expressions.length)row.append(element("small","subtle"," UTC "+expressions.join(" / ")));
       return row;
     }));
-    out.replaceChildren(element("p","","기본 브랜치 "+branch+" · "+stamp(Date.now())+" 조회 (한국시간)"),...results);
+    out.replaceChildren(element("p","","기본 브랜치 "+branch+" · "+stamp(Date.now())+" 조회 (한국시간)"),
+      ...results.map((result,i)=>result.status==="fulfilled"?result.value:element("p","",workflows[i][0]+" · 조회 실패 · "+result.reason.message)));
   }catch(err){
     out.textContent="GitHub 예약 상태를 읽지 못했습니다. 위의 예약 실행 기록에서 확인할 수 있습니다. "+err.message;
   }finally{control.disabled=false;}
@@ -501,6 +521,12 @@ function syncDisplay() {
       channels.append(byChannel);
       const progress=coverage.progress || {};
       const messages=[];
+      if(coverage.resumeQueue?.length){
+        const queue=element("details"), list=element("ol");
+        queue.append(element("summary","","저장 지점에서 재개할 검색 "+coverage.resumeQueue.length+"건"));
+        for(const job of coverage.resumeQueue)list.append(element("li","",job.start+" ~ "+job.end+" · "+job.query));
+        queue.append(list);messages.push(queue);
+      }
       const scan=coverage.playlistScan;
       if(scan)messages.push(element("p","","최근 채널 과거 목록 조회 · "+stamp(scan.checked)+" · 전체 업로드 "+scan.uploads+"페이지 · 숏폼 "+scan.short+"페이지 · 롱폼 "+scan.long+"페이지"));
       if(coverage.daily?.total){

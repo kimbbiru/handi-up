@@ -276,7 +276,7 @@ def clubs():
             deadline = re.search(r'참가마감시간\s*(\d{4})년\s*(\d+)월\s*(\d+)일\s*(\d{1,2}):(\d{2})',plain(html))
             if deadline:
                 cutoff = datetime(*map(int,deadline.groups()),tzinfo=timezone(timedelta(hours=9)))
-                item.update(entryUntil=cutoff.date().isoformat(),entryDeadline=cutoff.isoformat())
+                item.update(entryUntil=cutoff.date().isoformat(),entryDeadline=cutoff.isoformat(),deadlineSource=item["url"])
             result.append(item)
     return result
 
