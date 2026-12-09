@@ -10,20 +10,18 @@ on:
       - '.github/workflows/publish-catalogue.yml'
 permissions:
   contents: read
+concurrency:
+  group: handi-pages-production
+  cancel-in-progress: false
+  queue: max
 jobs:
-  publish:
+  build:
     runs-on: ubuntu-latest
-    concurrency:
-      group: handi-pages-production
-      cancel-in-progress: false
-      queue: max
     permissions:
       contents: read
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      pages: read
+    outputs:
+      artifact: collected-pages-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -39,7 +37,17 @@ jobs:
         with:
           name: collected-pages-${{ github.run_id }}-${{ github.run_attempt }}
           path: site
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - uses: actions/deploy-pages@v4
         id: deployment
         with:
-          artifact_name: collected-pages-${{ github.run_id }}-${{ github.run_attempt }}
+          artifact_name: ${{ needs.build.outputs.artifact }}
