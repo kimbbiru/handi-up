@@ -17,7 +17,7 @@ function restoreScheduleProfile(){
  }catch{ /* An unreadable profile opens the default calendar. */ }
  Object.assign(entryFilters,savedEntryProfile||defaultEntryFilters);
  Object.assign(infoState,{openOnly:!!savedEntryProfile,scheduleMode:savedEntryProfile?"목록":"달력",
-  schedule:"전체",purpose:"전체",period:"진행·예정",region:"",day:""});
+  schedule:"전체",boardMode:false,purpose:"전체",period:"진행·예정",region:"",day:""});
 }
 const rankLabels = {"PBA":"PBA","LPBA":"LPBA","KBF 남자":"KBF 전문선수 남자","KBF 여자":"KBF 전문선수 여자","UMB 남자":"UMB 3쿠션 남자","UMB 여자":"UMB 3쿠션 여자"};
 const officialRanks = {
@@ -58,7 +58,7 @@ function choices(node,values,field,route,labels={}){
   return;
  }
  node.replaceChildren(...values.map(value=>{
-  const chip=button(labels[value]||value,"chip",()=>{infoState[field]=value;showBriefing(route);},infoState[field]===value);
+  const chip=button(labels[value]||value,"chip",()=>{infoState[field]=value;if(field==="schedule")infoState.boardDay="";showBriefing(route);},infoState[field]===value);
   chip.dataset.field=field;chip.dataset.value=value;return chip;
  }));
 }
@@ -115,7 +115,7 @@ function registration(e,today,now=Date.now()){
  return e.entryUrl || e.entryPortal ? "신청 가능" : "접수 여부 미확인";
 }
 function deadlineText(e){
- if(!e.entryUntil)return "마감일 미공개";
+ if(!e.entryUntil)return "마감일 미확인";
  const cutoff=e.entryDeadline && new Date(e.entryDeadline);
  let hhmm=cutoff ? new Intl.DateTimeFormat("ko-KR",{timeZone:"Asia/Seoul",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(cutoff) : "";
  if(hhmm==="00:00" && kstDay.format(cutoff)>e.entryUntil)hhmm="24:00";
@@ -159,7 +159,7 @@ function compareEntryDeadlines(a,b){
 function timeToDeadline(e,now){
  const today=kstDay.format(now),cutoff=Date.parse(e.entryDeadline);
  if(e.entryState==="closed"||e.end<today||(e.entryUntil && e.entryUntil<today)||cutoff<=now)return "접수 마감";
- if(!e.entryUntil)return "마감일 미공개";
+ if(!e.entryUntil)return "마감일 미확인";
  const days=Math.round((Date.parse(e.entryUntil)-Date.parse(today))/86400000);
  if(days>0)return "D-"+days;
  if(!Number.isFinite(cutoff))return "오늘 마감 · 시간 미공개";
@@ -250,7 +250,7 @@ function noticeGroups(item){
  const named=(item.groups||[]).filter(g=>scheduleCategories.includes(g)&&g!=="당구장·동호인");
  if(named.length)return named;
  const hosts=[item.posterOrganizer,item.posterOperator].filter(Boolean).join(" ");
- const text=[item.name,hosts].filter(Boolean).join(" ").normalize("NFKC").toUpperCase().replace(/(?:L?PBA|KBF|UMB)\s*(?:룰|규칙|규정|공인구|방식)/g,"");
+ const text=[item.name,hosts].filter(Boolean).join(" ").normalize("NFKC").toUpperCase().replace(/(?:L?PBA|KBF|UMB)\s*(?:룰|규칙|규정|공인구|방식|세트제|2인\s*(?:팀\s*)?리그|선수\s*(?:제외|불가|초청|참가\s*(?:불가|가능)))/g,"");
  const groups=[];
  if(/(?:^|[^A-Z])PBA(?![A-Z])/.test(text))groups.push("PBA");
  if(/(?:^|[^A-Z])LPBA(?![A-Z])/.test(text))groups.push("LPBA");
@@ -343,6 +343,16 @@ function scheduleEvents(data){
    continue;
   }
   existing.mapUrl=item.url;
+  const reviewed=new Set(item.reviewedFields||[]);
+  for(const field of ["posterUrl","posterNote","originalNoticeUrl","entryNote","fee","eligibility","rulesUrl"]){
+   if(reviewed.has(field) && (!existing.regionalCutoff || !existing[field] || field==="originalNoticeUrl"))existing[field]=item[field];
+  }
+  if(reviewed.has("groups") && existing.groups.every(g=>g==="당구장·동호인"))existing.groups=item.groups;
+  if(reviewed.has("entryUntil") && !existing.entryDivision && !existing.regionalCutoff &&
+     (!existing.entryUntil || existing.entryUntil===item.entryUntil || existing.deadlineSource===item.url)){
+   const keepTime=existing.entryUntil===item.entryUntil?existing.entryDeadline:undefined;
+   Object.assign(existing,{entryUntil:item.entryUntil,entryDeadline:item.entryDeadline||keepTime,deadlineSource:item.deadlineSource});
+  }
   if(item.eligibility && /공고 제목 기준|세부 조건 원문 확인/.test(existing.eligibility||"") &&
      !item.eligibility.startsWith("공고 제목 기준")){
    existing.eligibility=item.eligibility;
@@ -584,11 +594,11 @@ function matchesScheduleSearch(event,terms){
 }
 function boardPostRow(post,eventsByPost){
  const row=element("p","noticeSources");
- row.append(element("small","subtle",(post.pinned?"고정 공지 · ":"")+"게시 "+post.posted+" "),
+ row.append(element("small","subtle",scheduleGroupLabels(post)+" · "+(post.pinned?"고정 공지 · ":"")+"게시 "+post.posted+" "),
   sourceLink(post.name+" ↗","https://cafe.naver.com/pardus/"+post.postId));
  for(const event of eventsByPost.get(post.postId)||[]){
   const jump=button(((event.cancelledBy||event.cancellationUrl)?"취소 일정 ":"경기 일정 ")+event.start,"chip",()=>{
-   Object.assign(infoState,{schedule:"전체",scheduleMode:"달력",day:event.start,openOnly:false,region:"",purpose:"전체"});
+   Object.assign(infoState,{schedule:"전체",boardMode:false,scheduleMode:"달력",day:event.start,openOnly:false,region:"",purpose:"전체"});
    showBriefing("schedule");
    $("briefContent").querySelector(".dayDetails")?.scrollIntoView({block:"nearest"});
   });
@@ -601,15 +611,27 @@ function boardDayDetails(posts,day,eventsByPost){
  section.append(element("h3","",day+" 게시 공고 · "+posts.length+"건"),...posts.map(post=>boardPostRow(post,eventsByPost)));
  return section;
 }
-function boardView(out,posts,isCalendar,events){
+function indexBoardEvents(events){
  const eventsByPost=new Map();
  for(const event of events){
-  if(!event.postId)continue;
-  for(const id of [event.postId,...event.repostIds||[]]){
+  const original=/^https:\/\/cafe\.naver\.com\/pardus\/(\d+)\/?$/.exec(event.originalNoticeUrl||"");
+  const ids=[event.postId,...(event.repostIds||[]),original && Number(original[1])];
+  for(const id of new Set(ids.filter(Number.isSafeInteger))){
    if(!eventsByPost.has(id))eventsByPost.set(id,[]);
    eventsByPost.get(id).push(event);
   }
  }
+ return eventsByPost;
+}
+function classifyBoardPosts(posts,eventsByPost,notices){
+ const pending=new Map(notices.map(row=>[row.postId,row]));
+ return posts.map(post=>{
+  const linked=eventsByPost.get(post.postId)||[];
+  const groups=new Set(linked.flatMap(event=>event.groups.flatMap(g=>g==="UMB 오픈"?["UMB 남자","UMB 여자"]:[g])).filter(g=>scheduleCategories.includes(g)));
+  return {...post,groups:groups.size?[...groups]:noticeGroups(pending.get(post.postId)||post)};
+ });
+}
+function boardView(out,posts,isCalendar,eventsByPost){
  const search=element("input");
  search.type="search";search.placeholder="공고 제목·글 번호 검색";search.setAttribute("aria-label",search.placeholder);
  search.value=infoState.boardSearch||"";
@@ -631,10 +653,12 @@ function boardView(out,posts,isCalendar,events){
 }
 function scheduleView(data,out){
  refreshScheduleIfDue();
- const boardPosts=data.calendar?.["파두스"]?.boardPosts||[], boardCategory="파두스 공고";
- const viewingPosts=infoState.schedule===boardCategory;
- const categories=["전체",...(boardPosts.length?[boardCategory]:[]),...scheduleCategories];
- choices($("briefFilters"),categories,"schedule","schedule",{...rankLabels,[boardCategory]:boardCategory+" "+boardPosts.length.toLocaleString("ko-KR")+"건"});
+ const events=scheduleEvents(data),eventsByPost=indexBoardEvents(events);
+ const board=data.calendar?.["파두스"]||{};
+ const boardPosts=classifyBoardPosts(board.boardPosts||[],eventsByPost,board.notices||[])
+  .filter(post=>infoState.schedule==="전체"||post.groups.includes(infoState.schedule));
+ const viewingPosts=!!infoState.boardMode;
+ choices($("briefFilters"),["전체",...scheduleCategories],"schedule","schedule",rankLabels);
  const modes=element("div","scheduleModes");modes.setAttribute("role","group");modes.setAttribute("aria-label","일정 표시 방식");
  for(const mode of ["달력","목록"])modes.append(button(mode,"chip",()=>{infoState.scheduleMode=mode;showBriefing("schedule");},infoState.scheduleMode===mode));
  const openToggle=button("지금 신청 가능","chip openOnly",()=>{
@@ -645,11 +669,14 @@ function scheduleView(data,out){
   }
   showBriefing("schedule");
  },infoState.openOnly);
- const switches=element("div","scheduleSwitches");switches.append(modes);if(!viewingPosts)switches.append(openToggle);out.append(switches);
+ const switches=element("div","scheduleSwitches");switches.append(modes);if(!viewingPosts)switches.append(openToggle);
+ switches.append(button("파두스 공고 "+boardPosts.length.toLocaleString("ko-KR")+"건","chip",()=>{
+  infoState.boardMode=!viewingPosts;infoState.boardDay="";showBriefing("schedule");
+ },viewingPosts));out.append(switches);
  if(viewingPosts){
   clearTimeout(nextEntryUpdate);
-  const events=scheduleEvents(data);renderPinnedEvents("schedule",events);
-  boardView(out,boardPosts,infoState.scheduleMode==="달력",events);return;
+  renderPinnedEvents("schedule",events);
+  boardView(out,boardPosts,infoState.scheduleMode==="달력",eventsByPost);return;
  }
  const isCalendar=infoState.scheduleMode==="달력",form=element("div","eventFilters");
  for(const [label,field,values] of [["목적","purpose",["전체","관람","선수 출전","동호인 참가"]],["기간","period",["진행·예정","지난 대회","전체"]]]){
@@ -660,7 +687,6 @@ function scheduleView(data,out){
  }
  const search=element("input");search.type="search";search.placeholder="지역·장소·대회명 검색";search.setAttribute("aria-label",search.placeholder);search.value=infoState.region;
  form.append(search);out.append(form);
- const events=scheduleEvents(data);
  renderPinnedEvents("schedule",events);
  if(infoState.openOnly)out.append(entryFilterControls(display));
  const summaryLine=element("p","entrySummary");summaryLine.setAttribute("role","status");out.append(summaryLine);

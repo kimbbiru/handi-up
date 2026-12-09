@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import Mock
 
-from dangumap import collect, detail, event_path, link_editions
+from dangumap import apply_reviews, collect, detail, event_path, link_editions
 from tournament_notices import MAP
 
 
@@ -42,6 +42,16 @@ class DangumapTests(unittest.TestCase):
         self.assertTrue(partial["partial"])
         self.assertEqual(partial["items"], prior["items"])
         self.assertEqual(partial["checked"], prior["checked"])
+
+    def test_review_must_match_edition_and_must_not_reuse_an_old_cutoff_time(self):
+        event = detail(self.html, self.url)
+        event.update(entryUntil="2026-12-02", entryDeadline="2026-12-02T12:00:00+09:00")
+        other = dict(event, start="2027-12-05")
+        review = {"start": event["start"], "entryUntil": "2026-12-04", "deadlineSource": "https://example.org/poster"}
+        apply_reviews({"items": [event, other]}, {event_path(self.url): review})
+        self.assertEqual(event["entryUntil"], "2026-12-04")
+        self.assertNotIn("entryDeadline", event)
+        self.assertEqual(other["entryUntil"], "2026-12-02")
 
     def test_shared_rules_do_not_match_a_different_date(self):
         row = detail(self.html, self.url)

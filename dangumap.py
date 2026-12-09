@@ -3,6 +3,7 @@ import json
 import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
+from pathlib import Path
 from urllib.parse import unquote, urlsplit, urljoin
 
 from tournament_notices import MAP, Bulletin, add_title_handicap, download, facts_in_text, same_edition
@@ -104,6 +105,24 @@ def detail(html, url):
     return row
 
 
+def apply_reviews(feed, reviews=None):
+    """Attach source-checked terms only to the exact dated edition."""
+    if reviews is None:
+        reviews = json.loads(Path(__file__).with_name("reviewed-dangumap.json").read_text("utf8"))
+    for row in feed["items"]:
+        review = reviews.get(event_path(row["url"]))
+        if not review or row["start"] != review["start"]:
+            continue
+        fields = {key: value for key, value in review.items() if key != "start"}
+        if "entryUntil" in fields and row.get("entryUntil") != fields["entryUntil"]:
+            row.pop("entryDeadline", None)
+        if "posterUrl" in fields:
+            fields["posterNote"] = "주최 측 공고에서 확인"
+        row.update(fields)
+        row["reviewedFields"] = sorted(fields)
+    return feed
+
+
 def collect(now, previous, fetch=read_html):
     urls = sorted({urljoin(MAP, path) for href, _ in Bulletin(fetch(MAP), MAP).links if (path := event_path(href))})
     if not urls:
@@ -126,7 +145,7 @@ def collect(now, previous, fetch=read_html):
         feed["archiveCheckedDay"] = today
     else:
         feed["partial"] = True
-    return feed
+    return apply_reviews(feed)
 
 
 def link_editions(calendar):
@@ -136,6 +155,9 @@ def link_editions(calendar):
         dated = [r for r in others if r["start"] == row["start"]]
         direct = [r for r in dated if any(event_path(r.get(k, "")) == event_path(row["url"])
                   for k in ("rulesUrl", "deadlineSource", "smsEntryGuide"))]
-        matches = direct or [r for r in dated if same_edition(row, r)]
+        notice = row.get("originalNoticeUrl")
+        by_notice = [r for r in dated if notice and (notice in (r.get("url"), r.get("rulesUrl")) or
+                     notice in {f"https://cafe.naver.com/pardus/{pid}" for pid in r.get("repostIds", [])})]
+        matches = direct or by_notice or [r for r in dated if same_edition(row, r)]
         if len(matches) == 1:
             row["matchedUrls"] = [matches[0]["url"]]
