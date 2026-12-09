@@ -26,12 +26,19 @@ jobs:
       - uses: actions/checkout@v6
         with:
           ref: main
+      - name: Refresh public channel subscriber counts
+        continue-on-error: true
+        env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+        run: python3 channel_stats.py
       - name: Check catalogue files
         run: |
           python3 -c "from collection_updates import catalogue; assert catalogue()"
           node --check app.js
       - uses: actions/configure-pages@v5
       - name: Assemble website
+        env:
+          YOUTUBE_OAUTH_CLIENT_ID: ${{ vars.YOUTUBE_OAUTH_CLIENT_ID }}
         run: bash assemble-site.sh
       - uses: actions/upload-pages-artifact@v4
         with:

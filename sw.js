@@ -1,5 +1,5 @@
 const cacheName = "handiup-" + new URL(self.registration.scope).pathname + "-v3";
-const shell = ["index.html","style.css","app.js","collection-updates.js","runtime.js","lessons.js","briefing.js","broadcasts.js","briefing-data.js","social-data.js","app.webmanifest","icon-192.png","icon-512.png","thumbs/hero-carom.webp"];
+const shell = ["index.html","channel-stats.js","lesson-tools.js","style.css","app.js","collection-updates.js","runtime.js","lessons.js","briefing.js","broadcasts.js","briefing-data.js","social-data.js","app.webmanifest","icon-192.png","icon-512.png","thumbs/hero-carom.webp","thumbs/source-youtube.png","thumbs/source-soop.png"];
 const lessonFiles = ["history.js","archive.js","soop-lessons.js"];
 // The first visit may load these scripts before the worker controls the page.
 self.addEventListener("message",event=>{

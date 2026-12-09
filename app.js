@@ -197,6 +197,25 @@ function bookmark(item) {
     loadLibrary(); render();
   } catch { notify("연습함을 저장할 수 없습니다. 브라우저 저장 설정을 확인하세요."); }
 }
+function prependVideoSource(title, url) {
+  let host;
+  try { host = new URL(url).hostname; } catch { return; }
+  const youtube = /(^|\.)youtube\.com$/.test(host) || host === "youtu.be";
+  const soop = /(^|\.)(sooplive\.com|afreecatv\.com)$/.test(host);
+  if (!youtube && !soop) return;
+  const icon = element("img","videoSourceIcon");
+  icon.alt = icon.title = youtube ? "YouTube" : "SOOP";
+  icon.src = youtube ? "thumbs/source-youtube.png" : "thumbs/source-soop.png";
+  title.prepend(icon);
+}
+
+function watchTitle(item) {
+  const link = watchLink(item);
+  link.textContent = item.title;
+  prependVideoSource(link,link.href);
+  return link;
+}
+
 function watchLink(item,className) {
   const link = element("a",className);
   link.href = videoUrl(item); link.target = "_blank"; link.rel = "noopener noreferrer";
@@ -216,8 +235,8 @@ function card(item) {
   save.title = kept ? "연습함에서 빼기" : "연습함에 담기";
   save.setAttribute("aria-label",item.title + " · " + save.title);
   const info = element("div","info");
-  const heading = element("h3"), title = watchLink(item);
-  title.textContent = item.title; heading.append(title);
+  const heading = element("h3");
+  heading.append(watchTitle(item));
   const tags = element("div","tags");
   for (const kind of ["shots","topics"]) for (const tag of item[kind]) tags.append(button("#"+tag,"tag",() => toggleTag(kind,tag)));
   const meta = element("div","metadata");
@@ -250,6 +269,8 @@ function channelShelf(name, videos, position) {
   const heading = element("h3","",name);
   const caption = element("div","channelCopy");
   caption.append(heading,element("small","","레슨 "+videos.length+"개"));
+  const subscribers = subscriberLabel(videos);
+  if (subscribers) caption.append(element("small","subscribers",subscribers));
   label.append(mark,caption);
   const row = element("div","strip");
   row.dataset.channel = name;
@@ -354,6 +375,11 @@ function render() {
     document.querySelector(".hero").hidden=route==="saved";
     return;
   }
+  const action = route === "saved"
+    ? button("YouTube 재생목록으로","chip",() => openPracticeExport(library))
+    : button("조회수 TOP 100","chip",() => openLessonRanking(format,items));
+  action.setAttribute("aria-haspopup","dialog");
+  $("lessonActions").replaceChildren(action);
   $("formats").hidden = route !== "saved";
   $("formats").replaceChildren(...["short","long"].map(f => button((f === "short" ? "숏폼 " : "롱폼 ")+counts[f]+"편","chip",() => {
     selection.savedFormat = f; clearFilters(); render();
@@ -397,6 +423,7 @@ function render() {
   $("empty").hidden = !!filtered.length;
   $("empty").textContent = route === "saved" && !items.length ? "저장한 "+name+" 레슨이 없습니다. 영상의 별을 눌러 연습함에 담으세요." : "조건에 맞는 레슨이 없습니다. 검색어나 필터를 바꿔보세요.";
 }
+$("toolsClose").onclick = () => $("lessonDialog").close();
 $("q").oninput = () => { selection.q = $("q").value; render(); };
 $("lessonOrder").onchange = event => {
   selection.order = event.target.value;
@@ -488,7 +515,9 @@ function additionDetails(ids,kind){
   const append=()=>{
     for(const id of ids.slice(offset,offset+20)){
       const row=element("li"),title=starter.get(id)?.title || id;
-      row.append(sourceLink(title,videoUrl(starter.get(id) || {id})));
+      const link = sourceLink(title,videoUrl(starter.get(id) || {id}));
+      prependVideoSource(link,link.href);
+      row.append(link);
       list.append(row);
     }
     offset=list.children.length;

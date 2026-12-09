@@ -1,0 +1,1 @@
+window.HANDI_CHANNEL_STATS = {};
