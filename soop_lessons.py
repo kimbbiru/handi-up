@@ -18,7 +18,9 @@ QUERIES = ("당구 레슨", "당구 강좌", "3쿠션 레슨", "3구 레슨", "�
            "캐롬 레슨", "당구 시스템 강좌")
 PREFIX = "window.HANDI_SOOP_LESSONS = "
 FILE = c.ROOT / "soop-lessons.js"
-TEACH = re.compile(r"레슨|강[좌의]|기초|치는\s*법|시스템|풀이|두께|당점|앞돌|뒤돌|옆돌|제각돌|비껴치|파이브앤하프|스트로크|분리각|당구교실|강습|뱅크샷")
+TITLE_TERMS = ("레슨","강좌","강의","기초","치는","시스템","풀이","두께","당점","앞돌","뒤돌","옆돌",
+               "제각돌","비껴치","파이브앤하프","스트로크","분리각","당구교실","강습","뱅크샷")
+TEACH = re.compile("|".join(r"치는\s*법" if term=="치는" else re.escape(term) for term in TITLE_TERMS))
 OTHER = re.compile(r"포켓볼|스누커|4구|사구|[49]볼|10볼|포켓당구|당구게임|당구왕게임|레슨\s*(문의|모집)")
 
 
@@ -126,7 +128,7 @@ def main():
             if item:
                 found[item["id"]] = item
         try:
-            scan_lessons(owner, states[owner], consume, lower.isoformat())
+            scan_lessons(owner, states[owner], consume, lower.isoformat(), terms=TITLE_TERMS)
             return owner,found,None
         except (OSError,ValueError,KeyError,broadcasts.subprocess.SubprocessError) as exc:
             return owner,found,type(exc).__name__
