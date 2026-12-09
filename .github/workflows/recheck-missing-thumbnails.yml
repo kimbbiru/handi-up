@@ -1,0 +1,81 @@
+name: Recheck unavailable original lesson thumbnails
+on:
+  push:
+    branches: [retry-lesson-card-images-20261210]
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+      - run: sudo apt-get update -qq && sudo apt-get install -y tesseract-ocr tesseract-ocr-kor tesseract-ocr-eng
+      - name: Check current original images and mark confirmed evidence
+        env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from urllib.parse import urlsplit
+          from datetime import datetime
+          import json, os
+          import collect as c, collection_updates as cu, history_thumbnails as ht, lesson_history as lh, youtube_history_api as yt
+          rows = cu.js_value(lh.LIBRARY.read_text('utf8'))
+          left = {r['id']:r for r in rows if r.get('tagReview') != 'manual' and ht.review_url(r)
+                  and (not r.get('thumbnailReviewed') or ht.second_pass(r) or ht.needs_evidence(r))}
+          stamp = datetime.now(c.KST).isoformat(timespec='seconds')
+          confirmed = 'mjtTUzDlKvE'
+          if confirmed in left:
+              r = left.pop(confirmed)
+              assert '빗겨치기' in r['title']
+              c.supplement_title_shots(r)
+              r.update(tagReview='manual', thumbnailAttempt=stamp, thumbnailReviewed=True, thumbnailEvidenceChecked=True,
+                       thumbnailEvidence={'tags':['빗겨치기'],'url':f'https://i.ytimg.com/vi/{confirmed}/hqdefault.jpg'})
+          report = {}
+          ids = list(left)
+          for pos in range(0,len(ids),50):
+              chunk = ids[pos:pos+50]
+              found = {x['id']:x for x in yt.get(os.environ['YOUTUBE_API_KEY'], 'videos', part='snippet', id=','.join(chunk))['items']}
+              for vid in chunk:
+                  r = left[vid]
+                  thumbs = found.get(vid,{}).get('snippet',{}).get('thumbnails',{})
+                  report[vid] = 'no public video metadata' if vid not in found else 'no readable original thumbnail'
+                  for size in ('high','medium','standard','maxres','default'):
+                      img = thumbs.get(size,{})
+                      url = img.get('url','')
+                      parsed = urlsplit(url)
+                      if parsed.scheme != 'https' or not (parsed.hostname or '').endswith('.ytimg.com') or not url or not img:
+                          continue
+                      candidate = {**r, 'thumbnailUrl':url}
+                      c.supplement_title_shots(candidate)
+                      if ht.inspect(candidate):
+                          if ht.second_pass(candidate): ht.inspect(candidate)
+                          r.update(candidate)
+                          report[vid] = 'thumbnail checked'
+                          break
+                  r['thumbnailAttempt'] = stamp
+          Path('image-recheck.json').write_text(json.dumps(report,ensure_ascii=False))
+          from collections import Counter
+          print('Original source recheck',dict(Counter(report.values())),flush=True)
+          lh.atomic(lh.LIBRARY,lh.PREFIX.encode()+lh.packed(rows)+b';\n')
+          rs=[r for r in rows if r.get('tagReview')!='manual' and ht.review_url(r)]
+          rep=cu.load_report()
+          rep['thumbnailReview']={'total':len(rs), 'reviewed':sum(bool(r.get('thumbnailReviewed')) for r in rs),
+              'evidence':sum(bool(r.get('thumbnailEvidence')) for r in rs), 'retry':sum(bool(ht.second_pass(r)) for r in rs),
+              'legacyPending':sum(bool(ht.needs_evidence(r)) for r in rs)}
+          cu.save(rep)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: original-image-outcomes
+          path: image-recheck.json
+      - run: |
+          node --check history.js
+          python3 -m unittest discover -q
+          git add -- history.js collection-updates.js
+          git -c user.name='Lesson archive' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Record final original-thumbnail rechecks and recovered evidence'
+          git push origin HEAD:refs/heads/rechecked-card-image-data-20261210
