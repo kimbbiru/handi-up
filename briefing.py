@@ -571,11 +571,17 @@ def gyeonggi_notice(html):
         if len(days)==2:
             row["entryUntil"]=days[-1]
     if row.get("entryUntil"):
+        row["deadlineSource"] = url
         row["entryState"]="open" if re.search(r"접수\s*중|신청\s*가능",cells.get("접수상태","")) else "unknown"
 
     # This entry form covers the professional division. The organizer lists
     # recreational Scotch matches and their separate cutoff in the same notice.
     body=plain(re.sub(r"<!--.*?-->|<script\b[^>]*>.*?</script>", "", html, flags=re.I|re.S))
+    pro_rows = [plain(tr) for tr in re.findall(r"<tr\b[^>]*>(.*?)</tr>",html,re.I|re.S)]
+    pro_rows = [tr for tr in pro_rows if re.search(r"캐롬\s*3쿠션.*등록선수",tr)]
+    fees = [re.search(r"([\d,]+)\s*원",tr) for tr in pro_rows]
+    if fees and all(fees) and len({m[1] for m in fees}) == 1:
+        row["fee"] = "1인 " + fees[0][1] + "원"
     program=re.search(r"생활체육선수부\s*3\s*쿠션\s*스카치(.*?)폐회식",body,re.S)
     if not program:
         return [row]
@@ -584,11 +590,14 @@ def gyeonggi_notice(html):
         raise ValueError("Scotch schedule is present without readable dates")
     club=event(row["name"]+" (생활체육 스카치)",min(dates).isoformat(),max(dates).isoformat(),row["place"],url,groups)
     club.update(stableId=url+"#scotch",region=row["region"],rulesUrl=url,noticeUrl=url,audiences=["동호인 참가"])
+    if re.search(r"네이버밴드\s*빌리존당구대회에서\s*참가신청\s*후\s*계좌입금",body):
+        club["entryNote"]="네이버 밴드 ‘빌리존당구대회’에서 참가 신청 후 계좌 입금"
     deadline=re.search(r"동호인선수\s*마감\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일",body)
     if deadline:
         month,day=map(int,deadline.groups())
         year=min(dates).year-int(month>min(dates).month)
         club["entryUntil"]=datetime(year,month,day).date().isoformat()
+        club["deadlineSource"]=url
     row["name"]+=" (전문선수부)"
     row["audiences"]=["선수 출전"]
     return [row,club]

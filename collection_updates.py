@@ -68,10 +68,13 @@ def history_coverage(state, today):
         playlists = {}
         for prefix, kind in (("UU","uploads"),("UUSH","short"),("UULF","long")):
             key = prefix + cid[2:]
-            tally(counts, key)
             if api.get("missingPlaylists", {}).get(key):
                 playlists[kind] = "unavailable"
-            elif key not in pages:
+                counts["unavailable"] = counts.get("unavailable", 0) + 1
+                counts["total"] += 1
+                continue
+            tally(counts, key)
+            if key not in pages:
                 playlists[kind] = "pending"
             else:
                 playlists[kind] = "ended" if pages[key] is False else "started"

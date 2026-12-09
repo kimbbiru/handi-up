@@ -236,7 +236,29 @@ class CollectionUpdatesTest(unittest.TestCase):
         self.assertEqual(result["channels"], [{"name":"연습","total":3,"done":1,"started":0,
             "playlists":{"uploads":"ended","short":"pending","long":"pending"}}])
         state["official"]["missingPlaylists"]={"UU"+cid[2:]:True}
-        self.assertEqual(updates.history_coverage(state,date(2026,12,8))["channels"][0]["playlists"]["uploads"],"unavailable")
+        channel=updates.history_coverage(state,date(2026,12,8))["channels"][0]
+        self.assertEqual(channel["playlists"]["uploads"],"unavailable")
+        self.assertEqual((channel["done"],channel["unavailable"],channel["total"]),(0,1,3))
+
+    def test_thickness_tag_in_archived_titles(self):
+        from collect import supplement_title_shots
+        for title,expected in [("얇은 끌어 뒤돌려치기",True),("두꺼운 뒤돌리기",True),("35와 1/2 시스템",False)]:
+            row={"title":title,"topics":[],"shots":[]}
+            supplement_title_shots(row)
+            self.assertEqual("두께" in row["topics"],expected)
+
+    def test_scotch_notice_keeps_its_own_fee_and_application_method(self):
+        from briefing import gyeonggi_notice, GYEONGGI_NOTICE
+        page="""<th>대회기간</th><td>2026-12-09 ~ 2026-12-12</td><th>대회명</th><td>3쿠션</td>
+        <th>장소</th><td>시흥</td><th>신청기간</th><td>2026-11-01 ~ 2026-11-30</td>
+        <tr><td>캐롬 3쿠션 등록선수</td><td>30,000 원</td></tr>
+        생활체육선수부 3쿠션 스카치 2026.12.12 폐회식 동호인선수 마감 12월 1일
+        네이버밴드 빌리존당구대회에서 참가신청 후 계좌입금"""
+        pro, club=gyeonggi_notice(page)
+        self.assertEqual(pro["fee"],"1인 30,000원")
+        self.assertNotIn("fee",club)
+        self.assertIn("빌리존당구대회",club["entryNote"])
+        self.assertEqual(club["deadlineSource"],GYEONGGI_NOTICE)
 
     def test_missing_metric_and_hidden_video_are_retried_without_erasing_values(self):
         rows = {"a":{"id":"a","views":7,"viewsChecked":"2026-12-08"},

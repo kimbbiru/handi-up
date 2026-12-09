@@ -410,6 +410,33 @@ function collectionHealth(info,hours) {
   return "마지막 예약 실행 "+display(info?.scheduled)+" · 전체 출처 수집 성공 "+display(info?.success)
     +(info?.partial ? " · 최근 수집 일부 지연" : "")+(overdue ? " · 예약 실행 지연" : "");
 }
+async function checkSchedule(){
+  const control=$("checkSchedule"), out=$("scheduleDiagnosis");
+  control.disabled=true;
+  out.textContent="GitHub 조회 중…";
+  const repo="https://api.github.com/repos/kimbbiru/handi-up";
+  async function read(path){
+    const res=await fetch(repo+path,{cache:"no-store",signal:AbortSignal.timeout(12000)});
+    if(!res.ok)throw new Error("HTTP "+res.status);
+    return res.json();
+  }
+  try{
+    const branch=(await read("")).default_branch;
+    const results=await Promise.all([["수집","refresh.yml"],["예약 진단","schedule-diagnostic.yml"]].map(async ([label,file])=>{
+      const path="/actions/workflows/"+file;
+      const [flow,events]=await Promise.all([read(path),read(path+"/runs?event=schedule&per_page=1&branch="+encodeURIComponent(branch))]);
+      const row=element("p","",label+" · "+(flow.state==="active"?"활성":flow.state)+" · ");
+      const run=events.workflow_runs[0];
+      if(run)row.append(sourceLink("최근 예약 "+stamp(run.created_at)+" ↗",run.html_url));
+      else row.append("예약 실행 기록 없음");
+      return row;
+    }));
+    out.replaceChildren(element("p","","기본 브랜치 "+branch+" · "+stamp(Date.now())+" 조회 (한국시간)"),...results);
+  }catch(err){
+    out.textContent="GitHub 예약 상태를 읽지 못했습니다. 위의 예약 실행 기록에서 확인할 수 있습니다. "+err.message;
+  }finally{control.disabled=false;}
+}
+$("checkSchedule")?.addEventListener("click",checkSchedule);
 function syncDisplay() {
   const report = window.HANDI_UPDATES;
   const rows = report?.windows || [];
@@ -444,7 +471,12 @@ function syncDisplay() {
     panel.hidden=!coverage;
     if(coverage){
       const list=element("ul");
-      const line=(label,r)=>element("li","",label+" · 종료 "+r.done+"/"+r.total+" · 진행 "+r.started+" · 미시작 "+(r.total-r.done-r.started));
+      const line=(label,r)=>{
+        const states=Object.values(r.playlists || {});
+        const missing=states.filter(s=>s==="unavailable").length;
+        const ended=states.length?states.filter(s=>s==="ended").length:r.done;
+        return element("li","",label+" · 종료 "+ended+"/"+r.total+" · 진행 "+r.started+" · 미시작 "+(r.total-ended-r.started-missing)+(missing?" · 미제공 "+missing:""));
+      };
       for(const [year,r] of Object.entries(coverage.years))list.append(line(year+"년",r));
       const channels=element("details");
       channels.append(element("summary","","채널별 재생목록 "+coverage.channels.length+"곳"));
