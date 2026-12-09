@@ -327,6 +327,8 @@ def apply_reviewed_editions(feed):
                "name": facts["name"], "place": facts["place"], "groups": ["당구장·동호인"],
                "audiences": ["동호인 참가"]}
         row["repostIds"] = sorted(set(edition["reposts"]) | set(original.get("repostIds", [])))
+        if facts.get("cancelledBy"):
+            row.update(cancelledBy=facts["cancelledBy"], entryState="closed", entryNote=facts["entryNote"])
         if facts.get("entryUntil") and not original.get("entryUntil"):
             row["_reviewCutoff"] = True
         row["_summary"] = "\n".join(n["_summary"] for n in matches + notices if n.get("_summary"))
@@ -385,7 +387,7 @@ def pardus_board(today, previous, load=pardus_listing):
         if re.search(r"대진표|대회\s*결과|회원\s*모집", title):
             return
         if pinned or page <= 2 or (aid not in known and any(
-                (pardus_date(m, posted) or "") >= today.isoformat() for m in PARDUS_DATE.finditer(title))):
+                (pardus_date(m, posted) or "") >= cutoff for m in PARDUS_DATE.finditer(title))):
             candidates[aid] = {**item, "subject": title}
 
     try:
@@ -495,6 +497,8 @@ def pardus(now,previous):
         elif re.search(r'잔여\s*(?:자리|석)?\s*[1-9]\d*\s*(?:자리|팀|명|석)|잔여석\s*있습니다|신청을\s*더\s*받겠습니다',title):
             row.update(entryState="open",entryUrl=url,
                        entryChecked=datetime.fromtimestamp(item["writeDateTimestamp"]/1000,zone).isoformat(timespec="seconds"))
+        if re.search(r'대회\s*취소(?:\s*(?:안내|공지)|\s*$)',title):
+            row.update(cancelledBy=aid, entryState="closed")
         if cap and re.search(r'개인전',title):
             row.update(individual={"max":int(cap[1])},eligibility="개인 핸디 "+cap[1]+"점 이하 · 세부 조건 원문 확인")
         fee=re.search(r'참가비\s*[:：]?\s*(팀당|1인당|인당)?\s*(\d[\d,]*)\s*(만원|만|원)',title)
@@ -524,7 +528,7 @@ def pardus(now,previous):
             row["posterId"]=cached_image["posterId"] if cached_image else posters.digests[image]
         dated[aid]=row
     for row in previous.get("items",[]):
-        if row["postId"] not in seen_posts and (not listing_ok or row["end"]>=today.isoformat()):
+        if row["postId"] not in seen_posts and (not listing_ok or row["end"] >= (today - timedelta(days=PARDUS_WINDOW_DAYS - 1)).isoformat()):
             dated[row["postId"]]=dict(row)
     feed=apply_reviewed_editions(dict(checked=now,items=list(dated.values()),notices=list(notices.values())))
     result=refresh_notices(feed,previous,posters)

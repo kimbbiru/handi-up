@@ -24,7 +24,8 @@
   {
     "postId": 1990170,
     "reposts": [
-      1989049
+      1989049,
+      1991099
     ],
     "facts": {
       "name": "부천 ABC당구클럽 53점 이하 야간 스카치 32강",
@@ -40,7 +41,9 @@
       },
       "eligibility": "동호인 2인 팀 · 합산 53점 이하",
       "entryDeadline": "2026-12-10T00:00:00+09:00",
-      "entryNote": "32팀 선착순"
+      "entryNote": "12월 9일 주최 측 취소 공지",
+      "cancelledBy": 1991099,
+      "entryState": "closed"
     }
   },
   {
@@ -162,6 +165,75 @@
       "entryUrl": "https://tour.cuesco.co.kr/c/1000235/join",
       "entryChecked": "2026-12-07T23:18:53.000Z",
       "entryState": "open"
+    }
+  },
+  {
+    "postId": 1991332,
+    "reposts": [],
+    "facts": {
+      "name": "제1회 천안 빅빌리어드 64강 개인전",
+      "start": "2026-12-20",
+      "end": "2026-12-20",
+      "place": "빅당구클럽 (천안시 서북구 성정동 1123, 2층)",
+      "region": "충남",
+      "eligibility": "33점 이하 동호인 · 선수 참가 불가",
+      "individual": {
+        "max": 33
+      },
+      "fee": "30,000원",
+      "startTime": "09:30",
+      "posterUrl": "https://cafeptthumb-phinf.pstatic.net/MjAyNjEyMDlfMjcg/MDAxNzk2ODAyNTA5OTcw.P-EWD2E_wjWb1rtfjdaGeOA0lbYkjgtbaNledyrwG28g.cip_xknx51s7buvjPw3If1JwsfTQk8Lit7o0Jn-AaUcg.JPEG/1280_20261202_164042.jpg",
+      "rulesUrl": "https://cafe.naver.com/pardus/1991332"
+    }
+  },
+  {
+    "postId": 1974426,
+    "reposts": [],
+    "facts": {
+      "name": "제1회 파두스배 여성 동호인 3C 대회",
+      "start": "2026-12-05",
+      "end": "2026-12-06",
+      "place": "RS빌리어즈 (서울 강남구)",
+      "region": "서울",
+      "eligibility": "여성 동호인 · KBF/PBA 선수 등록 유경험자 제외",
+      "fee": "10,000원",
+      "entryUntil": "2026-11-30",
+      "entryDeadline": "2026-11-30T18:00:00+09:00",
+      "deadlineSource": "https://cafe.naver.com/pardus/1974426",
+      "rulesUrl": "https://cafe.naver.com/pardus/1974426",
+      "startTime": "09:00"
+    }
+  },
+  {
+    "postId": 1990711,
+    "reposts": [],
+    "facts": {
+      "name": "2026 포천 오성과 한음배 전국 3쿠션 당구대회 · 스카치",
+      "start": "2026-12-19",
+      "end": "2026-12-20",
+      "place": "포천종합체육관",
+      "region": "경기",
+      "posterUrl": "https://cafeptthumb-phinf.pstatic.net/MjAyNjEyMDhfMTYz/MDAxNzk2NzEwNjE2MDMy.uaK1B5DyWQMCrkwHd5jh8jkSlxYbrqd26nyBRHaA3dkg.pXMfz_4Wyy2weCuZYFnjEPG3hpRvmfK53JznLveMjSgg.JPEG/IMG%25EF%25BC%25BF3371.JPG",
+      "rulesUrl": "https://cafe.naver.com/pardus/1990711",
+      "otherDivisions": [
+        {
+          "name": "2026 포천 오성과 한음배 전국 3쿠션 당구대회 · 선수부",
+          "start": "2026-12-21",
+          "end": "2026-12-22",
+          "officialUrl": "https://www.gbpa.or.kr/gbpa/competition_view.php?bc_id=430",
+          "audiences": [
+            "선수 출전"
+          ]
+        },
+        {
+          "name": "2026 포천 오성과 한음배 전국 3쿠션 당구대회 · 개인전",
+          "start": "2026-12-25",
+          "end": "2026-12-27",
+          "audiences": [
+            "동호인 참가"
+          ]
+        }
+      ]
     }
   }
 ]

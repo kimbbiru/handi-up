@@ -365,7 +365,7 @@ def refresh_notices(feed, previous, posters, sources=None):
     for old in previous.get("items", []) + previous.get("notices", []):
         for aid in [article_id(old), *old.get("repostIds", [])]:
             old_by_id[aid] = old
-    ids = {article_id(row) for row in rows}
+    ids = {aid for row in rows for aid in (article_id(row), *row.get("repostIds", []))}
     for old in previous.get("notices", []):
         if article_id(old) not in ids:
             rows.append(dict(old))
@@ -491,10 +491,18 @@ def merge_editions(checked, rows, old_by_id):
         row = dict(source)
         row["postId"] = aid = article_id(row)
         matches = [e for e in merged if same_edition(row, e) or aid == e["postId"] or aid in e.get("repostIds", [])]
+        if row.get("start"):
+            exact = [e for e in merged if e.get("start") == row["start"] and e["name"] == row["name"]
+                     and e.get("end") == row.get("end") and e.get("region") == row.get("region")
+                     and e.get("place") == row.get("place")]
+            if len(exact) == 1 and len(packed(row["name"])) >= 12:
+                matches = exact
         if len(matches) != 1:
             merged.append(row)
             continue
         keep = matches[0]
+        if row.get("cancelledBy"):
+            keep.update(cancelledBy=row["cancelledBy"], entryState="closed")
         keep["repostIds"] = sorted(({aid, *row.get("repostIds", []), *keep.get("repostIds", [])}) - {keep["postId"]})
         aliases = set(keep.get("pinAliases", [])) | set(row.get("pinAliases", []))
         prior_pin = old_by_id.get(aid, {}).get("stableId")

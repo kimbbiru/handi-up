@@ -34,6 +34,21 @@ class PosterFieldsTest(unittest.TestCase):
         values = self.fields("참가접수 마감일 12월 10일까지\n참가비 3만원\n참가비 5만원")
         self.assertEqual(values, {"entryUntil":"2026-12-10"})
 
+    def test_verified_cancellation_and_nonconsecutive_divisions(self):
+        cancellation = "https://cafe.naver.com/pardus/1991099"
+        feed = {"items": [], "notices": [{"url": cancellation}]}
+        apply_reviewed_editions(feed)
+        rows = {row["postId"]: row for row in feed["items"]}
+        self.assertFalse(feed["notices"])
+        self.assertEqual(rows[1990170]["cancelledBy"], 1991099)
+        self.assertEqual(rows[1990170]["entryState"], "closed")
+        self.assertEqual(rows[1991332]["start"], "2026-12-20")
+        self.assertEqual(rows[1974426]["end"], "2026-12-06")
+        divisions = [rows[1990711], *rows[1990711]["otherDivisions"]]
+        self.assertEqual([(r["start"], r["end"]) for r in divisions], [
+            ("2026-12-19", "2026-12-20"), ("2026-12-21", "2026-12-22"),
+            ("2026-12-25", "2026-12-27")])
+
     def test_reviewed_reposts_keep_pins_and_distinguish_draw_from_deadline(self):
         old = {"postId":1989688,"stableId":"saved-pin","start":"2026-12-18","end":"2026-12-18"}
         unrelated = {"url":"https://cafe.naver.com/pardus/9999999","name":"행신 옵티머스"}
