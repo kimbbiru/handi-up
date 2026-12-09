@@ -54,7 +54,10 @@
           <button id="reset" class="linkBtn" hidden>필터 초기화</button>
           <label class="lessonOrder">영상 정렬 <select id="lessonOrder"><option value="latest">최신순</option><option value="views">조회수 높은 순</option></select></label>
         </div>
-        <div id="lessonActions" class="lessonActions"></div>
+        <div class="lessonActions">
+          <label class="lessonOrder" id="channelOrderLabel" hidden>채널 정렬 <select id="channelOrder"><option value="name">채널명순</option><option value="subscribers">구독자순</option><option value="upload">최신 업로드순</option></select></label>
+          <div id="lessonActions"></div>
+        </div>
         <div id="cards"></div><div id="empty" hidden></div>
       </section></div>
   </main>

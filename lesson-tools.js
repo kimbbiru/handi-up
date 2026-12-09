@@ -1,13 +1,17 @@
 "use strict";
 
-function subscriberLabel(videos) {
+function subscriberRecord(videos) {
   const youtube = videos.filter(video => !video.id.startsWith("soop:"));
-  if (!youtube.length) return "";
+  if (!youtube.length) return null;
   const stats = window.HANDI_CHANNEL_STATS || {};
   const ids = new Set(youtube.map(video => video.channelId).filter(Boolean));
   const records = ids.size ? [...ids].map(id => stats[id]) :
     Object.values(stats).filter(record => record.name === youtube[0].channel);
-  const record = records.length === 1 && records[0];
+  return records.length === 1 ? records[0] : undefined;
+}
+
+function subscriberLabel(record) {
+  if (record === null) return "";
   if (record?.hidden) return "YouTube 구독자 비공개";
   return Number.isSafeInteger(record?.count) ? "YouTube 구독자 " + record.count.toLocaleString("ko-KR") + "명" : "YouTube 구독자 수 미확인";
 }
