@@ -382,7 +382,8 @@ function render() {
     showBriefing(route);
     return;
   }
-  if(!attemptedLessons)readLessons().then(ok=>{if(!ok)notify("일부 레슨을 불러오지 못했습니다. 수집 결과 다시 읽기를 이용해 주세요.");});
+  if(!attemptedLessons)readLessons().then(ok=>{if(!ok)notify("일부 레슨을 불러오지 못했습니다. 페이지를 새로고침해 다시 시도해 주세요.");});
+  $("count").classList.toggle("lessonTotals", finishedLessonRead);
   if(!finishedLessonRead){
     $("cards").replaceChildren();
     $("shelfTitle").textContent=route==="saved"?"내 연습함":name+" 레슨관";
@@ -765,12 +766,10 @@ function arrangeLessonTools() {
   const panel = $("filterPanel");
   if (phoneLessons.matches) {
     $("shelfTitle").after($("formats"));
-    panel.querySelector(".filterBody").append($("sync"));
   } else {
     panel.before($("formats"));
-    $("library").before($("sync"));
   }
-  panel.querySelector("summary").textContent = phoneLessons.matches ? "필터 · 수집 기록" : "채널 · 연도 · 태그 필터";
+  panel.querySelector("summary").textContent = phoneLessons.matches ? "필터" : "채널 · 연도 · 태그 필터";
 }
 arrangeLessonTools();
 phoneLessons.addEventListener("change",()=>{ arrangeLessonTools(); render(); });
