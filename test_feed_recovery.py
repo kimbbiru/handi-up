@@ -21,6 +21,15 @@ class FeedRecoveryTest(unittest.TestCase):
         row=next(r for r in feed["items"] if r["url"]==url)
         self.assertEqual((row["entryDeadline"],row["entryState"],row["region"]),("2026-12-14T23:00:00+09:00","open","경기"))
 
+    def test_offline_detail_keeps_dates_without_renewing_old_open_status(self):
+        saved={"items":[{"name":"공고","url":briefing.GYEONGGI_NOTICE,"entryState":"open","end":"2026-12-22"}]}
+        board='<tr><td><a href="competition_view.php?bc_id=429&amp;">공고</a></td><td>신청가능</td></tr>'
+        with patch.object(briefing,"read",side_effect=[board,OSError("unavailable")]):
+            feed=briefing.gyeonggi_calendar("2026-12-09",saved)
+        self.assertTrue(feed["partial"])
+        self.assertEqual(feed["items"][0]["entryState"],"unknown")
+        self.assertEqual(feed["items"][0]["end"],"2026-12-22")
+
     def test_curated_token_restarts_and_filters_child_videos(self):
         from youtube_history_api import ApiError,curated_candidates
         seen=[]

@@ -583,6 +583,9 @@ def gyeonggi_calendar(now, previous):
             saved[url] = gyeonggi_notice(read(url),url,title,status)
         except (ValueError,OSError,KeyError) as exc:
             print("Keeping previous organizer notice:",url,exc)
+            for row in saved.get(url, []):
+                if row.get("entryState") in ("open","waitlist"):
+                    row["entryState"] = "unknown"
             partial = True
     return dict(checked=now,partial=partial,items=[r for rows in saved.values() for r in rows])
 
