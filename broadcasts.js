@@ -311,9 +311,13 @@ const tournamentFeed = (() => {
       // Consult the origin for live status, respecting its advertised read budget.
       const suffix=mode+".json?t="+Math.floor(Date.now()/(live?15000:60000));
       const feeds=[(async()=>{
+        let failed = false;
         try { await read(root+suffix); }
-        catch (error) { if (!live) throw error; }
-        if (live && stale(cached.live)) {
+        catch (error) {
+          if (!live) throw error;
+          failed = true;
+        }
+        if (live && (failed || stale(cached.live))) {
           await read(root.replace("/broadcast-data/", "/refs/heads/broadcast-data/")+suffix);
         }
       })()];
