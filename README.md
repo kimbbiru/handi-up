@@ -24,7 +24,3 @@
 - GitHub에 공개하기로 결정하면 이 프로젝트의 파일과 .github/workflows/refresh.yml을 전용 저장소의 기본 main 브랜치에 넣고 Settings → Pages → Source에서 GitHub Actions를 선택합니다. 워크플로가 카탈로그 변경을 커밋할 수 있도록 해당 브랜치의 쓰기 권한이 필요합니다.
 - GitHub Actions는 레슨과 뉴스·랭킹·대회 일정을 6시간마다, SNS 소식을 한국시간 매시 41분에 수집해 Pages에 배포합니다. 실제 시작 시각은 GitHub 실행 대기 시간에 따라 달라질 수 있습니다.
 - HTTPS 주소에서 브라우저 메뉴의 앱 설치 또는 홈 화면에 추가를 사용할 수 있습니다. 서비스 워커는 방문한 사이트의 목록과 화면을 오프라인에서도 열 수 있게 캐시합니다. 영상 재생은 인터넷 연결이 필요합니다.
-
-### 연습함의 YouTube 재생목록 연결
-
-Google Cloud에서 YouTube Data API v3와 OAuth 동의 화면을 설정하고 웹 애플리케이션용 클라이언트를 만듭니다. 승인된 JavaScript 원본에 `https://kimbbiru.github.io`를 등록하고, 공개 클라이언트 ID를 저장소의 Actions 변수 `YOUTUBE_OAUTH_CLIENT_ID`에 지정한 뒤 웹앱을 배포합니다. 테스트 상태에서는 등록한 테스트 사용자로 이용할 수 있습니다. 공개 운영 시 Google의 OAuth 앱 검증 요건을 확인하세요. 사용자가 선택한 재생목록에 쓰기 위해 `youtube.force-ssl` 범위의 동의를 요청합니다. 액세스 토큰은 창을 닫으면 폐기합니다. 클라이언트 설정 전에도 로그인한 YouTube에서 [YT Bulk Playlist Manager](https://github.com/062Leo/yt-bulk-playlist-manager)를 설치한 브라우저로 일괄 저장할 수 있습니다. 연습함은 사용자가 선택한 영상 ID를 확장의 가져오기 링크로 전달합니다. 대상 재생목록과 최종 저장 여부는 YouTube 창에서 사용자가 결정합니다.

@@ -391,11 +391,8 @@ function render() {
     document.querySelector(".hero").hidden=route==="saved";
     return;
   }
-  const action = route === "saved"
-    ? button("YouTube 재생목록으로","chip",() => openPracticeExport(library))
-    : button("조회수 TOP 100","chip",() => openLessonRanking(format,items));
-  action.setAttribute("aria-haspopup","dialog");
-  $("lessonActions").replaceChildren(action);
+  $("lessonActions").hidden = route === "saved";
+  $("showLessonRanking").onclick = () => openLessonRanking(format,items);
   $("formats").hidden = route !== "saved";
   $("formats").replaceChildren(...["short","long"].map(f => button((f === "short" ? "숏폼 " : "롱폼 ")+counts[f]+"편","chip",() => {
     selection.savedFormat = f; clearFilters(); render();

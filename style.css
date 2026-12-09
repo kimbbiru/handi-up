@@ -139,7 +139,6 @@ nav{min-width:0;max-width:100%;overflow-x:auto;white-space:nowrap;scrollbar-widt
 .previewPlatform{font-size:.72rem;font-weight:700}
 .previewHeadline{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.3;font-size:clamp(.82rem,1.5vw,1.15rem)}
 
-.lessonActions{display:flex;align-items:center;flex-wrap:wrap;gap:.55rem;margin:.45rem 0}
 .library .listTop{min-width:0;max-width:100%;align-items:center;justify-content:flex-start;flex-wrap:nowrap;overflow-x:auto;white-space:nowrap;padding-block:3px}
 .library .listTop > *{flex-shrink:0}.library .listTop #count{margin:0}.listTop #channelOrderLabel{margin-inline-start:0}
 .channelCopy .subscribers{display:block;color:var(--muted)}
@@ -147,13 +146,11 @@ nav{min-width:0;max-width:100%;overflow-x:auto;white-space:nowrap;scrollbar-widt
 #lessonDialog::backdrop{background:rgb(0 0 0 / .72)}
 #lessonDialog header{position:sticky;top:0;z-index:1;background:#142024;display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:.75rem 0;border-bottom:1px solid #415456}
 #toolsTitle{font-size:1.15rem;margin:0}#toolsBody p{color:var(--muted)}
-.rankedLessons{padding-left:2.7rem}.rankedLessons li,.exportRow{border-bottom:1px solid #324144;padding:.55rem .2rem}
+.rankedLessons{padding-left:2.7rem}.rankedLessons li{border-bottom:1px solid #324144;padding:.55rem .2rem}
 .rankEntry{display:grid;grid-template-columns:clamp(5.5rem,24vw,9rem) minmax(0,1fr);align-items:start;gap:clamp(.5rem,2vw,1rem)}
 .rankPreview{position:relative}.rankPreview .cover{border-radius:6px}.rankPreview .save{right:2px;top:2px;width:32px;height:32px;font-size:20px}
 .rankDetails{overflow-wrap:anywhere}.rankDetails>a{font-weight:650}.rankTags{margin-top:.3rem;color:#a9d7ca;font-size:.82rem}
 @media(max-width:600px){.rankedLessons{padding-left:2rem}.rankDetails small{font-size:.76rem}}
 .rankedLessons li::marker{color:var(--accent);font-weight:700}.rankedLessons small{display:block;color:var(--muted);margin-top:.2rem}
-.exportChoices{max-height:40vh;overflow:auto}.exportRow{display:flex;align-items:center;gap:.6rem}.exportRow input{width:22px;height:22px;flex:none}
-#toolsBody select{max-width:100%}
 
 .videoSourceIcon{display:inline-block;width:auto;height:1em;vertical-align:-.12em;margin-inline-end:.32em;object-fit:contain;border-radius:.15em}

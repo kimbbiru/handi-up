@@ -156,8 +156,6 @@ jobs:
           fi
       - uses: actions/configure-pages@v5
       - name: Assemble website
-        env:
-          YOUTUBE_OAUTH_CLIENT_ID: ${{ vars.YOUTUBE_OAUTH_CLIENT_ID }}
         run: bash assemble-site.sh
       - uses: actions/upload-pages-artifact@v4
         with:
