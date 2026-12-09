@@ -1,0 +1,105 @@
+"""Collect public SOOP carom lessons from all pages of each lesson search."""
+import json
+import re
+import time
+from datetime import datetime
+from html import unescape
+from urllib.parse import urlencode, urlsplit
+
+import broadcasts
+import collect as c
+from lesson_history import atomic, relevant, packed
+
+QUERIES = ("당구 레슨", "당구 강좌", "3쿠션 레슨", "3구 레슨", "당구 시스템", "당구 기초", "당구 난구",
+           "뒤돌리기", "앞돌리기", "옆돌리기", "제각돌리기", "비껴치기", "당구 당점", "당구 두께", "파이브앤하프")
+PREFIX = "window.HANDI_SOOP_LESSONS = "
+FILE = c.ROOT / "soop-lessons.js"
+TEACH = re.compile(r"레슨|강[좌의]|기초|치는\s*법|시스템|풀이|두께|당점|앞돌|뒤돌|옆돌|제각돌|비껴치|파이브앤하프|스트로크|분리각|당구교실|강습|뱅크샷")
+OTHER = re.compile(r"포켓볼|스누커|4구|사구|[49]볼|10볼|포켓당구|당구게임|당구왕게임|레슨\s*(문의|모집)")
+
+
+def lesson(x, lower, upper):
+    vid = str(x.get("title_no", ""))
+    if not vid.isdecimal() or x.get("auth") != "OPEN_ALL" or x.get("grade") not in ("0", 0):
+        return
+    title = unescape(x.get("title") or "").strip()
+    channel = unescape(x.get("user_nick") or "").strip()
+    day = (x.get("reg_date") or "")[:10]
+    if not lower <= day <= upper or not channel or OTHER.search(title) or not TEACH.search(title):
+        return
+    if x.get("vod_category_name") != "당구" and not re.search(r"당구|3쿠션|쓰리쿠션", title):
+        return
+    if not relevant(title, channel) and not re.search(r"당구.{0,6}(레슨|강습|강좌|기초)|(레슨|강습).{0,6}당구", title):
+        return
+    kind = x.get("file_type")
+    if kind not in ("CATCH", "NORMAL", "REVIEW", "CLIP", "HIGHLIGHT"):
+        return
+    row = dict(id="soop:"+vid, title=title, channel=channel, published=day,
+               format="short" if kind=="CATCH" else "long", caption="", remoteThumb=True,
+               shots=c.tags(title,c.SHOTS), topics=c.tags(title,c.TOPICS))
+    thumb = urlsplit(x.get("thumbnail_path") or x.get("mobile_thumbnail_path") or "")
+    if thumb.hostname and thumb.hostname.endswith((".sooplive.com",".sooplive.co.kr",".afreecatv.com")):
+        row["thumbnailUrl"] = thumb._replace(scheme="https").geturl()
+    if str(x.get("vod_duration")).isdigit():
+        row["seconds"] = int(x["vod_duration"]) // 1000
+    if str(x.get("view_cnt")).isdigit():
+        row["views"] = int(x["view_cnt"])
+    return row
+
+
+def pages(query):
+    page = 1
+    seen = set()
+    while True:
+        params = urlencode(dict(m="vodSearch", v="3.0", szKeyword=query, nPageNo=page, nListCnt=100, szOrder="reg_date"))
+        url = "https://sch.sooplive.com/api.php?" + params
+        for attempt in range(3):
+            try:
+                result = json.loads(broadcasts.read(url))
+                if result.get("RESULT") != 1 or not isinstance(result.get("DATA"),list):
+                    raise ValueError("unexpected search response")
+                break
+            except (OSError, ValueError, broadcasts.subprocess.SubprocessError):
+                if attempt == 2:
+                    raise
+                time.sleep(2 ** attempt)
+        rows = result["DATA"]
+        ids = {str(x["title_no"]) for x in rows}
+        if rows and not ids - seen:
+            raise ValueError("repeated result page")
+        seen.update(ids)
+        yield rows
+        if not result["HAS_MORE_LIST"]:
+            return
+        if not rows:
+            raise ValueError("empty page with more results")
+        page += 1
+        time.sleep(.2)
+
+
+def main():
+    upper = datetime.now(c.KST).date()
+    lower = upper.replace(year=upper.year-10, day=28 if (upper.month, upper.day)==(2,29) else upper.day)
+    existing = json.loads(FILE.read_text("utf8").split("=",1)[1].strip().removesuffix(";")) if FILE.exists() else []
+    records = {x["id"]:x for x in existing}
+    errors = []
+    for query in QUERIES:
+        count = 0
+        try:
+            for batch in pages(query):
+                count += len(batch)
+                for x in batch:
+                    item = lesson(x, lower.isoformat(), upper.isoformat())
+                    if item:
+                        records[item["id"]] = item
+        except (OSError, ValueError, KeyError, broadcasts.subprocess.SubprocessError) as exc:
+            errors.append(query)
+            print(query,type(exc).__name__,str(exc)[:130],flush=True)
+        print(query,count,len(records),flush=True)
+    atomic(FILE, PREFIX.encode() + packed(sorted(records.values(),key=lambda x:x["id"])) + b";\n")
+    if errors:
+        raise SystemExit("Unfinished searches: " + ", ".join(errors))
+
+
+if __name__ == "__main__":
+    main()

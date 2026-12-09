@@ -52,7 +52,7 @@ jobs:
                 mode=regular
               else
                 git cat-file -e "$PUSH_BEFORE^{commit}" 2>/dev/null || git fetch --depth=1 origin "$PUSH_BEFORE"
-                if ! git diff --quiet "$PUSH_BEFORE" HEAD -- lesson-sources.json lesson_history.py youtube_history_api.py briefing.py collection_updates.py; then mode=regular; fi
+                if ! git diff --quiet "$PUSH_BEFORE" HEAD -- lesson-sources.json lesson_history.py youtube_history_api.py soop_lessons.py briefing.py collection_updates.py; then mode=regular; fi
               fi
             fi
             if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
@@ -102,6 +102,11 @@ jobs:
           else
             python3 lesson_history.py
           fi
+      - name: Collect SOOP lesson videos
+        id: soop_lessons
+        if: env.MODE == 'regular'
+        continue-on-error: true
+        run: python3 soop_lessons.py
       - name: Read lesson thumbnail tags
         if: env.MODE == 'regular'
         continue-on-error: true
@@ -109,7 +114,7 @@ jobs:
       - name: Record six-hour additions
         if: env.MODE != 'social' && env.MODE != 'auxiliary'
         env:
-          HISTORY: ${{ steps.history.outcome }}
+          HISTORY: ${{ steps.soop_lessons.outcome == 'failure' && 'failure' || steps.history.outcome }}
         run: |
           options=()
           if [[ "$HISTORY" = failure ]]; then options+=(--partial); fi
@@ -130,13 +135,13 @@ jobs:
           NODE_PATH="$RUNNER_TEMP/social-browser/node_modules" node social-previews.cjs
       - name: Record scheduled and successful collection by menu
         env:
-          HISTORY: ${{ steps.history.outcome }}
+          HISTORY: ${{ steps.soop_lessons.outcome == 'failure' && 'failure' || steps.history.outcome }}
           BRIEFING: ${{ steps.briefing.outcome }}
           SOCIAL: ${{ steps.social.outcome }}
         run: python3 collection_updates.py health --event "$GITHUB_EVENT_NAME" --mode "$MODE" --started "$(cat "$RUNNER_TEMP/collection-start")"
       - name: Save verified records and collection progress
         run: |
-          git add -- archive.js history.js history-state.json.gz collection-updates.js thumbs/ briefing-data.js social-data.js pardus-poster-cache.json
+          git add -- soop-lessons.js archive.js history.js history-state.json.gz collection-updates.js thumbs/ briefing-data.js social-data.js pardus-poster-cache.json
           if ! git diff --cached --quiet; then
             git config --local user.name "Lesson archive"
             git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -148,7 +153,7 @@ jobs:
       - name: Assemble website
         run: |
           mkdir site
-          cp index.html app.js archive.js history.js lessons.js collection-updates.js briefing.js briefing-data.js style.css app.webmanifest icon-192.png icon-512.png sw.js site/
+          cp index.html app.js soop-lessons.js archive.js history.js lessons.js collection-updates.js briefing.js briefing-data.js style.css app.webmanifest icon-192.png icon-512.png sw.js site/
           cp -R thumbs site/
           cp broadcasts.js social-data.js site/
           gzip -dc broadcast-seed.json.gz > site/broadcast-archive.json

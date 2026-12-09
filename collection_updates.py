@@ -19,7 +19,7 @@ def js_value(raw):
 
 def catalogue():
     result = {}
-    for filename in ("lessons.js", "history.js", "archive.js"):
+    for filename in ("lessons.js", "history.js", "archive.js", "soop-lessons.js"):
         data = js_value((ROOT / filename).read_text("utf-8-sig"))
         rows = data["lessons"] if filename == "archive.js" else data
         result.update((row["id"], row["format"]) for row in rows)

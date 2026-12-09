@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 PACIFIC = ZoneInfo("America/Los_Angeles")
 DAILY_LIMIT = 90
 HISTORY_DAILY_LIMIT = 40
-HISTORY_RUN_LIMIT = 6
+HISTORY_RUN_LIMIT = HISTORY_DAILY_LIMIT
 BRANCH = "broadcast-data"
 
 

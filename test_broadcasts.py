@@ -109,8 +109,9 @@ class BroadcastTest(unittest.TestCase):
         with patch.dict(b.CHANNELS, {"ch": ("UCabc", "test")}, clear=True):
             for _ in range(2):
                 b.match_ids(request, False, state, lambda name, fn: fn())
-        self.assertEqual(tokens, list(range(3, 11)))
-        self.assertEqual(state["ch"]["history"]["token"], "11")
+        end = 3 + 2 * b.ARCHIVE_PAGES_PER_CHANNEL
+        self.assertEqual(tokens, list(range(3, end)))
+        self.assertEqual(state["ch"]["history"]["token"], str(end))
 
     def test_team_league_is_distinct_from_individual_tours(self):
         for event in ("웰컴저축은행 PBA 팀리그","PBA 팀 리그","PBA TEAM LEAGUE"):

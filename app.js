@@ -5,7 +5,7 @@ const storagePrefix = "solo-handicap-up.v1.";
 const scheduleProfileKey = storagePrefix + "schedule-profile";
 function catalogue() {
   const entries = new Map(STARTER_LESSONS.map(item => [item.id,item]));
-  for (const source of [window.HANDI_HISTORY || [], window.HANDI_ARCHIVE?.lessons || []]) {
+  for (const source of [window.HANDI_SOOP_LESSONS || [], window.HANDI_HISTORY || [], window.HANDI_ARCHIVE?.lessons || []]) {
     for (const item of source) {
       const previous = entries.get(item.id);
       entries.set(item.id, previous ? {
@@ -19,7 +19,7 @@ function catalogue() {
   return entries;
 }
 let starter = catalogue();
-const lessonFiles = ["history.js","archive.js"];
+const lessonFiles = ["history.js","archive.js","soop-lessons.js"];
 let lessonRequest;
 let attemptedLessons = false;
 let finishedLessonRead = false;
@@ -48,7 +48,7 @@ function readLessons(refresh=false) {
   }).finally(()=>{lessonRequest=null;});
   return lessonRequest;
 }
-const videoIdPattern = /^[\w-]{11}$/;
+const videoIdPattern = /^(?:[\w-]{11}|soop:\d+)$/;
 const aliases = {
   "뒤돌리기":["뒤돌","뒤돌려치기"], "앞돌리기":["앞돌","앞돌려치기"],
   "옆돌리기":["옆돌","옆돌려치기","제각돌리기"], "빗겨치기":["비껴치기"],
@@ -152,9 +152,12 @@ function loadLibrary() {
 function page() { return ["short","long","saved","ranking","schedule","news","social","tournaments","live"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "short"; }
 function selectedFormat() { return page() === "saved" ? selection.savedFormat : page(); }
 function videoUrl(item) {
+  if (/^soop:\d+$/.test(item.id)) return "https://vod.sooplive.com/player/" + item.id.slice(5);
   return "https://www.youtube.com/" + (item.format === "short" ? "shorts/" : "watch?v=") + item.id;
 }
-function thumbnail(id) { return starter.has(id) && !starter.get(id).remoteThumb ? "thumbs/" + id + ".jpg" : starter.get(id)?.thumbnailUrl || "https://i.ytimg.com/vi/" + id + "/hqdefault.jpg"; }
+function thumbnail(id) {
+  if (id.startsWith("soop:")) return (starter.get(id) || savedCopies.get(id))?.thumbnailUrl || "thumbs/hero-carom.webp";
+  return starter.has(id) && !starter.get(id).remoteThumb ? "thumbs/" + id + ".jpg" : starter.get(id)?.thumbnailUrl || "https://i.ytimg.com/vi/" + id + "/hqdefault.jpg"; }
 function flat(value) { return value.normalize("NFKC").toLowerCase().replace(/[\s~·_-]+/g,""); }
 function unique(items) { return [...new Set(items)]; }
 function clearFilters() {
@@ -197,7 +200,7 @@ function bookmark(item) {
 function watchLink(item,className) {
   const link = element("a",className);
   link.href = videoUrl(item); link.target = "_blank"; link.rel = "noopener noreferrer";
-  link.setAttribute("aria-label", item.title + " · 유튜브에서 보기 (새 창)");
+  link.setAttribute("aria-label", item.title + (item.id.startsWith("soop:") ? " · SOOP" : " · 유튜브") + "에서 보기 (새 창)");
   return link;
 }
 const phoneLessons = matchMedia("(max-width: 600px)");
@@ -485,7 +488,7 @@ function additionDetails(ids,kind){
   const append=()=>{
     for(const id of ids.slice(offset,offset+20)){
       const row=element("li"),title=starter.get(id)?.title || id;
-      row.append(sourceLink(title,"https://www.youtube.com/watch?v="+encodeURIComponent(id)));
+      row.append(sourceLink(title,videoUrl(starter.get(id) || {id})));
       list.append(row);
     }
     offset=list.children.length;

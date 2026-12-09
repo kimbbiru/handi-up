@@ -22,6 +22,7 @@ CHANNELS = {
     "CUESCO": ("UCI7Yi-z3P_Ss9O6oRblsZrA", "CUESCO"),
     "Kozoom Carom": ("UCOwcct1FjXWzlvmQxaR4Y8Q", "Kozoom Carom"),
 }
+ARCHIVE_PAGES_PER_CHANNEL = 50
 DISABILITY = "장애인당구대회"
 SOOP = "https://billiards.sooplive.com"
 TEAM_LEAGUE = re.compile(r"팀\s*리그|team[\s-]*league",re.I)
@@ -222,7 +223,7 @@ def match_ids(request, live, state, attempt):
         # Each archive run advances unfinished sources independently of the latest-upload cache.
         if not history.get("done") and not state.get("pendingDetails"):
             def older():
-                for _ in range(4):
+                for _ in range(ARCHIVE_PAGES_PER_CHANNEL):
                     try:
                         data = request("playlistItems", part="contentDetails", playlistId=playlist,
                                        pageToken=history.get("token"), maxResults=50)
@@ -286,11 +287,16 @@ def collect(mode, previous=None, live_feed=None):
         older = titles[8:]
         offset = int(datetime.now().timestamp()//3600)*4
         batch = titles[:8] + [older[(offset+i)%len(older)] for i in range(min(4,len(older)))]
+        checked_playlists = dict(previous.get("soopPlaylists", {}))
+        batch += [g for g in older if g not in batch and str(g["playlist_idx"]) not in checked_playlists]
         legacy = {r["event"] for r in rows.values() if r["id"].startswith("soop:") and
                   (not r.get("publishedAt") or not r.get("metricsChecked"))}
         batch += [g for g in older if g not in batch and canonical(g["title_ko"],g["match_min_datetime"][:10]) in legacy][:24]
         with ThreadPoolExecutor(max_workers=3) as pool:
-            for group in pool.map(lambda g: attempt("SOOP 다시보기", soop_replays, g), batch):
+            groups = pool.map(lambda g: attempt("SOOP 다시보기", soop_replays, g), batch)
+            for game, group in zip(batch, groups):
+                if group is not None:
+                    checked_playlists[str(game["playlist_idx"])] = len(group)
                 for r in group or []:
                     rows[r["id"]] = {**rows.get(r["id"], {}), **r}
     state = previous.get("youtubeState", {})
@@ -403,4 +409,4 @@ def collect(mode, previous=None, live_feed=None):
                     rows[r["id"]] = r
         else:
             state.pop("pendingLive" if live else "pendingDetails", None)
-    return {"checked":now(),"youtubeState":state,"errors":sorted(set(errors)), "items":sorted(rows.values(),key=lambda r:(r["date"],r["event"],r["id"]),reverse=True)}
+    return {**({} if live else {"soopPlaylists":checked_playlists}), "checked":now(),"youtubeState":state,"errors":sorted(set(errors)), "items":sorted(rows.values(),key=lambda r:(r["date"],r["event"],r["id"]),reverse=True)}
