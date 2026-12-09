@@ -1,0 +1,53 @@
+name: Assemble hand-reviewed lesson cards
+on:
+  push:
+    branches: [hand-reviewed-cards-20261210]
+permissions:
+  contents: write
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+      - name: Apply verified source facts to matching cards
+        run: |
+          python3 - <<'PY'
+          import collection_updates as cu, lesson_history as lh, history_thumbnails as ht
+          from datetime import datetime
+          import collect as c
+          rows = cu.js_value(lh.LIBRARY.read_text('utf8'))
+          by_id = {r['id']:r for r in rows}
+          assert len(by_id) == len(rows)
+          # Korean card tags directly supported by the thumbnail lettering, including Spanish "efecto".
+          reviewed = {
+            'Qm1gMTwlHXA': (['옆돌리기'], ['당점']),
+            'SUkZd-SgRss': (['더블쿠션'], ['시스템']),
+            'f1GpBxi-ye4': (['뒤돌리기'], []),
+            'k5aCSjVpOeE': (['앞돌리기'], []),
+            'h-058ywzVNI': ([], ['난구']),
+            'AyDJVB2HzmY': ([], ['시스템', '회전']),
+          }
+          stamp = datetime.now(c.KST).isoformat(timespec='seconds')
+          for vid, (shots, topics) in reviewed.items():
+              r = by_id[vid]
+              url = ht.review_url(r)
+              assert url.split('/')[4] == vid
+              r['shots'] = list(dict.fromkeys(r['shots'] + shots))
+              r['topics'] = list(dict.fromkeys(t for t in r['topics'] + topics if t != '종합 레슨'))
+              evidence = list(dict.fromkeys(r.get('thumbnailEvidence', {}).get('tags', []) + shots + topics))
+              r.update(tagReview='manual', thumbnailReviewed=True, thumbnailEvidenceChecked=True,
+                       thumbnailAttempt=stamp, thumbnailEvidence={'tags': evidence, 'url': url})
+          # Data API result from run 48369729635, corroborated by the videos' public microformat.
+          for vid, seconds in [('7evcPdbJYIU', 609), ('pNfu6WjYCTw', 590)]:
+              r = by_id[vid]
+              if r.get('views') is None and r.get('apiStatsAttempt', '')[:10] <= '2026-12-10':
+                  r.update(seconds=seconds, metricsStatus='missingFields', apiStatsAttempt='2026-12-10')
+          lh.atomic(lh.LIBRARY, lh.PREFIX.encode() + lh.packed(rows) + b';\n')
+          PY
+          node --check history.js
+          python3 -m unittest discover -q
+          git add -- history.js
+          git -c user.name='Lesson archive' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Publish original durations, view availability and hand-reviewed thumbnail evidence'
+          git push origin HEAD:refs/heads/hand-verified-card-data-20261210
