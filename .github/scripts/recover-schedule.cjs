@@ -20,10 +20,15 @@ module.exports = async function recoverSchedule({actions, repo, branch, due, dry
     const run = await latest({event, created: '>=' + since})
     if (run) return `최근 ${graceMinutes}분 내 ${event} 실행 #${run.id}이 있습니다.`
   }
-  // Query active states separately so older queued runs are found even on busy branches.
+  // Other work shares the lock. Queue one recovery behind it; the plan checks main again
+  // once it owns the lock. An outstanding recovery still covers a gap older than 45 minutes.
   for (const status of ['in_progress', 'pending', 'queued', 'waiting', 'requested']) {
-    const run = await latest({status})
-    if (run) return `수집 실행 #${run.id}이 ${status} 상태입니다.`
+    for (let page = 1; ; page++) {
+      const {data} = await actions.listWorkflowRuns({...workflow, branch, event: 'workflow_dispatch', status, per_page: 100, page})
+      const outstanding = data.workflow_runs.find(run => run.display_title === 'Scheduled collection recovery')
+      if (outstanding) return `보충 실행 #${outstanding.id}이 ${status} 상태입니다.`
+      if (data.workflow_runs.length < 100) break
+    }
   }
 
   if (dryRun) return '보충 실행 조건을 충족했습니다. 수동 진단으로 확인했습니다.'

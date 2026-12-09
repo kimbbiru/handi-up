@@ -1,4 +1,5 @@
 name: Collect lessons and publish the archive
+run-name: ${{ inputs.recover_schedule && 'Scheduled collection recovery' || github.event.head_commit.message || github.workflow }}
 on:
   schedule:
     - cron: '23 */6 * * *'
@@ -16,6 +17,29 @@ on:
         default: false
   push:
     branches: [main]
+    paths:
+      - 'lesson-sources.json'
+      - 'collect.py'
+      - 'lesson_history.py'
+      - 'youtube_history_api.py'
+      - 'search_budget.py'
+      - 'soop_lessons.py'
+      - 'soop_station.py'
+      - 'history_thumbnails.py'
+      - 'thumbnail-text.cjs'
+      - 'briefing.py'
+      - 'dangumap.py'
+      - 'pardus_posters.py'
+      - 'tournament_notices.py'
+      - 'reviewed-dangumap.json'
+      - 'reviewed-tournaments.json'
+      - 'pardus-edition-links.json'
+      - 'collection_updates.py'
+      - 'channel_stats.py'
+      - 'social.py'
+      - 'social-previews.cjs'
+      - 'instagram-accounts.json'
+      - '.github/workflows/refresh.yml'
 
 concurrency:
   group: handi-archive-pages
@@ -34,7 +58,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ github.event_name == 'push' && github.sha || 'main' }}
+          ref: main
           fetch-depth: 2
       - id: plan
         env:
@@ -42,7 +66,9 @@ jobs:
           SOCIAL_ONLY: ${{ inputs.social_only }}
           PUSH_BEFORE: ${{ github.event.before }}
         run: |
-          if [[ "$GITHUB_EVENT_NAME" == "schedule" || "$RECOVER_SCHEDULE" == "true" ]]; then
+          # Planning runs under the collector lock. A superseded push only fills outstanding work.
+          if [[ "$GITHUB_EVENT_NAME" == "schedule" || "$RECOVER_SCHEDULE" == "true" ||
+                ( "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_SHA" != "$(git rev-parse HEAD)" ) ]]; then
             python3 collection_updates.py schedule-plan >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -57,12 +83,19 @@ jobs:
                 mode=regular
               else
                 git cat-file -e "$PUSH_BEFORE^{commit}" 2>/dev/null || git fetch --depth=1 origin "$PUSH_BEFORE"
-                if ! git diff --quiet "$PUSH_BEFORE" HEAD -- lesson-sources.json lesson_history.py youtube_history_api.py soop_lessons.py briefing.py collection_updates.py; then mode=regular; fi
+                collectors=(
+                  lesson-sources.json collect.py lesson_history.py youtube_history_api.py search_budget.py
+                  soop_lessons.py soop_station.py history_thumbnails.py thumbnail-text.cjs
+                  briefing.py dangumap.py pardus_posters.py tournament_notices.py reviewed-dangumap.json
+                  reviewed-tournaments.json pardus-edition-links.json collection_updates.py channel_stats.py
+                  .github/workflows/refresh.yml
+                )
+                if ! git diff --quiet "$PUSH_BEFORE" HEAD -- "${collectors[@]}"; then mode=regular; fi
               fi
             fi
             if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
               social=true
-            elif [[ "$GITHUB_EVENT_NAME" == "push" ]] && ! git diff --quiet HEAD^ HEAD -- social.py social-previews.cjs instagram-accounts.json .github/workflows/refresh.yml; then
+            elif [[ "$GITHUB_EVENT_NAME" == "push" ]] && ! git diff --quiet "$PUSH_BEFORE" HEAD -- social.py social-previews.cjs instagram-accounts.json .github/workflows/refresh.yml; then
               social=true
             fi
           fi

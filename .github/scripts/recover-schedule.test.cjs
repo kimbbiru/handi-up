@@ -14,7 +14,7 @@ function fixture({active = true, find = () => undefined} = {}) {
         getWorkflow: async () => ({data: {state: active ? 'active' : 'disabled_manually'}}),
         listWorkflowRuns: async query => {
           queries.push(query)
-          return {data: {workflow_runs: find(query) ? [{id: 123}] : []}}
+          return {data: {workflow_runs: find(query) || []}}
         },
         createWorkflowDispatch: async input => dispatched.push(input)
       }
@@ -30,10 +30,26 @@ test('dispatches only the recovery mode for an uncovered slot', async () => {
   assert.deepEqual(dispatched, [{...args.repo, workflow_id: 'refresh.yml', ref: 'main', inputs: {recover_schedule: true}}])
 })
 
-for (const filter of ['schedule', 'workflow_dispatch', 'in_progress', 'pending', 'queued', 'waiting', 'requested']) {
-  test('defers to an existing ' + filter + ' run', async () => {
-    const {args, dispatched} = fixture({find: q => q.event === filter || q.status === filter})
+for (const event of ['schedule', 'workflow_dispatch']) {
+  test('defers to a recent ' + event, async () => {
+    const {args, dispatched} = fixture({find: q => q.created && q.event === event && [{id: 123}]})
     assert.match(await recover(args), /#123/)
+    assert.equal(dispatched.length, 0)
+  })
+}
+
+test('queues one recovery behind an old push and an unrelated manual run', async () => {
+  const {args, dispatched} = fixture({find: q => q.status && [{id: 123, display_title: 'Manual collection'}]})
+  await recover(args)
+  assert.equal(dispatched.length, 1)
+})
+
+for (const status of ['in_progress', 'pending', 'queued', 'waiting', 'requested']) {
+  test('recognizes an older recovery in ' + status + ' even on the second page', async () => {
+    const {args, dispatched} = fixture({find: q => q.status === status && q.event === 'workflow_dispatch' &&
+      (q.page === 1 ? Array.from({length: 100}, () => ({display_title: 'Manual collection'})) :
+        [{id: 321, display_title: 'Scheduled collection recovery'}])})
+    assert.match(await recover(args), /#321/)
     assert.equal(dispatched.length, 0)
   })
 }

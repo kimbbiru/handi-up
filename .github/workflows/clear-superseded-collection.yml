@@ -1,0 +1,34 @@
+name: Clear approved superseded collection pushes
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/clear-superseded-collection.yml']
+permissions: {}
+jobs:
+  reconcile:
+    if: github.event.before == 'cabee70b6dbc796d16267e6133d1100ead6c3533'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+        with:
+          script: |
+            const repo = context.repo
+            const api = github.rest.actions
+            const workflow = (await api.getWorkflow({...repo, workflow_id:'refresh.yml'})).data.id
+            const approved = [48415062639, 48410062191, 48408824488, 48403530232, 48399438551, 48396573649, 48392794168, 48386963403, 48373539782, 48372501936, 48370516493, 48368300648, 48360310878, 48357150915, 48356167756, 48347893263, 48340713916]
+            for (const run_id of approved) {
+              const params = {...repo, run_id}
+              const {data: run} = await api.getWorkflowRun(params)
+              if (run.workflow_id !== workflow || run.head_branch !== 'main' || run.event !== 'push' ||
+                  run.status !== 'pending' || run.run_attempt !== 1) continue
+              const comparison = await github.rest.repos.compareCommitsWithBasehead({...repo, basehead:run.head_sha+'...'+context.sha, per_page:1})
+              if (comparison.data.status !== 'ahead') continue
+              const {data: jobs} = await api.listJobsForWorkflowRun({...params, filter:'all', per_page:1})
+              if (jobs.total_count || (await api.getWorkflowRun(params)).data.status !== 'pending') continue
+              await api.cancelWorkflowRun(params)
+              core.info('Superseded pending push: '+run_id)
+            }
