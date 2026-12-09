@@ -28,8 +28,24 @@ function openLessonRanking(format, items) {
   const list = element("ol","rankedLessons");
   for (const item of ranked) {
     const row = element("li");
-    const link = watchTitle(item);
-    row.append(link,element("small","",item.channel + " · 조회수 " + item.views.toLocaleString("ko-KR") + "회"));
+    const entry = element("div","rankEntry");
+    const preview = element("div","rankPreview");
+    const cover = watchLink(item,"cover");
+    const img = element("img");
+    img.alt = ""; img.loading = "lazy"; img.src = thumbnail(item.id);
+    img.onerror = () => {
+      img.onerror = null;
+      img.src = "thumbs/hero-carom.webp";
+    };
+    cover.append(img);
+    preview.append(cover,saveButton(item));
+    const details = element("div","rankDetails");
+    const tags = unique([...item.shots,...item.topics]);
+    details.append(watchTitle(item),
+      element("div","rankTags",tags.length ? tags.map(tag => "#"+tag).join(" ") : "등록된 태그 없음"),
+      element("small","",item.channel + " · 조회수 " + item.views.toLocaleString("ko-KR") + "회"));
+    entry.append(preview,details);
+    row.append(entry);
     list.append(row);
   }
   $("toolsBody").replaceChildren(element("p","",ranked.length ? "전체 채널에서 확인된 조회수 기준 · " + ranked.length + "편" : "조회수가 확인된 영상이 없습니다."),list);

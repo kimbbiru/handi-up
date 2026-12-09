@@ -223,6 +223,22 @@ function watchLink(item,className) {
   return link;
 }
 const phoneLessons = matchMedia("(max-width: 600px)");
+function updateSaveButton(control) {
+  const kept = saved.has(control.dataset.videoId);
+  control.textContent = kept ? "★" : "☆";
+  control.title = kept ? "연습함에서 빼기" : "연습함에 담기";
+  control.setAttribute("aria-label",control.dataset.videoTitle + " · " + control.title);
+  control.setAttribute("aria-pressed",String(kept));
+}
+
+function saveButton(item) {
+  const control = button("","save",() => bookmark(item));
+  control.dataset.videoId = item.id;
+  control.dataset.videoTitle = item.title;
+  updateSaveButton(control);
+  return control;
+}
+
 function card(item) {
   const node = element("article","card");
   node.dataset.id = item.id;
@@ -230,10 +246,7 @@ function card(item) {
   const img = element("img"); img.alt = ""; img.loading = "lazy"; img.src = thumbnail(item.id);
   img.onerror = () => { img.hidden = true; };
   cover.append(img,element("span","duration",duration(item.seconds)));
-  const kept = saved.has(item.id);
-  const save = button(kept ? "★" : "☆","save",() => bookmark(item),kept);
-  save.title = kept ? "연습함에서 빼기" : "연습함에 담기";
-  save.setAttribute("aria-label",item.title + " · " + save.title);
+  const save = saveButton(item);
   const info = element("div","info");
   const heading = element("h3");
   heading.append(watchTitle(item));
@@ -336,6 +349,9 @@ function channelShelf(name, videos, position, subscriber) {
 const rowObserver = new ResizeObserver(entries=>entries.forEach(({target})=>target.updateControls?.()));
 let lastLayout = "";
 function render() {
+  if ($("lessonDialog").open) {
+    $("toolsBody").querySelectorAll(".rankedLessons .save").forEach(updateSaveButton);
+  }
   const route = page();
   const library = route === "saved"
     ? [...lessons.filter(item=>saved.has(item.id)), ...savedCopies.values()].sort(compareLessons)
@@ -752,10 +768,9 @@ function arrangeLessonTools() {
   const panel = $("filterPanel");
   if (phoneLessons.matches) {
     $("shelfTitle").after($("formats"));
-    panel.querySelector(".filterBody").append($("count"),$("sync"));
+    panel.querySelector(".filterBody").append($("sync"));
   } else {
     panel.before($("formats"));
-    document.querySelector(".listTop").prepend($("count"));
     $("library").before($("sync"));
   }
   panel.querySelector("summary").textContent = phoneLessons.matches ? "필터 · 수집 기록" : "채널 · 연도 · 태그 필터";
