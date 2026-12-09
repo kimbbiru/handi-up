@@ -35,6 +35,7 @@ const eventSources = [
  ["지역·생활체육","서울특별시당구연맹","서울 대회 게시판","http://www.seoulbf.or.kr/bbs/board.php?bo_table=info_game"],
  ["지역·생활체육","경기도당구연맹","경기 시·군 대회 공지 및 접수","https://www.gbpa.or.kr/gbpa/competition_list.php"],
  ["지역·생활체육","전국 시·도 당구연맹","지역별 연맹 안내","https://www.k-billiards.or.kr/html/show/league"],
+ ["당구장·커뮤니티","당구맵","전국 대회 일정·참가 요강","https://www.dangumap.com/대회/"],
  ["당구장·커뮤니티","대대당구","핸디별 구장 대회 · 신청","https://xn--2e0b78huaa.com/competitions/list"],
  ["당구장·커뮤니티","동호인 대회 공고 게시판","공개 모집·접수 안내","https://cafe.naver.com/f-e/cafes/24485008/menus/265?viewType=L"],
  ["당구장·커뮤니티","당구대회 모아","지역별 대회 포스터와 요강","https://www.billiardmoa.com/"],
@@ -105,7 +106,7 @@ function refreshScheduleIfDue(){
  document.head.append(script);
 }
 function registration(e,today,now=Date.now()){
- if(e.cancelledBy)return "대회 취소";
+ if(e.cancelledBy||e.cancellationUrl)return "대회 취소";
  if(e.end<today || (e.entryUntil && e.entryUntil<today) || Date.parse(e.entryDeadline)<=now || e.entryState==="closed")return "접수 마감";
  if(Date.parse(e.entryFrom)>now || e.entryState==="upcoming")return "접수 예정";
  if(!["open","waitlist"].includes(e.entryState))return "접수 여부 미확인";
@@ -128,7 +129,7 @@ function eventPinKey(e){
  return eventPinPrefix+(dedicated?e.url:e.name.normalize("NFKC").replace(/\s+/g,"")+"|"+e.start);
 }
 function pinSnapshot(e){
- return {name:e.name,start:e.start,end:e.end,place:e.place,url:e.url,eligibility:e.eligibility,fee:e.fee,entryUntil:e.entryUntil,entryDeadline:e.entryDeadline,entryState:e.entryState,cancelledBy:e.cancelledBy};
+ return {name:e.name,start:e.start,end:e.end,place:e.place,url:e.url,eligibility:e.eligibility,fee:e.fee,entryUntil:e.entryUntil,entryDeadline:e.entryDeadline,entryState:e.entryState,cancelledBy:e.cancelledBy,cancellationUrl:e.cancellationUrl};
 }
 function eventPinKeys(e) {
  return [...new Set([eventPinKey(e), ...[e.noticePinId,...(e.pinAliases||[])].filter(Boolean).map(id=>eventPinPrefix+id)])];
@@ -278,7 +279,7 @@ function scheduleEvents(data){
  const key=e=>scheduleText(e.name).normalize("NFKC").replace(/\s+/g,"")+":"+e.start+":"+e.end;
  const calendar=data.calendar||{};
  for(const [source,feed] of Object.entries(calendar)){
-  if(source==="대한체육회"||source==="파두스"||source==="경기도당구연맹")continue;
+  if(source==="당구맵"||source==="대한체육회"||source==="파두스"||source==="경기도당구연맹")continue;
   for(const item of feed.items)events.set(key(item),{...item,entryChecked:feed.checked});
  }
  const regional=calendar["경기도당구연맹"];
@@ -332,9 +333,36 @@ function scheduleEvents(data){
    }
   }
  }
+ for(const item of calendar["당구맵"]?.items||[]){
+  const id=key(item);
+  const matches=item.matchedUrls?.length ? [...events.values()].filter(e=>e.start===item.start &&
+   [e.url,e.noticeUrl,e.regionalRules].some(url=>item.matchedUrls.includes(url))) : [];
+  const existing=matches.length===1?matches[0]:events.get(id);
+  if(!existing){
+   events.set(id,{...item,mapUrl:item.url,groups:noticeGroups(item)});
+   continue;
+  }
+  existing.mapUrl=item.url;
+  if(item.eligibility && /공고 제목 기준|세부 조건 원문 확인/.test(existing.eligibility||"") &&
+     !item.eligibility.startsWith("공고 제목 기준")){
+   existing.eligibility=item.eligibility;
+  }
+  if(item.fee && /기준 미표기/.test(existing.fee||"") && /팀당|1인|인당/.test(item.fee)){
+   existing.fee=item.fee;
+  }
+  for(const field of ["region","place","eligibility","fee","posterUrl","originalNoticeUrl","smsEntryGuide","rulesUrl","cancellationUrl"]){
+   if(!existing[field] && item[field])existing[field]=item[field];
+  }
+  if(!existing.entryUntil && item.entryUntil && !existing.entryDivision && !existing.regionalCutoff){
+   existing.entryUntil=item.entryUntil;
+   existing.entryDeadline=item.entryDeadline;
+   existing.deadlineSource=item.deadlineSource;
+  }
+ }
  return [...events.values()].map(displayEvent);
 }
 function entryInfo(e,today){
+ if(e.cancellationUrl && !e.cancelledBy)return sourceLink("대회 취소 안내 ↗",e.cancellationUrl,"entryLink");
  if(e.cancelledBy)return sourceLink("주최 측 취소 공지 ↗","https://cafe.naver.com/pardus/"+e.cancelledBy,"entryLink");
  const state=registration(e,today),closed=state==="접수 마감";
  if(e.entryUrl){
@@ -352,7 +380,7 @@ function separateRegionalCutoff(e){
  return c && (c.entryUntil!==e.entryUntil || c.entryDeadline!==e.entryDeadline) ? c : null;
 }
 function deadlineOn(e,day){
- return !e.cancelledBy && (e.entryUntil===day || separateRegionalCutoff(e)?.entryUntil===day);
+ return !e.cancelledBy && !e.cancellationUrl && (e.entryUntil===day || separateRegionalCutoff(e)?.entryUntil===day);
 }
 function entryFacts(event){
  const facts=element("dl","entryFacts");
@@ -380,8 +408,16 @@ function entryFacts(event){
   facts.append(element("dt","","마감일 확인"),element("dd","","미확인 · "+stamp+" 확인 시도"));
  }
  if(event.rulesUrl){
-  const link=element("dd");link.append(sourceLink("일정·접수 요강 ↗",event.rulesUrl));
+  const link=element("dd");link.append(sourceLink(event.rulesUrl===event.mapUrl?"당구맵 대회 요강 ↗":"일정·접수 요강 ↗",event.rulesUrl));
   facts.append(element("dt","","대회 요강"),link);
+ }
+ if(event.mapUrl && event.mapUrl!==event.rulesUrl){
+  const link=element("dd");link.append(sourceLink("당구맵 대회 정보 ↗",event.mapUrl));
+  facts.append(element("dt","","대회 정보"),link);
+ }
+ if(event.originalNoticeUrl && event.originalNoticeUrl!==event.noticeUrl){
+  const link=element("dd");link.append(sourceLink("주최 측 공고 원문 ↗",event.originalNoticeUrl));
+  facts.append(element("dt","","공고 원문"),link);
  }
  if(event.regionalRules && event.regionalRules!==event.rulesUrl){
   const link=element("dd");link.append(sourceLink("경기도당구연맹 접수 요강 ↗",event.regionalRules));
@@ -479,9 +515,9 @@ function dayDetails(events,day,today){
   const card=element("article","dayCard");
   const venue=element("p","dayVenue","장소 · "+(e.place||"주최처 공지 확인"));
   const labels=element("div","dateKinds");
-  if(e.start<=day && day<=e.end)labels.append(element("span","eventTally",e.cancelledBy?"취소":"개최"));
+  if(e.start<=day && day<=e.end)labels.append(element("span","eventTally",(e.cancelledBy||e.cancellationUrl)?"취소":"개최"));
   if(deadlineOn(e,day))labels.append(element("span","deadlineTally","신청 마감"));
-  card.append(labels,element("small","",scheduleGroupLabels(e)),element("h4","",e.name),venue,element("p","dayRange",(e.cancelledBy?"취소된 일정 ":"개최 ")+e.start+(e.start===e.end?"":" ~ "+e.end)),element("p","entryNote",deadlineText(e)+" · "+registration(e,today)));
+  card.append(labels,element("small","",scheduleGroupLabels(e)),element("h4","",e.name),venue,element("p","dayRange",((e.cancelledBy||e.cancellationUrl)?"취소된 일정 ":"개최 ")+e.start+(e.start===e.end?"":" ~ "+e.end)),element("p","entryNote",deadlineText(e)+" · "+registration(e,today)));
   const actions=element("div","dayActions");
   actions.append(entryInfo(e,today),sourceLink("대회 공지 ↗",e.url),pinButton(e));
   card.append(entryFacts(e),actions);wrap.append(card);
@@ -524,8 +560,8 @@ function monthCalendar(container,events,today,posts=null,eventsByPost=null){
    if(matchMedia("(max-width:760px)").matches)container.querySelector(".dayDetails").scrollIntoView({block:"nearest"});
   },key===day);
   cell.dataset.date=key;
-  const held=items.filter(e=>!e.cancelledBy && e.start<=key && key<=e.end).length;
-  const cancelled=items.filter(e=>e.cancelledBy).length;
+  const held=items.filter(e=>!e.cancelledBy && !e.cancellationUrl && e.start<=key && key<=e.end).length;
+  const cancelled=items.filter(e=>e.cancelledBy||e.cancellationUrl).length;
   const deadlines=items.filter(e=>deadlineOn(e,key)).length;
   cell.setAttribute("aria-label",posts?key+" · 공고 게시 "+items.length+"건":key+" · 개최 "+held+"건 · 신청 마감 "+deadlines+"건"+(cancelled?" · 취소 "+cancelled+"건":""));
   if(key===today)cell.setAttribute("aria-current","date");
@@ -551,7 +587,7 @@ function boardPostRow(post,eventsByPost){
  row.append(element("small","subtle",(post.pinned?"고정 공지 · ":"")+"게시 "+post.posted+" "),
   sourceLink(post.name+" ↗","https://cafe.naver.com/pardus/"+post.postId));
  for(const event of eventsByPost.get(post.postId)||[]){
-  const jump=button((event.cancelledBy?"취소 일정 ":"경기 일정 ")+event.start,"chip",()=>{
+  const jump=button(((event.cancelledBy||event.cancellationUrl)?"취소 일정 ":"경기 일정 ")+event.start,"chip",()=>{
    Object.assign(infoState,{schedule:"전체",scheduleMode:"달력",day:event.start,openOnly:false,region:"",purpose:"전체"});
    showBriefing("schedule");
    $("briefContent").querySelector(".dayDetails")?.scrollIntoView({block:"nearest"});
@@ -670,7 +706,7 @@ function scheduleView(data,out){
     jump.setAttribute("aria-label",e.name+" · "+date+" "+label+" 달력");
     actions.append(jump);
    }
-   row.append(element("time","",(e.cancelledBy?"취소된 일정 ":"개최 ")+e.start+(e.start!==e.end?" ~ "+e.end:"")),info,actions);list.append(row);
+   row.append(element("time","",((e.cancelledBy||e.cancellationUrl)?"취소된 일정 ":"개최 ")+e.start+(e.start!==e.end?" ~ "+e.end:"")),info,actions);list.append(row);
   }
   if(!selected.length)list.append(element("p","subtle",infoState.openOnly?"현재 조건에서 접수 중으로 확인된 대회가 없습니다.":"조건에 맞는 일정이 없습니다. 아래 주최처에서 추가 공지를 확인할 수 있습니다."));
  }

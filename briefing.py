@@ -16,6 +16,7 @@ from urllib.parse import urljoin, urlsplit
 from urllib.request import Request, urlopen
 from xml.etree import ElementTree
 from pardus_posters import PosterReader, public_image
+import dangumap
 from tournament_notices import add_title_handicap, refresh_notices, link_calendar_sources
 
 ROOT = Path(__file__).resolve().parent
@@ -736,6 +737,16 @@ def gyeonggi_notice(html,url=GYEONGGI_NOTICE,listed_title="",listed_status=""):
     return [row,club]
 
 
+def dangumap_calendar(now, previous):
+    feed = dangumap.collect(now, previous)
+    for row in feed["items"]:
+        place = row.get("place", "")
+        region = region_name(place.partition(" · ")[2]) or region_name(place)
+        if region:
+            row["region"] = region
+    return feed
+
+
 def calendar(key,now):
     if key in ("PBA","LPBA"):
         rows = tour(key)
@@ -810,6 +821,7 @@ def main(retry_failed=False):
     tasks = [("ranks",k,ranking,(k,v,now)) for k,v in RANKS.items()]
     tasks += [("news",k,articles,(k,v,now,data["news"].get(k,{}))) for k,v in PUBLISHERS.items()]
     data.setdefault("calendar",{})
+    tasks.append(("calendar","당구맵",dangumap_calendar,(now,data["calendar"].get("당구맵",{}))))
     tasks.append(("calendar","파두스",pardus,(now,data["calendar"].get("파두스",{}))))
     tasks.append(("calendar","대한체육회",entry_calendar,(now,data["calendar"].get("대한체육회",{}))))
     tasks.append(("calendar","경기도당구연맹",gyeonggi_calendar,(now,data["calendar"].get("경기도당구연맹",{}))))
@@ -835,6 +847,7 @@ def main(retry_failed=False):
                 if k not in failures: failures.append(k)
                 print("Keeping last data:",k,error)
     link_calendar_sources(data["calendar"])
+    dangumap.link_editions(data["calendar"])
     tmp = FILE.with_suffix(".tmp")
     tmp.write_text(PREFIX+json.dumps(data,ensure_ascii=False,separators=(",",":"))+";\n",encoding="utf-8")
     tmp.replace(FILE)

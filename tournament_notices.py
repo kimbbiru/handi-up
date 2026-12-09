@@ -537,7 +537,7 @@ def merge_editions(checked, rows, old_by_id):
 
 def link_calendar_sources(calendar):
     """Link a community announcement to one specific edition in the structured calendars."""
-    official = [r for name, feed in calendar.items() if name != "파두스" for r in feed.get("items", [])]
+    official = [r for name, feed in calendar.items() if name not in {"파두스", "당구맵"} for r in feed.get("items", [])]
     for row in calendar.get("파두스", {}).get("items", []):
         row.pop("calendarMatch", None)
         matches = [other for other in official if row["start"] == other["start"]
