@@ -505,6 +505,8 @@ def merge_editions(checked, rows, old_by_id):
         for key in ("start", "end", "place", "region", "rulesUrl", "entryUntil", "entryDeadline",
                     "team", "individual", "women", "eligibility", "fee", "entryUrl", "deadlineSource", "smsEntryGuide",
                     "posterUrl", "posterId", "posterOrganizer", "posterOperator"):
+            if key == "entryUrl" and keep.get("entryState") == "closed" and row.get("entryState") == "open":
+                continue
             if row.get(key) and not keep.get(key):
                 if key not in ("entryDeadline","deadlineSource") or keep.get("entryUntil") == row.get("entryUntil"):
                     keep[key] = row[key]

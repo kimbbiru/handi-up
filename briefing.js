@@ -522,6 +522,38 @@ function matchesScheduleSearch(event,terms){
  const text=[event.name,event.place,event.region,regionAliases[event.region]].filter(Boolean).join(" ").normalize("NFKC").toLowerCase();
  return terms.every(term=>text.includes(term));
 }
+function pardusBoard(posts) {
+ const panel=element("details","directory pardusBoard");
+ panel.append(element("summary","","파두스 대회 게시판 · "+posts.length.toLocaleString("ko-KR")+"건"));
+ const search=element("input");
+ search.type="search";search.placeholder="공고 제목·글 번호 검색";
+ search.setAttribute("aria-label","파두스 공고 제목·글 번호 검색");
+ const list=element("div","boardResults"), status=element("small","subtle");
+ status.setAttribute("role","status");
+ let limit=50;
+ const more=button("공고 더 보기","chip",()=>{limit+=50;display();});
+ function display(){
+  const words=search.value.trim().normalize("NFKC").toLowerCase().split(/\s+/);
+  const matches=posts.filter(post=>{
+   const title=(post.name+" "+post.postId).normalize("NFKC").toLowerCase();
+   return words.every(word=>title.includes(word));
+  });
+  const shown=matches.slice(0,limit);
+  list.replaceChildren(...shown.map(post=>{
+   const row=element("p","noticeSources");
+   row.append(element("small","subtle",(post.pinned?"고정 공지 · ":"")+"게시 "+post.posted),
+    sourceLink(post.name+" ↗","https://cafe.naver.com/pardus/"+post.postId));
+   return row;
+  }));
+  status.textContent=matches.length?shown.length+" / "+matches.length+"건":"일치하는 공고가 없습니다.";
+  more.hidden=shown.length>=matches.length;
+ }
+ search.oninput=()=>{limit=50;display();};
+ panel.ontoggle=()=>{if(panel.open)display();};
+ panel.append(element("p","subtle","최근 90일 게시글과 고정 대회 공지"),search,list,status,more);
+ return panel;
+}
+
 function scheduleView(data,out){
  refreshScheduleIfDue();
  const categories=["전체",...scheduleCategories];
@@ -537,6 +569,8 @@ function scheduleView(data,out){
   showBriefing("schedule");
  },infoState.openOnly);
  const switches=element("div","scheduleSwitches");switches.append(modes,openToggle);out.append(switches);
+ const boardPosts=data.calendar?.["파두스"]?.boardPosts;
+ if(boardPosts?.length)out.append(pardusBoard(boardPosts));
  const isCalendar=infoState.scheduleMode==="달력",form=element("div","eventFilters");
  for(const [label,field,values] of [["목적","purpose",["전체","관람","선수 출전","동호인 참가"]],["기간","period",["진행·예정","지난 대회","전체"]]]){
   if((isCalendar || infoState.openOnly) && field==="period")continue;

@@ -283,10 +283,15 @@ def clubs():
 ENTRY_BOARD = "https://result.sports.or.kr/BI/INF101.do"
 
 PARDUS_API = "https://apis.naver.com/cafe-web/cafe-boardlist-api/v1/cafes/24485008/menus/265/articles"
-PARDUS_DATE = re.compile(r'(?<!\d)(?:(\d{4}|\d{2})\s*년\s*)?(\d{1,2})\s*월\s*(\d{1,2})\s*일')
+PARDUS_DATE = re.compile(
+    r'(?<!\d)(?:(\d{4}|\d{2})\s*년\s*)?(\d{1,2})\s*월\s*(\d{1,2})\s*일'
+    r'|\((\d{1,2})/(\d{1,2})\)\s*([월화수목금토일])요일'
+)
 
 def pardus_date(match,posted):
-    year,month,day=match.groups()
+    year,month,day,slash_month,slash_day,weekday=match.groups()
+    if weekday:
+        month,day=slash_month,slash_day
     # A December post often announces January of the next year.
     choices=[2000+int(year) if len(year)==2 else int(year)] if year else range(posted.year-1,posted.year+2)
     valid=[]
@@ -296,7 +301,9 @@ def pardus_date(match,posted):
         except ValueError:
             continue
     if valid:
-        return min(valid,key=lambda date:abs((date-posted).days)).isoformat()
+        nearest = min(valid,key=lambda date:abs((date-posted).days))
+        if not weekday or "월화수목금토일"[nearest.weekday()] == weekday:
+            return nearest.isoformat()
 
 POSTER_HOST_FIELDS = ("posterOrganizer", "posterOperator")
 
@@ -335,6 +342,85 @@ def apply_reviewed_editions(feed):
         feed["notices"] = [n for n in feed["notices"] if n not in notices]
     return feed
 
+PARDUS_NOTICES = PARDUS_API.split("/menus/")[0] + "/notices/menus/265"
+PARDUS_WINDOW_DAYS = 90
+
+
+def pardus_listing(url):
+    rows = json.loads(read(url)).get("result", {}).get("articleList")
+    if not isinstance(rows, list):
+        raise ValueError("공고 목록 형식 변경")
+    return rows
+
+
+def board_subject(title):
+    title = re.sub(r"010[- .]?\d{4}[- .]?\d{4}", "", plain(title)).strip()
+    if re.search(r"포켓볼|스누커", title):
+        return ""
+    return title if re.search(r"대회|스카치|시합|갠빼이|개인전|단체전|챌린지|첼린지|\d+\s*(?:점\s*)?이하|[0-9]+강|대진표|잔여\s*(?:석|자리)|추가\s*접수", title) else ""
+
+
+def pardus_board(today, previous, load=pardus_listing):
+    zone = timezone(timedelta(hours=9))
+    cutoff = (today - timedelta(days=PARDUS_WINDOW_DAYS - 1)).isoformat()
+    posts, candidates = {}, {}
+    ok = True
+    known = {aid for row in previous.get("items", []) for aid in [row["postId"], *row.get("repostIds", [])]}
+    def accept(item, pinned, page):
+        aid = item.get("articleId")
+        if not isinstance(aid, int) or item.get("menuId") != 265 or item.get("blindArticle") or not item.get("writeDateTimestamp"):
+            return
+        posted = datetime.fromtimestamp(item["writeDateTimestamp"]/1000, zone).date()
+        if not pinned and posted.isoformat() < cutoff:
+            return
+        title = board_subject(item.get("subject", ""))
+        if not title:
+            return
+        if aid in posts:
+            return
+        post = {"postId": aid, "name": title, "posted": posted.isoformat()}
+        if pinned:
+            post["pinned"] = True
+        posts[aid] = post
+        if re.search(r"대진표|대회\s*결과|회원\s*모집", title):
+            return
+        if pinned or page <= 2 or (aid not in known and any(
+                (pardus_date(m, posted) or "") >= today.isoformat() for m in PARDUS_DATE.finditer(title))):
+            candidates[aid] = {**item, "subject": title}
+
+    try:
+        for row in load(PARDUS_NOTICES):
+            accept(row.get("item", {}), True, 0)
+    except (OSError, ValueError):
+        ok = False
+    last_oldest = None
+    try:
+        for page in count(1):
+            listing = load(f"{PARDUS_API}?page={page}&pageSize=50&sortBy=LATEST&viewType=L")
+            times = []
+            for row in listing:
+                if row.get("type") != "ARTICLE":
+                    continue
+                item = row.get("item", {})
+                if item.get("writeDateTimestamp"):
+                    times.append(item["writeDateTimestamp"])
+                accept(item, False, page)
+            if len(listing) < 50:
+                break
+            if not times or (last_oldest is not None and min(times) >= last_oldest):
+                raise ValueError("게시판 페이지가 진행되지 않음")
+            last_oldest = min(times)
+            if datetime.fromtimestamp(last_oldest/1000, zone).date().isoformat() < cutoff:
+                break
+    except (OSError, ValueError):
+        ok = False
+    if not ok:
+        for post in previous.get("boardPosts", []):
+            if post.get("pinned") or post["posted"] >= cutoff:
+                posts.setdefault(post["postId"], post)
+    return sorted(posts.values(), key=lambda r: (bool(r.get("pinned")), r["postId"]), reverse=True), list(candidates.values()), ok
+
+
 def pardus(now,previous):
     today=datetime.fromisoformat(now).date()
     zone=timezone(timedelta(hours=9))
@@ -344,115 +430,99 @@ def pardus(now,previous):
     posters=PosterReader()
     prior_images={r["posterUrl"]:r for r in previous.get("items",[]) if r.get("posterId") and r.get("posterUrl")}
     last_id=previous.get("latestPostId") or max((r["postId"] for r in previous.get("items",[])),default=0)
-    listing_ok=True
-    for page in count(1):
-        try:
-            payload=json.loads(read(f"{PARDUS_API}?page={page}&pageSize=50&sortBy=LATEST&viewType=L"))
-            listing=payload.get("result",{}).get("articleList")
-            if not isinstance(listing,list): raise ValueError("공고 목록 형식 변경")
-        except (OSError, ValueError):
-            if not previous:raise
-            listing_ok=False
-            break
-        before_page=len(seen_posts)
-        for wrapper in listing:
-            item=wrapper.get("item",{})
-            aid=item.get("articleId")
-            if wrapper.get("type")!="ARTICLE" or not isinstance(aid,int) or item.get("menuId")!=265 or item.get("blindArticle"): continue
-            title=plain(item.get("subject",""))
-            seen_posts.add(aid)
-            if not title or not item.get("writeDateTimestamp") or re.search(r'포켓볼|스누커|대진표|대회\s*결과|회원\s*모집|010[-\s]?\d{4}',title): continue
-            if not re.search(r'대회|스카치|시합|갠빼이|개인전|단체전|챌린지|첼린지|점\s*이하|[0-9]+강',title): continue
-            url=f"https://cafe.naver.com/pardus/{aid}"
-            posted=datetime.fromtimestamp(item["writeDateTimestamp"]/1000,zone).date()
-            image=item.get("representImage")
-            if not isinstance(image,str) or not public_image(image): image=""
-            facts=posters.read(image,posted)
-            cached_image=prior_images.get(image) if image and (image,posted.isoformat()) not in posters.urls else None
-            if cached_image:
-                facts={k:cached_image[k] for k in ("start","end","place","fee","region","entryUntil","entryDeadline","eligibility","entryFrom",*POSTER_HOST_FIELDS) if k in cached_image}
-                if cached_image.get("deadlineSource") != image:
-                    facts.pop("entryUntil", None)
-                    facts.pop("entryDeadline", None)
-                for group in ("individual","team","women"):
-                    for bound,score in cached_image.get(group,{}).items():facts[group+bound.title()]=score
-            held=[];deadline=None
-            for m in PARDUS_DATE.finditer(title):
-                date=pardus_date(m,posted)
-                if not date: continue
-                before=title[max(0,m.start()-18):m.start()]
-                after=title[m.end():m.end()+18]
-                if re.search(r'대진표|추첨|발표|환불|입금',before) or re.match(r'\s*(?:까지\s*)?(?:대진표|추첨|발표|환불)',after):
-                    continue
-                if re.search(r'(?:접수|신청)\s*(?:마감일?|기한)\s*[:：(~까지]*\s*$',before) or re.match(r'\s*(?:까지\s*(?:추가\s*)?(?:접수|신청)|(?:신청|접수)\s*마감)',after):
-                    deadline=date
-                elif re.search(r'접수|신청',before) or re.match(r'\s*까지',after):
-                    continue
-                else: held.append(date)
-            token=re.sub(r'[\W_]+','',title).lower()
-            conflict=bool(held and facts.get("start") and facts["start"] not in held)
-            if conflict: facts={}
-            if not held and facts.get("start"): held.append(facts["start"])
-            if len(held)!=1 or (re.search(r'\d\s*일\s*[~～–-]\s*\d',title) and not facts.get("end")):
-                notice=dict(name=title,url=url,posted=posted.isoformat(),_summary=plain(item.get("summary") or ""))
-                if deadline:notice["entryUntil"]=deadline
-                notice.update({k:facts[k] for k in POSTER_HOST_FIELDS if k in facts})
-                if image: notice["posterUrl"]=image
-                notices[aid]=notice
+    board_posts, candidates, listing_ok = pardus_board(today, previous)
+    for item in candidates:
+        aid = item["articleId"]
+        title = item["subject"]
+        seen_posts.add(aid)
+        url=f"https://cafe.naver.com/pardus/{aid}"
+        posted=datetime.fromtimestamp(item["writeDateTimestamp"]/1000,zone).date()
+        image=item.get("representImage")
+        if not isinstance(image,str) or not public_image(image): image=""
+        facts=posters.read(image,posted)
+        cached_image=prior_images.get(image) if image and (image,posted.isoformat()) not in posters.urls else None
+        if cached_image:
+            facts={k:cached_image[k] for k in ("start","end","place","fee","region","entryUntil","entryDeadline","eligibility","entryFrom",*POSTER_HOST_FIELDS) if k in cached_image}
+            if cached_image.get("deadlineSource") != image:
+                facts.pop("entryUntil", None)
+                facts.pop("entryDeadline", None)
+            for group in ("individual","team","women"):
+                for bound,score in cached_image.get(group,{}).items():facts[group+bound.title()]=score
+        held=[];deadline=None
+        for m in PARDUS_DATE.finditer(title):
+            date=pardus_date(m,posted)
+            if not date: continue
+            before=title[max(0,m.start()-18):m.start()]
+            after=title[m.end():m.end()+18]
+            if re.search(r'대진표|추첨|발표|환불|입금',before) or re.match(r'\s*(?:까지\s*)?(?:대진표|추첨|발표|환불)',after):
                 continue
-            day=held[0]
-            venue=re.search(r'([가-힣A-Za-z0-9]+\s*(?:캐롬클럽|당구클럽|당구카페|빌리어드클럽|빌리어드|당구장))',title)
-            cap=re.search(r'(\d+)\s*(?:점\s*(?:이하|K)|이하|언더)',title,re.I)
-            signature=token
-            anchor=venue or re.search(r'([A-Za-z]{2,}배|까리뇨|오대산|평창\s*김치배)',title)
-            if anchor and cap:
-                series=re.sub(r'\s+','',anchor[1]).lower()
-                if "김치배" in token and ("오대산" in token or "평창" in token): series="평창오대산김치배"
-                discipline=re.search(r'스카치|[2-4]인팀|[2-4]인\s*챌린지|갠빼이|단체전',title.replace("겐빼이","갠빼이"))
-                signature="|".join((series,cap[1],discipline[0] if discipline else ""))
-            key="pardus|"+day+"|"+signature
-            row=event(title,day,facts.get("end",day),venue[1] if venue else "",url,[])
-            row.update(stableId=key,postId=aid,posted=posted.isoformat(),_summary=plain(item.get("summary") or ""))
-            area=re.search(r'(?<![가-힣])(서울|부산|인천|대구|대전|울산|세종|경기도|강원도|충북|충남|전북|전남|경북|경남|제주)(?:특별시|광역시|도)?(?=[\s)·]|$)',title)
-            if area: row["region"]=region_name(area[1])
-            city=re.search(r'(의정부|김포|하남|부천|용인|천안|동대문구|도봉구)',title)
-            if city and "region" not in row:
-                row["region"]={"천안":"충남","동대문구":"서울","도봉구":"서울"}.get(city[1],"경기")
-            if deadline: row.update(entryUntil=deadline,deadlineSource=url)
-            if re.search(r'마감\s*(?:되었|됐|완료)|(?:접수|신청)\s*마감\s*$',title): row["entryState"]="closed"
-            elif re.search(r'잔여\s*(?:자리|석)?\s*[1-9]\d*\s*(?:자리|팀|명|석)|잔여석\s*있습니다|신청을\s*더\s*받겠습니다',title):
-                row.update(entryState="open",entryUrl=url,
-                           entryChecked=datetime.fromtimestamp(item["writeDateTimestamp"]/1000,zone).isoformat(timespec="seconds"))
-            if cap and re.search(r'개인전',title):
-                row.update(individual={"max":int(cap[1])},eligibility="개인 핸디 "+cap[1]+"점 이하 · 세부 조건 원문 확인")
-            fee=re.search(r'참가비\s*[:：]?\s*(팀당|1인당|인당)?\s*(\d[\d,]*)\s*(만원|만|원)',title)
-            if fee:
-                amount=int(fee[2].replace(",",""))*(10000 if fee[3].startswith("만") else 1)
-                row["fee"]=f"{amount:,}원"+(" ("+fee[1]+")" if fee[1] else "")
-            if image: row["posterUrl"]=image
-            if conflict:row["posterNote"]="포스터와 게시글의 개최일이 달라 게시글 날짜로 표시"
-            if facts:
-                for field in ("place","fee","region","entryUntil",*POSTER_HOST_FIELDS):
-                    if facts.get(field) and not (field in ("fee","entryUntil") and row.get(field)):row[field]=facts[field]
-                if facts.get("entryUntil") and not deadline:
-                    row["deadlineSource"] = image
-                if facts.get("entryDeadline") and facts.get("entryUntil")==row.get("entryUntil"):
-                    row["entryDeadline"]=facts["entryDeadline"]
-                if facts.get("entryFrom"):row["entryFrom"]=facts["entryFrom"]
-                conditions=[]
-                for group,label in (("individual","개인"),("women","여성"),("team","팀 합산")):
-                    bounds=dict(row.get(group,{}))
-                    for bound,word in (("min","이상"),("max","이하")):
-                        score=facts.get(group+bound.title())
-                        if score and bound not in bounds:bounds[bound]=score
-                        if bound in bounds:conditions.append(f"{label} {bounds[bound]}점 {word}")
-                    if bounds:row[group]=bounds
-                if facts.get("eligibility") or conditions:row["eligibility"]=facts.get("eligibility") or " · ".join(conditions)
-                row["posterNote"]="이전에 확인한 공개 포스터" if cached_image else "공개 포스터 반영"
-                row["posterId"]=cached_image["posterId"] if cached_image else posters.digests[image]
-            dated[aid]=row
-        if len(listing)<50 or len(seen_posts)==before_page or (page>=2 and (not last_id or min(seen_posts)<=last_id)):
-            break
+            if re.search(r'(?:접수|신청)\s*(?:마감일?|기한)\s*[:：(~까지]*\s*$',before) or re.match(r'\s*(?:까지\s*(?:추가\s*)?(?:접수|신청)|(?:신청|접수)\s*마감)',after):
+                deadline=date
+            elif re.search(r'접수|신청',before) or re.match(r'\s*까지',after):
+                continue
+            else: held.append(date)
+        token=re.sub(r'[\W_]+','',title).lower()
+        conflict=bool(held and facts.get("start") and facts["start"] not in held)
+        if conflict: facts={}
+        if not held and facts.get("start"): held.append(facts["start"])
+        if len(held)!=1 or (re.search(r'\d\s*일\s*[~～–-]\s*\d',title) and not facts.get("end")):
+            notice=dict(name=title,url=url,posted=posted.isoformat(),_summary=plain(item.get("summary") or ""))
+            if deadline:notice["entryUntil"]=deadline
+            notice.update({k:facts[k] for k in POSTER_HOST_FIELDS if k in facts})
+            if image: notice["posterUrl"]=image
+            notices[aid]=notice
+            continue
+        day=held[0]
+        venue=re.search(r'([가-힣A-Za-z0-9]+\s*(?:캐롬클럽|당구클럽|당구카페|빌리어드클럽|빌리어드|당구장))',title)
+        cap=re.search(r'(\d+)\s*(?:점\s*(?:이하|K)|이하|언더)',title,re.I)
+        signature=token
+        anchor=venue or re.search(r'([A-Za-z]{2,}배|까리뇨|오대산|평창\s*김치배)',title)
+        if anchor and cap:
+            series=re.sub(r'\s+','',anchor[1]).lower()
+            if "김치배" in token and ("오대산" in token or "평창" in token): series="평창오대산김치배"
+            discipline=re.search(r'스카치|[2-4]인팀|[2-4]인\s*챌린지|갠빼이|단체전',title.replace("겐빼이","갠빼이"))
+            signature="|".join((series,cap[1],discipline[0] if discipline else ""))
+        key="pardus|"+day+"|"+signature
+        row=event(title,day,facts.get("end",day),venue[1] if venue else "",url,[])
+        row.update(stableId=key,postId=aid,posted=posted.isoformat(),_summary=plain(item.get("summary") or ""))
+        area=re.search(r'(?<![가-힣])(서울|부산|인천|대구|대전|울산|세종|경기도|강원도|충북|충남|전북|전남|경북|경남|제주)(?:특별시|광역시|도)?(?=[\s)·]|$)',title)
+        if area: row["region"]=region_name(area[1])
+        city=re.search(r'(의정부|김포|하남|부천|용인|천안|동대문구|도봉구)',title)
+        if city and "region" not in row:
+            row["region"]={"천안":"충남","동대문구":"서울","도봉구":"서울"}.get(city[1],"경기")
+        if deadline: row.update(entryUntil=deadline,deadlineSource=url)
+        if re.search(r'마감\s*(?:되었|됐|완료)|(?:접수|신청)\s*마감\s*$',title): row["entryState"]="closed"
+        elif re.search(r'잔여\s*(?:자리|석)?\s*[1-9]\d*\s*(?:자리|팀|명|석)|잔여석\s*있습니다|신청을\s*더\s*받겠습니다',title):
+            row.update(entryState="open",entryUrl=url,
+                       entryChecked=datetime.fromtimestamp(item["writeDateTimestamp"]/1000,zone).isoformat(timespec="seconds"))
+        if cap and re.search(r'개인전',title):
+            row.update(individual={"max":int(cap[1])},eligibility="개인 핸디 "+cap[1]+"점 이하 · 세부 조건 원문 확인")
+        fee=re.search(r'참가비\s*[:：]?\s*(팀당|1인당|인당)?\s*(\d[\d,]*)\s*(만원|만|원)',title)
+        if fee:
+            amount=int(fee[2].replace(",",""))*(10000 if fee[3].startswith("만") else 1)
+            row["fee"]=f"{amount:,}원"+(" ("+fee[1]+")" if fee[1] else "")
+        if image: row["posterUrl"]=image
+        if conflict:row["posterNote"]="포스터와 게시글의 개최일이 달라 게시글 날짜로 표시"
+        if facts:
+            for field in ("place","fee","region","entryUntil",*POSTER_HOST_FIELDS):
+                if facts.get(field) and not (field in ("fee","entryUntil") and row.get(field)):row[field]=facts[field]
+            if facts.get("entryUntil") and not deadline:
+                row["deadlineSource"] = image
+            if facts.get("entryDeadline") and facts.get("entryUntil")==row.get("entryUntil"):
+                row["entryDeadline"]=facts["entryDeadline"]
+            if facts.get("entryFrom"):row["entryFrom"]=facts["entryFrom"]
+            conditions=[]
+            for group,label in (("individual","개인"),("women","여성"),("team","팀 합산")):
+                bounds=dict(row.get(group,{}))
+                for bound,word in (("min","이상"),("max","이하")):
+                    score=facts.get(group+bound.title())
+                    if score and bound not in bounds:bounds[bound]=score
+                    if bound in bounds:conditions.append(f"{label} {bounds[bound]}점 {word}")
+                if bounds:row[group]=bounds
+            if facts.get("eligibility") or conditions:row["eligibility"]=facts.get("eligibility") or " · ".join(conditions)
+            row["posterNote"]="이전에 확인한 공개 포스터" if cached_image else "공개 포스터 반영"
+            row["posterId"]=cached_image["posterId"] if cached_image else posters.digests[image]
+        dated[aid]=row
     for row in previous.get("items",[]):
         if row["postId"] not in seen_posts and (not listing_ok or row["end"]>=today.isoformat()):
             dated[row["postId"]]=dict(row)
@@ -460,6 +530,7 @@ def pardus(now,previous):
     result=refresh_notices(feed,previous,posters)
     for row in result["items"]:
         add_title_handicap(row)
+    result["boardPosts"] = board_posts
     result["latestPostId"]=max(seen_posts|{last_id}) if listing_ok else last_id
     reposts=sum(len(r.get("repostIds", [])) for r in result["items"])
     pending=sum(bool(r.get("deadlineCheck")) for r in result["items"]+result["notices"])
