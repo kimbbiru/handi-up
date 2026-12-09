@@ -51,22 +51,26 @@ def lesson(x, lower, upper):
     return row
 
 
+def search_result(query,page):
+    params = urlencode(dict(m="vodSearch", v="3.0", szKeyword=query, nPageNo=page, nListCnt=100, szOrder="reg_date"))
+    url = "https://sch.sooplive.com/api.php?" + params
+    for attempt in range(3):
+        try:
+            result = json.loads(broadcasts.read(url))
+            if result.get("RESULT") != 1 or not isinstance(result.get("DATA"),list):
+                raise ValueError("unexpected search response")
+            return result
+        except (OSError, ValueError, broadcasts.subprocess.SubprocessError):
+            if attempt == 2:
+                raise
+            time.sleep(2 ** attempt)
+
+
 def pages(query):
     page = 1
     seen = set()
     while True:
-        params = urlencode(dict(m="vodSearch", v="3.0", szKeyword=query, nPageNo=page, nListCnt=100, szOrder="reg_date"))
-        url = "https://sch.sooplive.com/api.php?" + params
-        for attempt in range(3):
-            try:
-                result = json.loads(broadcasts.read(url))
-                if result.get("RESULT") != 1 or not isinstance(result.get("DATA"),list):
-                    raise ValueError("unexpected search response")
-                break
-            except (OSError, ValueError, broadcasts.subprocess.SubprocessError):
-                if attempt == 2:
-                    raise
-                time.sleep(2 ** attempt)
+        result = search_result(query,page)
         rows = result["DATA"]
         ids = {str(x["title_no"]) for x in rows}
         if rows and not ids - seen:

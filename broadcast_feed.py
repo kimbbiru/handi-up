@@ -163,6 +163,12 @@ def main(mode):
     started = datetime.now(timezone.utc).isoformat(timespec="seconds")
     def collect():
         data = broadcasts.collect(mode,old,live_feed)
+        if mode == "archive":
+            from soop_replay_history import collect as channel_history
+            rows = {row["id"]:row for row in data["items"]}
+            data["soopChannels"], warnings = channel_history(old.get("soopChannels", {}), rows)
+            data["errors"].extend(warnings)
+            data["items"] = sorted(rows.values(), key=lambda r:(r["date"],r["event"],r["id"]), reverse=True)
         health = dict(old.get("health",{}))
         health.setdefault("since",started)
         health.update(checked=data["checked"], partial=bool(data["errors"]))
@@ -174,18 +180,22 @@ def main(mode):
         return data
     if mode == "archive":
         deadline = time.monotonic() + 55 * 60
+        def cursors(snapshot):
+            return {name: snapshot.get(name, {}).get("history", {}).get("token")
+                    for name in broadcasts.CHANNELS if not snapshot.get(name, {}).get("history", {}).get("done")}
         while True:
+            before = cursors(old.get("youtubeState", {}))
+            soop_before = old.get("soopChannels", {})
             data = collect()
             publish(filename, data)
             print("Replay archive:", len(data["items"]), "source warnings:", data["errors"], flush=True)
             state = data["youtubeState"]
-            def cursors(snapshot):
-                return {name: snapshot.get(name, {}).get("history", {}).get("token")
-                        for name in broadcasts.CHANNELS if not snapshot.get(name, {}).get("history", {}).get("done")}
             remaining = cursors(state)
-            if not remaining or data["errors"] or state.get("pendingDetails") or time.monotonic() >= deadline:
+            soop = data.get("soopChannels", {})
+            soop_pending = any(not channel.get("done") for channel in soop.values())
+            if (not remaining and not soop_pending) or data["errors"] or state.get("pendingDetails") or time.monotonic() >= deadline:
                 return
-            if remaining == cursors(old.get("youtubeState", {})):
+            if remaining == before and soop == soop_before:
                 return
             old = data
             live_feed = previous("broadcast-live.json")
