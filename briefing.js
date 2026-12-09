@@ -279,8 +279,9 @@ function scheduleEvents(data){
  const regional=calendar["경기도당구연맹"];
  for(const item of regional?.items||[]){
   const id=key(item),primary=events.get(id);
-  if(!primary){events.set(id,{...item,entryChecked:regional.checked});continue;}
-  const merged={...item,...primary,
+  const regionalCutoff=item.entryUntil && {entryUntil:item.entryUntil,entryDeadline:item.entryDeadline,url:item.deadlineSource||item.url};
+  if(!primary){events.set(id,{...item,regionalCutoff,entryChecked:regional.checked});continue;}
+  const merged={...item,...primary,regionalCutoff,
    entryChecked:primary.entryState?primary.entryChecked:regional.checked,
    groups:[...new Set([...primary.groups,...item.groups])],
    audiences:[...new Set([...(primary.audiences||[]),...(item.audiences||[])])],
@@ -328,6 +329,13 @@ function entryInfo(e,today){
  if(e.noticeUrl)return sourceLink("대회 접수 공고 ↗",e.noticeUrl,"entryLink");
  return element("small","subtle","개별 참가 신청 링크 미확인");
 }
+function separateRegionalCutoff(e){
+ const c=e.regionalCutoff;
+ return c && (c.entryUntil!==e.entryUntil || c.entryDeadline!==e.entryDeadline) ? c : null;
+}
+function deadlineOn(e,day){
+ return e.entryUntil===day || separateRegionalCutoff(e)?.entryUntil===day;
+}
 function entryFacts(event){
  const facts=element("dl","entryFacts");
  for(const [label,value] of [["참가 자격",event.eligibility],["참가비",event.fee]]){
@@ -339,8 +347,13 @@ function entryFacts(event){
  }
  if(event.entryUntil && /^https?:\/\//i.test(event.deadlineSource||"")){
   const source=element("dd");
-  source.append(sourceLink(event.entryUntil+" 마감 근거 보기 ↗",event.deadlineSource));
-  facts.append(element("dt","","신청 마감 근거"),source);
+  source.append(sourceLink((separateRegionalCutoff(event)?deadlineText(event):event.entryUntil)+" 마감 근거 보기 ↗",event.deadlineSource));
+  facts.append(element("dt","",separateRegionalCutoff(event) && event.entryUrl?.includes("result.sports.or.kr/")?"대한체육회 마감":"신청 마감 근거"),source);
+ }
+ const regional=separateRegionalCutoff(event);
+ if(regional){
+  const link=element("dd");link.append(sourceLink(deadlineText(regional)+" · 지역 요강 ↗",regional.url));
+  facts.append(element("dt","","경기도당구연맹 마감"),link);
  }
  if(event.entryNote)facts.append(element("dt","","접수 안내"),element("dd","",event.entryNote));
  if(!event.entryUntil && event.deadlineCheck){
@@ -448,7 +461,7 @@ function dayDetails(events,day,today){
   const venue=element("p","dayVenue","장소 · "+(e.place||"주최처 공지 확인"));
   const labels=element("div","dateKinds");
   if(e.start<=day && day<=e.end)labels.append(element("span","eventTally","개최"));
-  if(e.entryUntil===day)labels.append(element("span","deadlineTally","신청 마감"));
+  if(deadlineOn(e,day))labels.append(element("span","deadlineTally","신청 마감"));
   card.append(labels,element("small","",scheduleGroupLabels(e)),element("h4","",e.name),venue,element("p","dayRange","개최 "+e.start+(e.start===e.end?"":" ~ "+e.end)),element("p","entryNote",deadlineText(e)+" · "+registration(e,today)));
   const actions=element("div","dayActions");
   actions.append(entryInfo(e,today),sourceLink("대회 공지 ↗",e.url),pinButton(e));
@@ -465,7 +478,7 @@ function monthCalendar(container,events,today){
  const byDay=new Map();
  for(let i=1;i<=size;i++){
   const key=iso(monthDate(0,i));
-  byDay.set(key,events.filter(e=>e.entryUntil===key || (e.start<=key && key<=e.end)));
+  byDay.set(key,events.filter(e=>deadlineOn(e,key) || (e.start<=key && key<=e.end)));
  }
  function select(key,focusDay=false){
   infoState.day=key;
@@ -492,7 +505,7 @@ function monthCalendar(container,events,today){
   },key===day);
   cell.dataset.date=key;
   const held=items.filter(e=>e.start<=key && key<=e.end).length;
-  const deadlines=items.filter(e=>e.entryUntil===key).length;
+  const deadlines=items.filter(e=>deadlineOn(e,key)).length;
   cell.setAttribute("aria-label",key+" · 개최 "+held+"건 · 신청 마감 "+deadlines+"건");
   if(key===today)cell.setAttribute("aria-current","date");
   cell.append(element("span","dayNumber",String(Number(key.slice(8)))));
@@ -567,6 +580,9 @@ function scheduleView(data,out){
    const actions=element("div","dayActions");actions.append(entryInfo(e,today),pinButton(e));
    const dates=new Map([[e.start,"개최일"]]);
    if(e.entryUntil)dates.set(e.entryUntil,e.entryUntil===e.start?"개최·마감일":"마감일");
+   const regional=separateRegionalCutoff(e);
+   if(regional && regional.entryUntil!==e.entryUntil)
+    dates.set(regional.entryUntil,(dates.has(regional.entryUntil)?"개최·":"")+"지역 마감일");
    for(const [date,label] of dates){
     const jump=button(label+" 달력","chip",()=>{
      infoState.day=date;infoState.scheduleMode="달력";showBriefing("schedule");
