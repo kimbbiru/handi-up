@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'app.js'
+      - 'briefing.js'
       - 'index.html'
       - 'sw.js'
       - 'assemble-site.sh'
