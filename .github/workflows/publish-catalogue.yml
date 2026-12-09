@@ -8,6 +8,7 @@ on:
       - 'index.html'
       - 'sw.js'
       - 'assemble-site.sh'
+      - 'briefing-data.js'
       - 'archive.js'
       - 'history.js'
       - 'soop-lessons.js'

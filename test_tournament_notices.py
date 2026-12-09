@@ -1,7 +1,7 @@
 import unittest
 from datetime import date
 
-from tournament_notices import Bulletin, Sources, add_title_handicap, facts_in_text, link_calendar_sources, merge_editions, refresh_notices
+from tournament_notices import Bulletin, Sources, add_title_handicap, facts_in_text, link_calendar_sources, merge_editions, refresh_cuesco_entries, refresh_notices
 
 NOW = "2026-12-08T12:00:00+09:00"
 DAY = "2026-12-27"
@@ -40,6 +40,25 @@ class Posters:
 
 
 class TournamentRefreshTest(unittest.TestCase):
+    def test_cuesco_refresh_verifies_current_edition_and_enabled_application(self):
+        rules = "https://tour.cuesco.co.kr/c/1000235"
+        url = rules + "/join"
+        name = "2027 큐스코파크투어 스카치더블"
+        for title, badge, action, disabled, expected in [
+            (name, "접수중", url, "", "open"),
+            (name, "접수중", url, "disabled", "unknown"),
+            (name, "접수중", "/c/17/join", "", "unknown"),
+            ("다른 대회", "접수중", url, "", "unknown"),
+            (name, "접수마감", url, "disabled", "closed"),
+            ("", "", "", "", "unknown"),
+        ]:
+            with self.subTest(title=title, badge=badge, action=action, disabled=disabled):
+                row = dict(name=name, end=DAY, rulesUrl=rules, entryUrl=url, entryState="open", entryChecked="previous")
+                html = f'<h1>{title} <span>{badge}</span></h1><form method="post" action="{action}"><button type="submit" {disabled}>참가 신청하기</button></form>'
+                refresh_cuesco_entries([row], NOW, lambda _: (html.encode(), "text/html", "utf8"))
+                self.assertEqual(row["entryState"], expected)
+                self.assertEqual(row["entryChecked"], "previous" if expected == "unknown" else NOW)
+
     def test_sms_application_requires_instructions_and_an_sms_link(self):
         source=Sources.__new__(Sources)
         for text, scheme, expected in [("문자접수","sms",True),("문의","sms",False),("문자접수","tel",False)]:

@@ -201,6 +201,66 @@ def evidence_dates(parts):
     return out
 
 
+class CuescoApplication(HTMLParser):
+    def __init__(self, url):
+        super().__init__()
+        self.url = url
+        self.in_heading = self.in_form = self.in_submit = False
+        self.heading, self.button = [], []
+        self.can_submit = False
+
+    def handle_starttag(self, tag, attributes):
+        attrs = dict(attributes)
+        if tag == "h1":
+            self.in_heading = True
+        elif tag == "form":
+            self.in_form = (attrs.get("method", "").lower() == "post"
+                            and urljoin(self.url, attrs.get("action", "")) == self.url)
+        elif tag == "button":
+            self.in_submit = self.in_form and attrs.get("type", "submit") == "submit" and "disabled" not in attrs
+            self.button = []
+
+    def handle_data(self, text):
+        if self.in_heading:
+            self.heading.append(text)
+        if self.in_submit:
+            self.button.append(text)
+
+    def handle_endtag(self, tag):
+        if tag == "h1":
+            self.in_heading = False
+        elif tag == "button":
+            if self.in_submit and packed("".join(self.button)) == "참가신청하기":
+                self.can_submit = True
+            self.in_submit = False
+        elif tag == "form":
+            self.in_form = self.in_submit = False
+
+    def state(self, name):
+        heading = packed("".join(self.heading))
+        for label, state in (("접수중", "open"), ("접수마감", "closed"), ("접수종료", "closed"), ("접수예정", "upcoming")):
+            if heading == packed(name + label) and (state != "open" or self.can_submit):
+                return state
+        return "unknown"
+
+
+def refresh_cuesco_entries(rows, checked, fetch=document):
+    for row in rows:
+        url = row.get("entryUrl", "")
+        if row["end"] < checked[:10] or not re.fullmatch(r"https://tour[.]cuesco[.]co[.]kr/c/[0-9]+/join", url):
+            continue
+        if row.get("rulesUrl", "").rstrip("/") != url.rsplit("/", 1)[0]:
+            continue
+        body, kind, codec = fetch(url)
+        page = CuescoApplication(url)
+        if kind == "text/html":
+            page.feed(body.decode(codec, "replace"))
+            page.close()
+        row["entryState"] = page.state(row["name"])
+        if row["entryState"] != "unknown":
+            row["entryChecked"] = checked
+
+
 class Sources:
     def __init__(self):
         self.fetch = lru_cache(maxsize=48)(document)
@@ -395,7 +455,9 @@ def refresh_notices(feed, previous, posters, sources=None):
             row["deadlineCheck"] = feed["checked"]
         else:
             row.pop("deadlineCheck", None)
-    return merge_editions(feed["checked"], rows, old_by_id)
+    result = merge_editions(feed["checked"], rows, old_by_id)
+    refresh_cuesco_entries(result["items"], feed["checked"])
+    return result
 
 
 def add_title_handicap(row):
