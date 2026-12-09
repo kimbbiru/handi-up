@@ -1,0 +1,45 @@
+name: Publish collected video catalogue
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'archive.js'
+      - 'history.js'
+      - 'soop-lessons.js'
+      - '.github/workflows/publish-catalogue.yml'
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    concurrency:
+      group: handi-pages-production
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+      - name: Check catalogue files
+        run: |
+          python3 -c "from collection_updates import catalogue; assert catalogue()"
+          node --check app.js
+      - uses: actions/configure-pages@v5
+      - name: Assemble website
+        run: bash assemble-site.sh
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          name: collected-pages-${{ github.run_id }}-${{ github.run_attempt }}
+          path: site
+      - uses: actions/deploy-pages@v4
+        id: deployment
+        with:
+          artifact_name: collected-pages-${{ github.run_id }}-${{ github.run_attempt }}

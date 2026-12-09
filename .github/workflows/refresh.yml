@@ -151,13 +151,7 @@ jobs:
           fi
       - uses: actions/configure-pages@v5
       - name: Assemble website
-        run: |
-          mkdir site
-          cp index.html app.js soop-lessons.js archive.js history.js lessons.js collection-updates.js briefing.js briefing-data.js style.css app.webmanifest icon-192.png icon-512.png sw.js site/
-          cp -R thumbs site/
-          cp broadcasts.js social-data.js site/
-          gzip -dc broadcast-seed.json.gz > site/broadcast-archive.json
-          echo 'window.HANDI_SCHEDULED = true;' > site/runtime.js
+        run: bash assemble-site.sh
       - uses: actions/upload-pages-artifact@v4
         with:
           name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
@@ -168,6 +162,10 @@ jobs:
       briefing_result: ${{ steps.briefing.outcome }}
       social_result: ${{ steps.social.outcome }}
   deploy:
+    concurrency:
+      group: handi-pages-production
+      cancel-in-progress: false
+      queue: max
     needs: build
     runs-on: ubuntu-latest
     permissions:
