@@ -19,9 +19,10 @@ BRANCH = "broadcast-data"
 
 
 class SearchWait(Exception):
-    def __init__(self, reason, until):
+    def __init__(self, reason, until, *, history_only=False):
         super().__init__(reason)
         self.until = until
+        self.history_only = history_only
 
 
 def reserve(state, now, owner, history):
@@ -35,7 +36,7 @@ def reserve(state, now, owner, history):
     if state["used"] >= DAILY_LIMIT or history and (
             state["historical"] >= HISTORY_DAILY_LIMIT or state["used"] >= DAILY_LIMIT-20):
         reset = datetime.combine(local.date()+timedelta(days=1), midnight.min, PACIFIC)
-        raise SearchWait("searchBudget", reset.isoformat())
+        raise SearchWait("searchBudget", reset.isoformat(), history_only=history and state["used"] < DAILY_LIMIT)
     state.update(owner=owner, leaseUntil=(now+timedelta(seconds=90)).isoformat())
     state["used"] += 1
     state["historical"] += int(history)

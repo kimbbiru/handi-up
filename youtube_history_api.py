@@ -48,6 +48,12 @@ def with_checkpoint(key, api):
     def request(endpoint, *, historical=False, **params):
         group = "search" if endpoint == "search" else "data"
         now = datetime.now(c.KST)
+        if group == "search" and historical:
+            budget = pauses.get("historySearch")
+            if budget:
+                if now < datetime.fromisoformat(budget["until"]):
+                    raise ApiError(budget["reason"])
+                pauses.pop("historySearch")
         wait = pauses.get(group)
         if wait and now < datetime.fromisoformat(wait["until"]) and not (
                 group == "search" and wait["reason"] == "searchBudget" and not historical):
@@ -61,7 +67,8 @@ def with_checkpoint(key, api):
             else:
                 result = get(key, endpoint, **params)
         except SearchWait as exc:
-            pauses[group] = dict(reason=str(exc), since=now.isoformat(), until=exc.until)
+            key_scope = "historySearch" if exc.history_only else group
+            pauses[key_scope] = dict(reason=str(exc), since=now.isoformat(), until=exc.until)
             raise ApiError(str(exc)) from exc
         except ApiError as exc:
             reason = str(exc)
@@ -70,6 +77,9 @@ def with_checkpoint(key, api):
                 until = resume_time(reason, exc.retry_after, tries, now)
                 pauses[group] = dict(reason=reason, since=now.isoformat(), until=until.isoformat(), attempts=tries)
             raise
+        # A successful recent search during a legacy budget wait proves recent capacity only.
+        if group == "search" and not historical and wait and wait["reason"] == "searchBudget" and now < datetime.fromisoformat(wait["until"]):
+            pauses.setdefault("historySearch", wait)
         pauses.pop(group, None)
         return result
 

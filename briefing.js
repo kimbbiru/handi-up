@@ -297,6 +297,7 @@ function entryInfo(e,today){
   return sourceLink(closed?"마감된 참가 신청 안내 ↗":state==="대기 접수"?"대기 신청 ↗":"참가 신청·접수 현황 ↗",e.entryUrl,"entryLink");
  }
  if(e.entryPortal)return sourceLink(closed?"접수 마감 · 협회 접수처 ↗":"협회 출전 접수처 ↗",e.entryPortal,"entryLink");
+ if(/^https:\/\//i.test(e.smsEntryGuide||""))return sourceLink(closed?"마감된 문자 접수 안내 ↗":"문자 접수 방법 보기 ↗",e.smsEntryGuide,"entryLink");
  if(e.groups.some(g=>g.startsWith("UMB")))return sourceLink("UMB 대회별 접수 안내 ↗","https://www.umb-carom.org/active-events","entryLink");
  if(e.url.includes("kbfapp.cuesco.net/"))return sourceLink("KBF 참가 신청 공고 ↗","https://result.sports.or.kr/BI/INF101.do","entryLink");
  if(e.noticeUrl)return sourceLink("대회 접수 공고 ↗",e.noticeUrl,"entryLink");

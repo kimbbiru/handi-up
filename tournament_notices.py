@@ -287,6 +287,8 @@ class Sources:
                 if values.get("entryUntil") and values.get("start"):
                     break
         terms = evidence_dates([facts for _, facts in fields])
+        if re.search(r"문자\s*접수",page.text) and any(urlsplit(link).scheme in {"sms","smsto"} and "문자" in label for link,label in page.links):
+            terms["smsEntryGuide"] = url
         if terms.get("entryUntil"):
             for source, facts in fields:
                 if facts.get("entryUntil") == terms["entryUntil"] and (not terms.get("entryDeadline") or facts.get("entryDeadline") == terms["entryDeadline"]):
@@ -372,6 +374,8 @@ def refresh_notices(feed, previous, posters, sources=None):
             terms.pop("entryDeadline", None)
             terms.update({k:rules[k] for k in ("entryUntil", "entryDeadline") if rules.get(k)})
         if len(dates) <= 1:
+            if rules.get("smsEntryGuide"):
+                row["smsEntryGuide"] = rules["smsEntryGuide"]
             if terms.get("start") and not row.get("start"):
                 row["start"] = terms["start"]
             if row.get("start"):
@@ -437,7 +441,7 @@ def merge_editions(checked, rows, old_by_id):
         if aliases:
             keep["pinAliases"] = sorted(aliases)
         for key in ("start", "end", "place", "region", "rulesUrl", "entryUntil", "entryDeadline",
-                    "team", "individual", "women", "eligibility", "fee", "entryUrl", "deadlineSource",
+                    "team", "individual", "women", "eligibility", "fee", "entryUrl", "deadlineSource", "smsEntryGuide",
                     "posterUrl", "posterId", "posterOrganizer", "posterOperator"):
             if row.get(key) and not keep.get(key):
                 if key not in ("entryDeadline","deadlineSource") or keep.get("entryUntil") == row.get("entryUntil"):

@@ -74,6 +74,26 @@ class BudgetTest(unittest.TestCase):
             reserve(state,now,"archive",False)
         self.assertEqual((state["used"],state["historical"]),(1,1))
 
+    def test_recent_success_keeps_history_checkpoint_wait(self):
+        now=datetime.now(timezone.utc)
+        cutoff=(now+timedelta(hours=3)).isoformat()
+        state={"cooldowns":{"search":{"reason":"searchBudget","until":cutoff}}}
+        with patch.object(api,"get",return_value={"items":[]}) as get:
+            request=api.with_checkpoint("test",state)
+            request("search")
+            self.assertEqual(state["cooldowns"]["historySearch"]["until"],cutoff)
+            with self.assertRaisesRegex(api.ApiError,"searchBudget"):
+                request("search",historical=True)
+            self.assertEqual(get.call_count,1)
+        ledger={"day":now.astimezone(api.ZoneInfo("America/Los_Angeles")).date().isoformat(),"used":70,"historical":40}
+        with self.assertRaises(SearchWait) as history:
+            reserve(ledger,now,"test",True)
+        self.assertTrue(history.exception.history_only)
+        ledger["used"]=90
+        with self.assertRaises(SearchWait) as full:
+            reserve(ledger,now,"test",True)
+        self.assertFalse(full.exception.history_only)
+
     def test_recent_allowance_and_daily_limit(self):
         now = datetime(2026,12,8,10,tzinfo=timezone.utc)
         state = {"day":"2026-12-08","used":70,"historical":5}

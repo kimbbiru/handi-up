@@ -53,11 +53,11 @@ const aliases = {
   "옆돌리기":["옆돌","옆돌려치기","제각돌리기"], "빗겨치기":["비껴치기"],
   "두께":["두껍","두껍게","얇게","두터운"], "키스 피하기":["키스"],
   "스트로크":["스트록"], "긴각":["길게"], "짧은각":["짧게"],
-  "당점":["팁"], "쿠션에 붙은 공":["쿠션에붙은"], "속도":["스피드"],
+  "무회전":["노잉글리시","노잉글리쉬","무시네루"], "당점":["팁"], "쿠션에 붙은 공":["쿠션에붙은"], "속도":["스피드"],
   "격자시스템":["격자"], "기본기":["기본","기초"], "뱅크샷":["뱅크","뱅킹샷"]
 };
 const basicShots = ["뒤돌리기","앞돌리기","옆돌리기","빗겨치기","더블레일","뱅크샷","세워치기","걸어치기","횡단샷"];
-const basicTopics = ["두께","당점","키스 피하기","회전","스트로크","시스템","격자시스템","대회전","초구","속도","쿠션에 붙은 공","기본기","짧은각","긴각"];
+const basicTopics = ["두께","당점","키스 피하기","회전","무회전","스트로크","시스템","격자시스템","대회전","초구","속도","쿠션에 붙은 공","기본기","짧은각","긴각"];
 const selection = {channel:"", shots:new Set(), topics:new Set(), q:"", savedFormat:null, order:"latest"};
 let lessons, saved, noticeTimer;
 const channelCollator = new Intl.Collator("ko", {numeric:true, sensitivity:"base"});
@@ -450,7 +450,15 @@ function syncDisplay() {
   if(report?.lastRegularWindow){
     const slot=nextSlot-interval;
     const processed=Date.parse(report.lastRegularWindow)===slot;
+    const record=rows.find(row=>Date.parse(row.start)===slot);
+    const runs=record?.regularRuns;
+    const label={schedule:"예약 실행",workflow_dispatch:"수동 실행",push:"코드 배포 시 실행"};
     $("syncDetail").textContent+=" "+stamp(slot)+" 정기 구간 · "+(processed?"수집 기록 있음":"수집 기록 대기")+".";
+    if(runs){
+      for(const [event,run] of Object.entries(runs)){
+        if(label[event] && /^\d+$/.test(run.id))$("syncDetail").append(" ",sourceLink(label[event]+" "+stamp(run.checked)+" ↗","https://github.com/kimbbiru/handi-up/actions/runs/"+run.id));
+      }
+    }
   }
   if(report?.dedupSince)$("syncDetail").textContent+=" "+stamp(report.dedupSince)+"부터 재수집된 영상 ID는 추가 편수에서 제외합니다.";
   const health=report?.menus?.lessons;
@@ -461,9 +469,9 @@ function syncDisplay() {
     scheduledLink.href="https://github.com/kimbbiru/handi-up/actions/"+(exact?"runs/"+health.scheduledRun:"workflows/refresh.yml?query=event%3Aschedule");
     scheduledLink.textContent=exact?"마지막 레슨 예약 실행 상세 ↗":"GitHub 예약 실행 기록 ↗";
   }
-  const scope = {search:"영상 검색", data:"영상·채널 정보", html:"원본 페이지"};
+  const scope = {historySearch:"과거 영상 검색", search:"영상 검색", data:"영상·채널 정보", html:"원본 페이지"};
   $("retryStatus").textContent = (report?.pauses || []).map(p=>
-    scope[p.scope]+" 대기 ("+p.reason+") · "+stamp(p.until)+" 이후 수집 실행에서 재시도"
+    (scope[p.scope]||p.scope)+" 대기 ("+(p.reason==="searchBudget"?"수집기 일일 검색 예산":p.reason)+") · "+stamp(p.until)+" 이후 수집 실행에서 재시도"
   ).join(" / ");
   const coverage=report?.coverage;
   const panel=$("coveragePanel");

@@ -40,6 +40,16 @@ class Posters:
 
 
 class TournamentRefreshTest(unittest.TestCase):
+    def test_sms_application_requires_instructions_and_an_sms_link(self):
+        source=Sources.__new__(Sources)
+        for text, scheme, expected in [("문자접수","sms",True),("문의","sms",False),("문자접수","tel",False)]:
+            page=text+' <a href="'+scheme+':01000000000">문자 신청</a>'
+            source.fetch=lambda url:(page.encode(),"text/html","utf8")
+            url="https://example.org/notice"
+            facts=source.rules(url,DAY)
+            self.assertEqual(facts.get("smsEntryGuide"),url if expected else None)
+            self.assertNotIn("entryState",facts)
+
     def test_organizer_rulebook_keeps_attachment_url(self):
         sources = Sources()
         sources.fetch = lambda url: (b'<a href="/terms.pdf">PDF</a>', "text/html", "utf8")

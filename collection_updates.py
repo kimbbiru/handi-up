@@ -118,7 +118,7 @@ def scheduled_plan(state, report, failures, now):
     return mode, social, briefing
 
 
-def add_window(report, start, before, after, checked, status, *, seen, event="", run_id=""):
+def add_window(report, start, before, after, checked, status, *, seen, event="", run_id="", regular=False):
     windows = {w["start"]: w for w in report["windows"]}
     row = windows.setdefault(start, {"start": start, "short": 0, "long": 0})
     if row.get("status") == "initial" or status == "initial":
@@ -128,7 +128,10 @@ def add_window(report, start, before, after, checked, status, *, seen, event="",
         row[after[vid]] += 1
     seen.update(after)
     if event in ("schedule", "workflow_dispatch", "push") and run_id.isascii() and run_id.isdecimal():
-        row.setdefault("lastRuns", {})[event] = {"id":run_id, "checked":checked}
+        run = {"id":run_id, "checked":checked}
+        row.setdefault("lastRuns", {})[event] = run
+        if regular:
+            row.setdefault("regularRuns", {})[event] = run
     row.update(checked=checked, status=status)
     report["windows"] = [windows[key] for key in sorted(windows, reverse=True)[:120]]
 
@@ -222,7 +225,8 @@ def main():
             from lesson_history import STATE, atomic, packed
             seen = set(state.get("countedLessonIds", []))
             add_window(report, baseline["start"], set(baseline["ids"]), catalogue(), now.isoformat(timespec="minutes"), status, seen=seen,
-                       event=os.getenv("GITHUB_EVENT_NAME", ""), run_id=os.getenv("GITHUB_RUN_ID", ""))
+                       event=os.getenv("GITHUB_EVENT_NAME", ""), run_id=os.getenv("GITHUB_RUN_ID", ""),
+                       regular=args.mode == "regular" and not args.partial)
             state["countedLessonIds"] = sorted(seen)
             atomic(STATE, gzip.compress(packed(state), mtime=0))
             report.setdefault("dedupSince", now.isoformat(timespec="minutes"))

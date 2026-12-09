@@ -240,6 +240,21 @@ class CollectionUpdatesTest(unittest.TestCase):
         self.assertEqual(channel["playlists"]["uploads"],"unavailable")
         self.assertEqual((channel["done"],channel["unavailable"],channel["total"]),(0,1,3))
 
+    def test_only_completed_regular_passes_record_regular_trigger(self):
+        report={"windows":[]}
+        for event,regular in [("push",True),("schedule",False),("workflow_dispatch",True)]:
+            updates.add_window(report,"slot",set(),{},"now","checked",seen=set(),event=event,run_id="421",regular=regular)
+        self.assertEqual(set(report["windows"][0]["regularRuns"]),{"push","workflow_dispatch"})
+        self.assertIn("schedule",report["windows"][0]["lastRuns"])
+
+    def test_no_english_terms_in_existing_titles(self):
+        from collect import supplement_title_shots
+        for title in ["노 잉글리시 투뱅크","노잉글리쉬 시스템","무시네루"]:
+            row={"title":title,"shots":[],"topics":[]}
+            supplement_title_shots(row)
+            self.assertIn("회전",row["topics"])
+            self.assertIn("무회전",row["topics"])
+
     def test_thickness_tag_in_archived_titles(self):
         from collect import supplement_title_shots
         for title,expected in [("얇은 끌어 뒤돌려치기",True),("두꺼운 뒤돌리기",True),("35와 1/2 시스템",False)]:
