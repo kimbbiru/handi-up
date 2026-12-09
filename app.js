@@ -460,7 +460,7 @@ function syncDisplay() {
       }
     }
   }
-  if(report?.dedupSince)$("syncDetail").textContent+=" "+stamp(report.dedupSince)+"부터 재수집된 영상 ID는 추가 편수에서 제외합니다.";
+  if(report?.dedupSince)$("syncDetail").append(" "+stamp(report.dedupSince)+"부터 재수집된 영상 ID는 추가 편수에서 제외합니다.");
   const health=report?.menus?.lessons;
   $("lessonHealth").textContent = collectionHealth(health,6);
   const scheduledLink=$("scheduledRuns");
