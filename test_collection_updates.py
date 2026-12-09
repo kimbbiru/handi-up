@@ -17,6 +17,17 @@ class CollectionUpdatesTest(unittest.TestCase):
         self.assertEqual(updates.scheduled_plan({}, report, {}, now), ("skip", False, "skip"))
         self.assertEqual(updates.scheduled_plan({}, report, {}, now+timedelta(hours=7)), ("regular", True, "full"))
 
+    def test_queued_recovery_retries_failed_sources_only_once_per_tick(self):
+        now = datetime.fromisoformat("2026-12-10T07:38+09:00")
+        report = {"lastRegularWindow": updates.window_start(now),
+                  "menus": {"social": {"checked": now.isoformat()}, "news": {"checked": "2026-12-09T22:10+00:00"}}}
+        failed = {"news": ["큐스포츠"]}
+        self.assertEqual(updates.scheduled_plan({}, report, failed, now), ("skip", False, "skip"))
+        self.assertEqual(updates.scheduled_plan({}, report, failed, now + timedelta(minutes=1)),
+                         ("auxiliary", False, "retry"))
+        self.assertEqual(updates.scheduled_plan({}, report, {"calendar": ["KBF"]}, now),
+                         ("auxiliary", False, "retry"))
+
     def test_legacy_window_finishes_before_new_schedule_boundary(self):
         report={"windows":[{"start":"2026-12-08T03:17+09:00"}]}
         for minute, expected in [(22,"03:17"),(23,"09:23")]:

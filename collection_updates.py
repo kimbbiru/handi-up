@@ -127,7 +127,17 @@ def scheduled_plan(state, report, failures, now):
         hour -= timedelta(hours=1)
     checked = report.get("menus", {}).get("social", {}).get("checked")
     social = not checked or datetime.fromisoformat(checked) < hour
-    briefing = "full" if mode == "regular" else "retry" if any(failures.values()) else "skip"
+    # Retry failed sources once per scheduled :09/:39 interval, including catch-up triggers.
+    previous_tick = (now - timedelta(minutes=9)).replace(second=0, microsecond=0)
+    previous_tick = previous_tick.replace(minute=30 * (previous_tick.minute // 30)) + timedelta(minutes=9)
+    menus = report.get("menus", {})
+    needs_retry = False
+    for source, menu in (("news", "news"), ("ranks", "ranking"), ("calendar", "schedule")):
+        checked_at = menus.get(menu, {}).get("checked")
+        if failures.get(source) and (not checked_at or datetime.fromisoformat(checked_at) < previous_tick):
+            needs_retry = True
+            break
+    briefing = "full" if mode == "regular" else "retry" if needs_retry else "skip"
     if mode == "skip" and (social or briefing == "retry"):
         mode = "auxiliary"
     return mode, social, briefing

@@ -1,5 +1,5 @@
 name: Collect lessons and publish the archive
-run-name: ${{ inputs.recover_schedule && 'Scheduled collection recovery' || github.event.head_commit.message || github.workflow }}
+run-name: ${{ inputs.recover_schedule && 'Scheduled collection recovery' || github.workflow }}
 on:
   schedule:
     - cron: '23 */6 * * *'
@@ -66,9 +66,19 @@ jobs:
           SOCIAL_ONLY: ${{ inputs.social_only }}
           PUSH_BEFORE: ${{ github.event.before }}
         run: |
-          # Planning runs under the collector lock. A superseded push only fills outstanding work.
-          if [[ "$GITHUB_EVENT_NAME" == "schedule" || "$RECOVER_SCHEDULE" == "true" ||
-                ( "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_SHA" != "$(git rev-parse HEAD)" ) ]]; then
+          # Queue time can outlast a slot. Read main under the lock and gate scheduler-only edits too.
+          use_schedule=false
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            if [[ "$GITHUB_SHA" != "$(git rev-parse HEAD)" ]]; then
+              use_schedule=true
+            elif [[ "$PUSH_BEFORE" != "0000000000000000000000000000000000000000" ]]; then
+              git cat-file -e "$PUSH_BEFORE^{commit}" 2>/dev/null || git fetch --depth=1 origin "$PUSH_BEFORE"
+              if git diff --quiet "$PUSH_BEFORE" HEAD -- . ':!collection_updates.py' ':!.github/workflows/refresh.yml' ':!.github/scripts/recover-schedule*' ':!test_*.py'; then
+                use_schedule=true
+              fi
+            fi
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == "schedule" || "$RECOVER_SCHEDULE" == "true" || "$use_schedule" == true ]]; then
             python3 collection_updates.py schedule-plan >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -82,7 +92,6 @@ jobs:
               if [[ "$PUSH_BEFORE" == "0000000000000000000000000000000000000000" ]]; then
                 mode=regular
               else
-                git cat-file -e "$PUSH_BEFORE^{commit}" 2>/dev/null || git fetch --depth=1 origin "$PUSH_BEFORE"
                 collectors=(
                   lesson-sources.json collect.py lesson_history.py youtube_history_api.py search_budget.py
                   soop_lessons.py soop_station.py history_thumbnails.py thumbnail-text.cjs
