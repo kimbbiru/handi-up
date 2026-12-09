@@ -10,6 +10,48 @@ import social
 
 
 class FeedRecoveryTest(unittest.TestCase):
+    def test_open_organizer_notice_discovered_from_board(self):
+        board = '<tr><td><a href="competition_view.php?bc_id=430&amp;">포천 3쿠션</a></td><td>신청가능</td></tr>'
+        detail = "".join("<tr><th>"+k+"</th><td>"+v+"</td></tr>" for k,v in
+                         [("대회명","포천 3쿠션"),("장소","포천체육관"),("주최","포천시체육회"),
+                          ("대회기간","2026-12-21 ~ 2026-12-22"),("신청기간","2026-11-26 00시 ~ 2026-12-14 23시")])
+        url = "https://www.gbpa.or.kr/gbpa/competition_view.php?bc_id=430"
+        with patch.object(briefing,"read",side_effect={briefing.GYEONGGI_BOARD:board,briefing.GYEONGGI_NOTICE:detail,url:detail}.__getitem__):
+            feed=briefing.gyeonggi_calendar("2026-12-09",{})
+        row=next(r for r in feed["items"] if r["url"]==url)
+        self.assertEqual((row["entryDeadline"],row["entryState"],row["region"]),("2026-12-14T23:00:00+09:00","open","경기"))
+
+    def test_curated_token_restarts_and_filters_child_videos(self):
+        from youtube_history_api import ApiError,curated_candidates
+        seen=[]
+        state={"sources":{"channel":{"token":"expired"}}}
+        def request(endpoint,**params):
+            if params.get("pageToken"):
+                raise ApiError("invalidPageToken")
+            if endpoint=="playlists":
+                return {"items":[{"snippet":{"title":"당구 기초 강좌"},"id":"list"}]}
+            return {"items":[{"snippet":{"title":t,"resourceId":{"videoId":t}}} for t in ("두께 레슨","경기 결과")]}
+        curated_candidates(request,{"channel":"당구"},state,lambda title,owner:title=="두께 레슨",
+                           lambda vid,_:seen.append(vid),datetime.now(timezone.utc))
+        self.assertEqual(seen,["두께 레슨"])
+        self.assertIsNone(state["sources"]["channel"]["token"])
+
+    def test_failed_token_restart_preserves_checkpoint(self):
+        from youtube_history_api import ApiError,curated_candidates
+        state={"sources":{"channel":{"token":"expired"}}}
+        def request(endpoint,**params):
+            raise ApiError("invalidPageToken" if params.get("pageToken") else "quotaExceeded")
+        with self.assertRaisesRegex(ApiError,"quotaExceeded"):
+            curated_candidates(request,{"channel":"당구"},state,None,None,datetime.now(timezone.utc))
+        self.assertEqual(state["sources"]["channel"],{"token":"expired"})
+
+    def test_legacy_ocr_only_needs_evidence_once(self):
+        from history_thumbnails import needs_evidence
+        row=dict(thumbnailReviewed=True,tagReview="ocr",shots=["앞돌리기"])
+        self.assertTrue(needs_evidence(row))
+        self.assertFalse(needs_evidence(dict(row,thumbnailEvidenceChecked=True)))
+        self.assertFalse(needs_evidence(dict(row,tagReview="manual")))
+
     def test_customer_interviews_are_not_drills(self):
         from lesson_history import relevant
         for title in ("스크린당구연습기 BPS 구입 이유 (고객인터뷰)", "전문가용 당구레슨시스템 고객 사용 후기 및 인터뷰"):

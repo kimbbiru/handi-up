@@ -89,7 +89,10 @@ def history_coverage(state, today):
             else:
                 playlists[kind] = "ended" if pages[key] is False else "started"
         channels.append(dict(name=name, playlists=playlists, **counts))
-    return dict(years=years, channels=channels, daily=daily, resumeQueue=resume, awaitingFormat=len(api.get("awaitingFormat", {})),
+    lists = api.get("curatedDiscovery", {}).get("lists", {})
+    curated = dict(known=len(lists), checked=sum(bool(v.get("checked")) for v in lists.values()),
+                   continuing=sum(bool(v.get("token")) for v in lists.values()))
+    return dict(years=years, channels=channels, curated=curated, daily=daily, resumeQueue=resume, awaitingFormat=len(api.get("awaitingFormat", {})),
                 membership=api.get("lastMembershipCheck"), formatReview=api.get("lastFormatReview"), playlistScan=api.get("lastPlaylistScan"), progress=api.get("historicalProgress", {}))
 
 
@@ -216,7 +219,7 @@ def main():
         state = load_state()
         report["pauses"] = pauses(state, now)
         report["coverage"] = history_coverage(state, now.date())
-        from history_thumbnails import review_url, second_pass
+        from history_thumbnails import needs_evidence, review_url, second_pass
         historical = js_value((ROOT/"history.js").read_text("utf8"))
         report["historyMetrics"] = {
             "total": len(historical),
@@ -227,6 +230,8 @@ def main():
         reviewable = [row for row in historical if row.get("tagReview") != "manual" and review_url(row)]
         report["thumbnailReview"] = {
             "total": len(reviewable),
+            "evidence": sum(bool(row.get("thumbnailEvidence")) for row in reviewable),
+            "legacyPending": sum(bool(needs_evidence(row)) for row in reviewable),
             "reviewed": sum(bool(row.get("thumbnailReviewed")) for row in reviewable),
             "retry": sum(bool(second_pass(row)) for row in reviewable),
         }

@@ -23,6 +23,12 @@ def second_pass(row):
     return row.get("thumbnailReviewed") and row.get("tagReview") == "title" and not row.get("thumbnailRetried")
 
 
+def needs_evidence(row):
+    return (row.get("thumbnailReviewed") and row.get("tagReview") == "ocr"
+            and not row.get("thumbnailEvidence") and not row.get("thumbnailEvidenceChecked")
+            and bool(row.get("shots") or set(row.get("topics", [])) - {"종합 레슨"}))
+
+
 def inspect(row):
     try:
         with urlopen(review_url(row), timeout=8) as response:
@@ -38,7 +44,10 @@ def inspect(row):
         if second_pass(row):
             row["thumbnailRetried"] = True
         words = proc.stdout.decode("utf8", "replace")
-        c.use_ocr(row, words)
+        # A later empty read must preserve an earlier OCR classification.
+        if words.strip() or row.get("tagReview") != "ocr":
+            c.use_ocr(row, words)
+        row["thumbnailEvidenceChecked"] = True
         found = c.tags(words, c.SHOTS) + c.tags(words, c.TOPICS)
         if found:
             row["thumbnailEvidence"] = {"tags":found, "url":review_url(row)}
@@ -55,8 +64,11 @@ def main():
         return row.get("thumbnailAttempt", ""), bool(row.get("shots") or set(row.get("topics", [])) - {"종합 레슨"})
     retries = sorted((r for r in candidates if second_pass(r)), key=priority)
     fresh = sorted((r for r in candidates if not r.get("thumbnailReviewed")), key=priority)
-    todo = retries[:100] + fresh[:600 - min(100, len(retries))]
+    legacy = sorted((r for r in candidates if needs_evidence(r)), key=priority)
+    todo = retries[:100] + legacy[:90]
+    todo += fresh[:600 - len(todo)]
     todo += retries[100:100 + 600 - len(todo)]
+    todo += legacy[90:90 + 600 - len(todo)]
     now = datetime.now(c.KST).isoformat(timespec="seconds")
     with ThreadPoolExecutor(max_workers=3) as pool:
         count = sum(pool.map(inspect, todo))

@@ -448,6 +448,22 @@ async function checkSchedule(){
       else row.append("예약 실행 기록 없음");
       row.append(" · 예약 이력 "+events.total_count+"건 · ",sourceLink("기본 브랜치 예약식 ↗","https://github.com/kimbbiru/handi-up/blob/"+ref+"/.github/workflows/"+file));
       if(expressions.length)row.append(element("small","subtle"," UTC "+expressions.join(" / ")));
+      if(run && file==="refresh.yml"){
+        const labels={success:"성공",skipped:"건너뜀",failure:"실패",cancelled:"취소",in_progress:"진행 중",queued:"대기",waiting:"대기",pending:"대기",timed_out:"시간 초과"};
+        try{
+          const {jobs}=await read("/actions/runs/"+run.id+"/jobs?per_page=100");
+          const build=jobs.find(job=>job.name==="build");
+          const steps=build?.steps || [];
+          const targets=[["레슨","Collect recent lessons and resume history via YouTube Data API"],
+            ["뉴스·랭킹·대회","Collect news, rankings and tournaments"],["SNS","Collect public billiards social posts"]];
+          const state=item=>item ? (labels[item.conclusion || item.status] || item.conclusion || item.status) : "기록 대기";
+          const details=targets.map(([name,step])=>name+" "+(build?.conclusion==="skipped"?"건너뜀":state(steps.find(s=>s.name===step))));
+          details.push("배포 "+state(jobs.find(job=>job.name==="deploy")));
+          row.append(element("span","scheduleSteps"," · 최근 예약 작업 결과 · "+details.join(" · ")));
+        }catch{
+          row.append(" · 작업별 상태 조회 실패");
+        }
+      }
       return row;
     }));
     out.replaceChildren(element("p","","기본 브랜치 "+branch+" · "+stamp(Date.now())+" 조회 (한국시간)"),
@@ -541,10 +557,15 @@ function syncDisplay() {
         const probe=coverage.membership;
         messages.push(element("p","","형식별 공식 재생목록 대조 · "+probe.checked+" · "+probe.examined+"편 중 일치 "+probe.matched+"편"));
       }
+      if(coverage.curated){
+        const c=coverage.curated;
+        messages.push(element("p","","공개 레슨 재생목록 · 발견 "+c.known+"개 · 조회 시도 "+c.checked+"개 · 다음 페이지 대기 "+c.continuing+"개"));
+      }
       const metrics=report.historyMetrics;
       if(metrics)messages.push(element("p","","과거 레슨 "+metrics.total.toLocaleString("ko-KR")+"편 · 조회수 미확인 "+metrics.noViews+"편 · 길이 미확인 "+metrics.noDuration+"편 · 이전 조회수 표시 "+metrics.previousViews+"편"));
       const review=report.thumbnailReview;
       if(review)messages.push(element("p","","과거 레슨 썸네일 문자 검토 · 1차 완료 "+review.reviewed.toLocaleString("ko-KR")+"편 · 1차 대기 "+(review.total-review.reviewed).toLocaleString("ko-KR")+"편 · 재검토 대기 "+review.retry.toLocaleString("ko-KR")+"편"));
+      if(Number.isInteger(review?.legacyPending))messages.push(element("p","","썸네일에서 확인한 태그 근거 "+review.evidence.toLocaleString("ko-KR")+"편 · 기존 OCR 태그 근거 재확인 대기 "+review.legacyPending.toLocaleString("ko-KR")+"편"));
       if(progress.lastRead){
         const describe=p=>p.year+"년 ‘"+p.query+"’ · "+stamp(p.checked)+" · "+(p.finished?"마지막 페이지":"다음 페이지 저장");
         messages.push(element("p","","기록 시작 후 읽은 과거 검색 페이지 "+progress.pagesRead+"개 · 최근 "+describe(progress.lastRead)));

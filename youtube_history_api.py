@@ -167,9 +167,12 @@ def curated_candidates(request, channels, discovery, relevant, candidate, now):
         try:
             data = request(endpoint, part="snippet", maxResults=50, pageToken=checkpoint.get("token"), **params)
         except ApiError as exc:
-            if str(exc) not in {"invalidPageToken", "playlistNotFound", "channelNotFound", "playlistItemsNotAccessible"}:
+            if str(exc) == "invalidPageToken" and checkpoint.get("token"):
+                data = request(endpoint, part="snippet", maxResults=50, **params)
+            elif str(exc) in {"playlistNotFound", "channelNotFound", "playlistItemsNotAccessible"}:
+                data = {}
+            else:
                 raise
-            data = {}
         for item in data.get("items", []):
             consume(item)
         token = data.get("nextPageToken")
@@ -178,7 +181,10 @@ def curated_candidates(request, channels, discovery, relevant, candidate, now):
 
     for cid in due(sources, 8):
         def remember(item):
-            if relevant(item["snippet"]["title"], channels[cid]):
+            title = item["snippet"]["title"]
+            lesson_list = ("당구" in title and re.search(r"강좌|레슨|강습", title)
+                           and not re.search(r"4구|포켓|스누커|대회|하이라이트", title))
+            if relevant(title, channels[cid]) or lesson_list:
                 lists.setdefault(item["id"], {})
         scan(sources[cid], "playlists", {"channelId": cid}, remember)
     for pid in due(lists, 16):

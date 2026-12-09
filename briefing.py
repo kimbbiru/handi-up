@@ -548,15 +548,60 @@ def entry_board(html):
 GYEONGGI_NOTICE = "https://www.gbpa.or.kr/club/competition_view.php?bc_id=429&cb_id=cb_goyang"
 
 
-def gyeonggi_notice(html):
+GYEONGGI_BOARD = "https://www.gbpa.or.kr/gbpa/competition_list.php"
+
+
+def gyeonggi_calendar(now, previous):
+    saved = {}
+    for row in previous.get("items", []):
+        saved.setdefault(row["url"], []).append(row)
+    notices = {GYEONGGI_NOTICE: ("", "")}
+    board = read(GYEONGGI_BOARD)
+    trs = re.findall(r"<tr\b[^>]*>(.*?)</tr>",board,re.I|re.S)
+    found_board = False
+    for tr in trs:
+        link = re.search(r'<a\s+href="competition_view\.php\?bc_id=(\d+)(?:&amp;)?">(.*?)</a>',tr,re.I|re.S)
+        if not link:
+            continue
+        found_board = True
+        title = plain(link[2])
+        if not re.search(r"3\s*(?:쿠션|C\b)",title,re.I) or link[1]=="429":
+            continue
+        url = urljoin(GYEONGGI_BOARD,"competition_view.php?bc_id="+link[1])
+        status = plain(re.findall(r"<td\b[^>]*>(.*?)</td>",tr,re.I|re.S)[-1])
+        if status in ("신청가능","접수중","접수예정","신청예정") or url in saved:
+            notices[url] = (title,status)
+    if not found_board:
+        raise ValueError("Organizer event list unavailable")
+    for url,old_rows in saved.items():
+        if (url not in notices and any(r.get("end","") >= now[:10] for r in old_rows)
+                and re.fullmatch(r"https://www\.gbpa\.or\.kr/gbpa/competition_view\.php\?bc_id=\d+",url)):
+            notices[url] = ("","")
+    partial = False
+    for url,(title,status) in notices.items():
+        try:
+            saved[url] = gyeonggi_notice(read(url),url,title,status)
+        except (ValueError,OSError,KeyError) as exc:
+            print("Keeping previous organizer notice:",url,exc)
+            partial = True
+    return dict(checked=now,partial=partial,items=[r for rows in saved.values() for r in rows])
+
+
+def gyeonggi_notice(html,url=GYEONGGI_NOTICE,listed_title="",listed_status=""):
     cells = {plain(k):plain(v) for k,v in re.findall(r"<th\b[^>]*>(.*?)</th>\s*<td\b[^>]*>(.*?)</td>", html, re.I|re.S)}
     start, end = [datetime.fromisoformat(s).date() for s in re.findall(r"\d{4}-\d{2}-\d{2}",cells["대회기간"])]
     if end < start or not cells["대회명"] or not cells["장소"]:
         raise ValueError("Incomplete organizer schedule")
-    url = GYEONGGI_NOTICE
+    if listed_title and cells["대회명"] != listed_title:
+        raise ValueError("Organizer title differs from listing")
     groups = ["KBF 지역","지역 협회"]
     row = event(cells["대회명"],start.isoformat(),end.isoformat(),cells["장소"],url,groups)
-    row.update(region="경기",rulesUrl=url,entryUrl=url)
+    row.update(rulesUrl=url,entryUrl=url)
+    region = region_name(cells["장소"])
+    if url == GYEONGGI_NOTICE or (cells["장소"].startswith("포천") and "포천시" in cells.get("주최","")):
+        region = "경기"
+    if region:
+        row["region"] = region
     hours = re.findall(r"(\d{4}-\d{2}-\d{2})\s+(\d{1,2})\s*(?:시|:)\s*(?:(\d{1,2})\s*분?)?",cells["신청기간"])
     if len(hours) == 2:
         def local_time(parts):
@@ -572,7 +617,7 @@ def gyeonggi_notice(html):
             row["entryUntil"]=days[-1]
     if row.get("entryUntil"):
         row["deadlineSource"] = url
-        row["entryState"]="open" if re.search(r"접수\s*중|신청\s*가능",cells.get("접수상태","")) else "unknown"
+        row["entryState"]="open" if re.search(r"접수\s*중|신청\s*가능",cells.get("접수상태") or listed_status) else "unknown"
 
     # This entry form covers the professional division. The organizer lists
     # recreational Scotch matches and their separate cutoff in the same notice.
@@ -582,6 +627,11 @@ def gyeonggi_notice(html):
     fees = [re.search(r"([\d,]+)\s*원",tr) for tr in pro_rows]
     if fees and all(fees) and len({m[1] for m in fees}) == 1:
         row["fee"] = "1인 " + fees[0][1] + "원"
+    if url != GYEONGGI_NOTICE:
+        divisions = [plain(tr) for tr in re.findall(r"<tr\b[^>]*>(.*?)</tr>",html,re.I|re.S) if "캐롬" in plain(tr)]
+        if divisions and all("전문체육" in d and "등록선수, 학생선수" in d for d in divisions):
+            row.update(audiences=["선수 출전"],eligibility="등록선수, 학생선수")
+        return [row]
     program=re.search(r"생활체육선수부\s*3\s*쿠션\s*스카치(.*?)폐회식",body,re.S)
     if not program:
         return [row]
@@ -613,7 +663,7 @@ def calendar(key,now):
     elif key=="대한체육회":
         return entry_calendar(now,{})
     elif key=="경기도당구연맹":
-        rows = gyeonggi_notice(read(GYEONGGI_NOTICE))
+        return gyeonggi_calendar(now,{})
     else:
         rows = clubs()
     if not rows: raise ValueError("No dated events: "+key)
@@ -679,7 +729,8 @@ def main(retry_failed=False):
     data.setdefault("calendar",{})
     tasks.append(("calendar","파두스",pardus,(now,data["calendar"].get("파두스",{}))))
     tasks.append(("calendar","대한체육회",entry_calendar,(now,data["calendar"].get("대한체육회",{}))))
-    tasks += [("calendar",k,calendar,(k,now)) for k in ("PBA","LPBA","KBF","UMB","대대당구","경기도당구연맹")]
+    tasks.append(("calendar","경기도당구연맹",gyeonggi_calendar,(now,data["calendar"].get("경기도당구연맹",{}))))
+    tasks += [("calendar",k,calendar,(k,now)) for k in ("PBA","LPBA","KBF","UMB","대대당구")]
     failed = data.setdefault("failedSources", {})
     if retry_failed:
         tasks = [task for task in tasks if task[1] in failed.get(task[0], [])]
