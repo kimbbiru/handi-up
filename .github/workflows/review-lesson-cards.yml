@@ -1,0 +1,63 @@
+name: Verify lesson cards against original sources
+on:
+  push:
+    branches: [verify-lesson-cards-20261210]
+permissions:
+  contents: read
+jobs:
+  metrics:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/review-lesson-cards.py metrics
+        env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: card-metrics
+          path: metrics.json
+  thumbnails:
+    runs-on: ubuntu-latest
+    timeout-minutes: 200
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y tesseract-ocr tesseract-ocr-kor tesseract-ocr-eng
+      - run: python3 .github/scripts/review-lesson-cards.py review "${{ matrix.shard }}" 8
+      - uses: actions/upload-artifact@v4
+        with:
+          name: card-thumbnails-${{ matrix.shard }}
+          path: review-*.json
+  assemble:
+    needs: [metrics, thumbnails]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: card-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/review
+      - name: Assemble data-only review branch from current main
+        run: |
+          cp .github/scripts/review-lesson-cards.py "$RUNNER_TEMP/merge-cards.py"
+          git fetch --depth=1 origin main
+          git switch --detach FETCH_HEAD
+          test "$(find "$RUNNER_TEMP/review" -name 'review-*.json' | wc -l)" -eq 8
+          python3 "$RUNNER_TEMP/merge-cards.py" merge "$RUNNER_TEMP/review"
+          node --check history.js
+          node --check archive.js
+          python3 -m unittest discover -q
+          git add -- history.js archive.js collection-updates.js
+          git -c user.name='Lesson archive' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Verify lesson metrics and review outstanding thumbnail tags'
+          git push origin HEAD:refs/heads/reviewed-lesson-card-data-20261210
