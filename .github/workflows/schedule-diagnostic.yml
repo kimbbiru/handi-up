@@ -3,6 +3,11 @@ name: Schedule diagnostic
 on:
   schedule:
     - cron: '4,14,24,34,44,54 * * * *'
+  workflow_run:
+    workflows: ["Publish collected video catalogue"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
 
 permissions: {}
 
@@ -13,3 +18,37 @@ jobs:
     steps:
       - name: Record UTC time
         run: date -u '+%Y-%m-%dT%H:%M:%SZ'
+
+  recover:
+    if: github.ref_name == github.event.repository.default_branch && (github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: schedule-diagnostic-recovery
+      cancel-in-progress: false
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - id: due
+        run: python3 collection_updates.py schedule-plan >> "$GITHUB_OUTPUT"
+      - name: Check missed collection and record decision
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
+        env:
+          MODE: ${{ steps.due.outputs.mode }}
+        with:
+          script: |
+            const recover = require('./.github/scripts/recover-schedule.cjs')
+            const decision = await recover({
+              actions: github.rest.actions,
+              repo: context.repo,
+              branch: context.payload.repository.default_branch,
+              due: process.env.MODE !== 'skip',
+              dryRun: context.eventName === 'workflow_dispatch'
+            })
+            core.info(decision)
+            await core.summary.addHeading('수집 예약 점검').addRaw(decision).write()
