@@ -173,10 +173,22 @@ def main(mode):
         data["health"] = health
         return data
     if mode == "archive":
-        data = collect()
-        publish(filename,data)
-        print("Replay archive:",len(data["items"]),"source warnings:",data["errors"])
-        return
+        deadline = time.monotonic() + 55 * 60
+        while True:
+            data = collect()
+            publish(filename, data)
+            print("Replay archive:", len(data["items"]), "source warnings:", data["errors"], flush=True)
+            state = data["youtubeState"]
+            def cursors(snapshot):
+                return {name: snapshot.get(name, {}).get("history", {}).get("token")
+                        for name in broadcasts.CHANNELS if not snapshot.get(name, {}).get("history", {}).get("done")}
+            remaining = cursors(state)
+            if not remaining or data["errors"] or state.get("pendingDetails") or time.monotonic() >= deadline:
+                return
+            if remaining == cursors(old.get("youtubeState", {})):
+                return
+            old = data
+            live_feed = previous("broadcast-live.json")
     deadline = time.monotonic() + 55 * 60
     heartbeat = next_standby_check = 0
     published_sha = None

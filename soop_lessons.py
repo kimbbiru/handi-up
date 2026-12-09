@@ -11,7 +11,11 @@ import collect as c
 from lesson_history import atomic, relevant, packed
 
 QUERIES = ("당구 레슨", "당구 강좌", "3쿠션 레슨", "3구 레슨", "당구 시스템", "당구 기초", "당구 난구",
-           "뒤돌리기", "앞돌리기", "옆돌리기", "제각돌리기", "비껴치기", "당구 당점", "당구 두께", "파이브앤하프")
+           "뒤돌리기", "앞돌리기", "옆돌리기", "제각돌리기", "비껴치기", "당구 당점", "당구 두께", "파이브앤하프",
+           "당구레슨", "당구 강의", "당구 스트로크", "당구 빗겨치기", "당구 3쿠션", "당구 옆돌리기",
+           "당구 기본기", "당구 초구", "당구 끌어치기", "3쿠션 연습", "당구교실", "당구 세워치기",
+           "당구 브릿지", "당구 강습", "당구 뱅크샷", "당구 원포인트", "당구 포지션", "당구 난구풀이",
+           "캐롬 레슨", "당구 시스템 강좌")
 PREFIX = "window.HANDI_SOOP_LESSONS = "
 FILE = c.ROOT / "soop-lessons.js"
 TEACH = re.compile(r"레슨|강[좌의]|기초|치는\s*법|시스템|풀이|두께|당점|앞돌|뒤돌|옆돌|제각돌|비껴치|파이브앤하프|스트로크|분리각|당구교실|강습|뱅크샷")
@@ -83,19 +87,41 @@ def main():
     existing = json.loads(FILE.read_text("utf8").split("=",1)[1].strip().removesuffix(";")) if FILE.exists() else []
     records = {x["id"]:x for x in existing}
     errors = []
-    for query in QUERIES:
+    import_sources = set()
+    from concurrent.futures import ThreadPoolExecutor
+
+    def collect_search(term, owner=None):
+        found = {}
+        channels = set()
         count = 0
+        error = None
         try:
-            for batch in pages(query):
+            for batch in pages(term):
                 count += len(batch)
                 for x in batch:
+                    if owner and x.get("user_id") != owner:
+                        continue
                     item = lesson(x, lower.isoformat(), upper.isoformat())
                     if item:
-                        records[item["id"]] = item
+                        found[item["id"]] = item
+                        if x.get("user_id"):
+                            channels.add(x["user_id"])
         except (OSError, ValueError, KeyError, broadcasts.subprocess.SubprocessError) as exc:
-            errors.append(query)
-            print(query,type(exc).__name__,str(exc)[:130],flush=True)
-        print(query,count,len(records),flush=True)
+            error = type(exc).__name__ + ": " + str(exc)[:130]
+        print(term, count, len(found), error or "OK", flush=True)
+        return term, found, channels, error
+
+    # SOOP search can return other authors for a channel ID. Check ownership on every result.
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        for term, found, channels, error in pool.map(collect_search, QUERIES):
+            records.update(found)
+            import_sources.update(channels)
+            if error:
+                errors.append(term)
+        for term, found, _, error in pool.map(lambda owner: collect_search(owner, owner), sorted(import_sources)):
+            records.update(found)
+            if error:
+                errors.append(term)
     atomic(FILE, PREFIX.encode() + packed(sorted(records.values(),key=lambda x:x["id"])) + b";\n")
     if errors:
         raise SystemExit("Unfinished searches: " + ", ".join(errors))
