@@ -43,7 +43,7 @@ def load_report():
 
 def history_coverage(state, today):
     from lesson_history import QUERIES
-    from youtube_history_api import historical_search_jobs, resume_queue
+    from youtube_history_api import historical_search_jobs, next_unstarted_year, resume_queue
     try:
         start = today.replace(year=today.year - 10)
     except ValueError:
@@ -92,7 +92,9 @@ def history_coverage(state, today):
     lists = api.get("curatedDiscovery", {}).get("lists", {})
     curated = dict(known=len(lists), checked=sum(bool(v.get("checked")) for v in lists.values()),
                    continuing=sum(bool(v.get("token")) for v in lists.values()))
-    return dict(years=years, channels=channels, curated=curated, daily=daily, resumeQueue=resume, awaitingFormat=len(api.get("awaitingFormat", {})),
+    unopened = next_unstarted_year(jobs, pages)
+    next_year = dict(query=unopened[1], start=unopened[2].isoformat(), end=unopened[3].isoformat()) if unopened else None
+    return dict(years=years, channels=channels, curated=curated, nextUnstartedYear=next_year, daily=daily, resumeQueue=resume, awaitingFormat=len(api.get("awaitingFormat", {})),
                 membership=api.get("lastMembershipCheck"), formatReview=api.get("lastFormatReview"), playlistScan=api.get("lastPlaylistScan"), progress=api.get("historicalProgress", {}))
 
 

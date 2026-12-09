@@ -224,6 +224,18 @@ def historical_search_jobs(lower, upper, queries, dense):
                                 day += timedelta(days=1)
 
 
+def next_unstarted_year(jobs, pages):
+    annual = [j for j in jobs if j[0].count("/") == 2]
+    by_query, by_year = {}, {}
+    for task, query, start, _ in annual:
+        if task in pages:
+            by_query[query] = by_query.get(query, 0) + 1
+            by_year[start.year] = by_year.get(start.year, 0) + 1
+    # When both have equal coverage, the generator's original order breaks the tie.
+    return min((j for j in annual if j[0] not in pages),
+               key=lambda j: (by_query.get(j[1], 0), by_year.get(j[2].year, 0)), default=None)
+
+
 def resume_queue(jobs, pages, touched):
     pending = [job for job in jobs if pages.get(job[0])]
     return sorted(pending, key=lambda job: touched.get(job[0], ""))
@@ -554,7 +566,13 @@ def run(key, state, library, base, rejected, lower, upper, relevant, queries, sa
                 searches += 1
                 after = checked_at + (timedelta(days=28) if pages.get(task) is False else timedelta(hours=5))
                 discovery[query] = {"checked": checked_at.isoformat(), "after": after.isoformat()}
-        for job in historical_search_jobs(lower, upper, queries, dense):
+        jobs = list(historical_search_jobs(lower, upper, queries, dense))
+        if searches < HISTORY_RUN_LIMIT:
+            unopened = next_unstarted_year(jobs, pages)
+            if unopened:
+                search_page(unopened)
+                searches += 1
+        for job in jobs:
             if searches >= HISTORY_RUN_LIMIT:
                 break
             if pages.get(job[0]) is not False:

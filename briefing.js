@@ -123,7 +123,7 @@ function eventPinKey(e){
  return eventPinPrefix+(dedicated?e.url:e.name.normalize("NFKC").replace(/\s+/g,"")+"|"+e.start);
 }
 function pinSnapshot(e){
- return {name:e.name,start:e.start,end:e.end,place:e.place,url:e.url,entryUntil:e.entryUntil,entryDeadline:e.entryDeadline,entryState:e.entryState};
+ return {name:e.name,start:e.start,end:e.end,place:e.place,url:e.url,eligibility:e.eligibility,fee:e.fee,entryUntil:e.entryUntil,entryDeadline:e.entryDeadline,entryState:e.entryState};
 }
 function eventPinKeys(e) {
  return [...new Set([eventPinKey(e), ...[e.noticePinId,...(e.pinAliases||[])].filter(Boolean).map(id=>eventPinPrefix+id)])];
@@ -202,6 +202,14 @@ function renderPinnedEvents(route,events){
     row.node=element("article","pinRow");row.time=element("strong","pinTime");
     const info=element("div");info.append(sourceLink(e.name,e.url,"eventTitle"),element("small","subtle",deadlineText(e)+(row.live?"":" · 마지막 확인 정보")));
     info.append(element("small","subtle",[e.start && ("개최 "+e.start+(e.end!==e.start?" ~ "+e.end:"")),e.place].filter(Boolean).join(" · ")));
+    if(e.eligibility || e.fee){
+     const details=element("details","pinTerms");
+     details.append(element("summary","","참가 조건 보기"));
+     const facts=element("dl","entryFacts");
+     for(const [label,value] of [["참가 자격",e.eligibility],["참가비",e.fee]])
+      if(value)facts.append(element("dt","",label),element("dd","",value));
+     details.append(facts);info.append(details);
+    }
     if(row.live && (row.live.entryUrl || row.live.entryPortal)){
      row.entry=sourceLink("",row.live.entryUrl || row.live.entryPortal,"entryLink");
      info.append(row.entry);

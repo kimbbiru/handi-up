@@ -61,6 +61,16 @@ class FeedRecoveryTest(unittest.TestCase):
         self.assertFalse(needs_evidence(dict(row,thumbnailEvidenceChecked=True)))
         self.assertFalse(needs_evidence(dict(row,tagReview="manual")))
 
+    def test_contact_point_height_is_tagged_only_with_a_cueing_context(self):
+        from collect import tags, TOPICS, supplement_title_shots
+        for title in ("중상단 무회전으로","하단 2 tip 뒤돌리기","중하단회전"):
+            self.assertIn("당점",tags(title,TOPICS))
+        for title in ("생중계 중단","하단 메뉴에서 확인","상단 카메라"):
+            self.assertNotIn("당점",tags(title,TOPICS))
+        row={"title":"중단 무회전","tagReview":"manual","topics":["연습법"]}
+        supplement_title_shots(row)
+        self.assertEqual(row["topics"],["연습법"])
+
     def test_customer_interviews_are_not_drills(self):
         from lesson_history import relevant
         for title in ("스크린당구연습기 BPS 구입 이유 (고객인터뷰)", "전문가용 당구레슨시스템 고객 사용 후기 및 인터뷰"):

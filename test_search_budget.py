@@ -104,6 +104,13 @@ class BudgetTest(unittest.TestCase):
         with self.assertRaisesRegex(SearchWait,"searchBudget"):
             reserve(state,now+timedelta(minutes=2),"archive",False)
 
+    def test_new_year_slot_balances_query_and_year_without_taking_resume_cursor(self):
+        jobs=list(api.historical_search_jobs(date(2024,1,1),date(2026,12,9),["A","B","C"],{}))
+        pages={"search/2024/A":False,"search/2025/A":"token","search/2024/B":False}
+        self.assertEqual(api.next_unstarted_year(jobs,pages)[0],"search/2026/C")
+        self.assertEqual(api.resume_queue(jobs,pages,{})[0][0],"search/2025/A")
+        self.assertIsNone(api.next_unstarted_year(jobs,{j[0]:False for j in jobs}))
+
     def test_resume_queue_rotates_only_jobs_with_saved_pages(self):
         jobs=[("a",),("b",),("c",),("d",)]
         pages={"a":"token-a","b":"token-b","c":False}

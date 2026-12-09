@@ -435,7 +435,7 @@ async function checkSchedule(){
   }
   try{
     const branch=(await read("")).default_branch;
-    const workflows=[["수집","refresh.yml"],["예약 진단","schedule-diagnostic.yml"]];
+    const workflows=[["수집","refresh.yml"],["대회·LIVE","broadcasts.yml"],["예약 진단","schedule-diagnostic.yml"]];
     const results=await Promise.allSettled(workflows.map(async ([label,file])=>{
       const path="/actions/workflows/"+file;
       const ref=encodeURIComponent(branch);
@@ -448,7 +448,7 @@ async function checkSchedule(){
       else row.append("예약 실행 기록 없음");
       row.append(" · 예약 이력 "+events.total_count+"건 · ",sourceLink("기본 브랜치 예약식 ↗","https://github.com/kimbbiru/handi-up/blob/"+ref+"/.github/workflows/"+file));
       if(expressions.length)row.append(element("small","subtle"," UTC "+expressions.join(" / ")));
-      if(run && file==="refresh.yml"){
+      if(run && file!=="schedule-diagnostic.yml"){
         const labels={success:"성공",skipped:"건너뜀",failure:"실패",cancelled:"취소",in_progress:"진행 중",queued:"대기",waiting:"대기",pending:"대기",timed_out:"시간 초과"};
         try{
           const {jobs}=await read("/actions/runs/"+run.id+"/jobs?per_page=100");
@@ -457,8 +457,13 @@ async function checkSchedule(){
           const targets=[["레슨","Collect recent lessons and resume history via YouTube Data API"],
             ["뉴스·랭킹·대회","Collect news, rankings and tournaments"],["SNS","Collect public billiards social posts"]];
           const state=item=>item ? (labels[item.conclusion || item.status] || item.conclusion || item.status) : "기록 대기";
-          const details=targets.map(([name,step])=>name+" "+(build?.conclusion==="skipped"?"건너뜀":state(steps.find(s=>s.name===step))));
-          details.push("배포 "+state(jobs.find(job=>job.name==="deploy")));
+          let details;
+          if(file==="broadcasts.yml"){
+            details=[["대회 다시보기","archive"],["LIVE","live"]].map(([label,name])=>label+" "+state(jobs.find(job=>job.name===name)));
+          }else{
+            details=targets.map(([name,step])=>name+" "+(build?.conclusion==="skipped"?"건너뜀":state(steps.find(s=>s.name===step))));
+            details.push("배포 "+state(jobs.find(job=>job.name==="deploy")));
+          }
           row.append(element("span","scheduleSteps"," · 최근 예약 작업 결과 · "+details.join(" · ")));
         }catch{
           row.append(" · 작업별 상태 조회 실패");
@@ -537,6 +542,10 @@ function syncDisplay() {
       channels.append(byChannel);
       const progress=coverage.progress || {};
       const messages=[];
+      if(coverage.nextUnstartedYear){
+        const j=coverage.nextUnstartedYear;
+        messages.push(element("p","","미시작 연도 검색 우선 대상 · "+j.start+" ~ "+j.end+" · "+j.query));
+      }
       if(coverage.resumeQueue?.length){
         const queue=element("details"), list=element("ol");
         queue.append(element("summary","","저장 지점에서 재개할 검색 "+coverage.resumeQueue.length+"건"));
