@@ -9,7 +9,7 @@ self.addEventListener("message",event=>{
   }))));
 });
 self.addEventListener("install",event => {
-  event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(shell)).then(()=>self.skipWaiting()));
+  event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(shell.map(file => new Request(file,{cache:"reload"})))).then(()=>self.skipWaiting()));
 });
 self.addEventListener("activate",event => event.waitUntil(self.clients.claim()));
 self.addEventListener("fetch",event => {

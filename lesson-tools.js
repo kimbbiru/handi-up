@@ -32,12 +32,18 @@ function openLessonRanking(format, items) {
     const preview = element("div","rankPreview");
     const cover = watchLink(item,"cover");
     const img = element("img");
-    img.alt = ""; img.loading = "lazy"; img.src = thumbnail(item.id);
-    img.onerror = () => {
-      img.onerror = null;
-      img.src = "thumbs/hero-carom.webp";
-    };
+    img.alt = ""; img.width = 320; img.height = 180;
+    img.loading = list.childElementCount < 6 ? "eager" : "lazy";
+    const candidates = [thumbnail(item.id), item.thumbnailUrl];
+    if (!item.id.startsWith("soop:")) candidates.push("https://i.ytimg.com/vi/" + item.id + "/hqdefault.jpg");
+    const urls = unique(candidates.filter(url => url && url !== "thumbs/hero-carom.webp"));
+    function loadNext() {
+      if (urls.length) img.src = urls.shift();
+      else cover.replaceChildren(element("span","missingRankThumb","썸네일 미제공"));
+    }
+    img.onerror = loadNext;
     cover.append(img);
+    loadNext();
     preview.append(cover,saveButton(item));
     const details = element("div","rankDetails");
     const tags = unique([...item.shots,...item.topics]);
@@ -50,4 +56,5 @@ function openLessonRanking(format, items) {
   }
   $("toolsBody").replaceChildren(element("p","",ranked.length ? "전체 채널에서 확인된 조회수 기준 · " + ranked.length + "편" : "조회수가 확인된 영상이 없습니다."),list);
   $("lessonDialog").showModal();
+  $("lessonDialog").scrollTop = 0;
 }
