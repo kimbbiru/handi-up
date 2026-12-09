@@ -1,7 +1,7 @@
 "use strict";
 const tournamentFeed = (() => {
   const root = "https://raw.githubusercontent.com/kimbbiru/handi-up/broadcast-data/broadcast-";
-  const cached = {}, lastRead = {}, busy = {}, expanded = new Map();
+  const cached = {}, busy = {}, expanded = new Map();
   let active = "", league = "", lastLayout = "";
   let replayOrder = "time";
   const queries = {archive:"", live:""};
@@ -276,13 +276,14 @@ const tournamentFeed = (() => {
       "Content-Type":"application/json","Last-Modified":new Date(data.checked).toUTCString()
     }}));
   }
-  async function refresh(force=false) {
+  let pollTimer;
+  async function refresh() {
+    clearTimeout(pollTimer);
     const mode=active;
     if (!mode || document.hidden) return;
     if (mode==="live") draw();
     if (busy[mode]) return;
     const live=mode==="live", interval=live ? 15000 : 3600000;
-    if (!force && Date.now()-(lastRead[mode]||0)<interval) return;
     busy[mode]=true;
     try {
       const read = async (url, headers={}) => {
@@ -328,7 +329,7 @@ const tournamentFeed = (() => {
       }
       const results=await Promise.allSettled(feeds);
       if(results.every(result=>result.status==="rejected")) throw Error("feed");
-      readFailed[mode]=false;lastRead[mode]=Date.now(); if(active===mode) draw();
+      readFailed[mode]=false; if(active===mode) draw();
       if(!live)await keepReplays(cached[mode]).catch(()=>{});
     } catch {
       readFailed[mode]=true;
@@ -346,11 +347,17 @@ const tournamentFeed = (() => {
         } catch { /* The seed is optional when offline. */ }
       }
       if(active===mode) draw(true);
-    } finally { busy[mode]=false; }
+    } finally {
+      busy[mode]=false;
+      if (active===mode && !document.hidden) {
+        pollTimer=setTimeout(refresh, readFailed[mode] ? 15000 : interval);
+      }
+    }
   }
 
   function open(mode) {
     if (mode===active) return;
+    clearTimeout(pollTimer);
     active=mode; league=""; lastLayout=""; expanded.clear();
     $("broadcasts").hidden=!mode;
     if (!mode) return;
@@ -368,10 +375,13 @@ const tournamentFeed = (() => {
         league=i ? label : "";filters();draw();
       },i ? league===label : !league)));
     }
-    filters();draw();refresh(true);
+    filters();draw();refresh();
   }
-  window.addEventListener("online",()=>refresh(true));
-  setInterval(()=>refresh(),15000);
-  document.addEventListener("visibilitychange",()=>{if(!document.hidden)refresh(true);});
+  window.addEventListener("online", refresh);
+  window.addEventListener("pageshow", event=>{if(event.persisted)refresh();});
+  document.addEventListener("visibilitychange", ()=>{
+    if (document.hidden) clearTimeout(pollTimer);
+    else refresh();
+  });
   return {open};
 })();
