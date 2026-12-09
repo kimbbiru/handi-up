@@ -337,12 +337,14 @@ function scheduleEvents(data){
   const id=key(item);
   const matches=item.matchedUrls?.length ? [...events.values()].filter(e=>e.start===item.start &&
    [e.url,e.noticeUrl,e.regionalRules].some(url=>item.matchedUrls.includes(url))) : [];
-  const existing=matches.length===1?matches[0]:events.get(id);
+  const reviewedMatch=[...events.values()].find(e=>e.start===item.start && e.mapUrl===item.url);
+  const existing=reviewedMatch||(matches.length===1?matches[0]:events.get(id));
   if(!existing){
    events.set(id,{...item,mapUrl:item.url,groups:noticeGroups(item)});
    continue;
   }
   existing.mapUrl=item.url;
+  existing.pinAliases=[...new Set([...(existing.pinAliases||[]),eventPinKey(item).slice(eventPinPrefix.length)])];
   const reviewed=new Set(item.reviewedFields||[]);
   for(const field of ["posterUrl","posterNote","originalNoticeUrl","entryNote","fee","eligibility","rulesUrl"]){
    if(reviewed.has(field) && (!existing.regionalCutoff || !existing[field] || field==="originalNoticeUrl"))existing[field]=item[field];

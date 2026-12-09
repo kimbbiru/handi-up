@@ -424,6 +424,55 @@ def pardus_board(today, previous, load=pardus_listing):
     return sorted(posts.values(), key=lambda r: (bool(r.get("pinned")), r["postId"]), reverse=True), list(candidates.values()), ok
 
 
+def reconcile_pardus_editions(feed, reviews=None):
+    """Link explicitly verified notices to one dated edition, keeping older saved-event IDs."""
+    if reviews is None:
+        reviews = json.loads((ROOT / "pardus-edition-links.json").read_text(encoding="utf-8"))
+    posts = {post["postId"]: post for post in feed.get("boardPosts", [])}
+    notices = {row["postId"]: row for row in feed.get("notices", [])}
+    rows = list(feed["items"])
+    for review in reviews:
+        primary = review["postId"]
+        members = {primary, *review["related"]}
+        candidates = [row for row in rows if members.intersection([row["postId"], *row.get("repostIds", [])])]
+        if any(row["start"] != review["start"] for row in candidates):
+            continue
+        if not candidates and not (members & (posts.keys() | notices.keys())):
+            continue
+        candidates.sort(key=lambda row: row["postId"] != primary)
+        row = dict(candidates[0]) if candidates else {}
+        if candidates and row["postId"] not in members:
+            primary = row["postId"]
+        aliases = set()
+        for candidate in candidates:
+            for field, value in candidate.items():
+                if not row.get(field) and value:
+                    row[field] = value
+            members.update([candidate["postId"], *candidate.get("repostIds", [])])
+            aliases.update(candidate.get("pinAliases", []))
+            if candidate.get("stableId"):
+                aliases.add(candidate["stableId"])
+        row.update({key: value for key, value in review.items() if key != "related"})
+        row.setdefault("end", review["start"])
+        row.setdefault("groups", [])
+        row.setdefault("stableId", f"notice-{primary}")
+        row.setdefault("posted", posts.get(primary, {}).get("posted", ""))
+        row["postId"] = primary
+        row["url"] = f"https://cafe.naver.com/pardus/{primary}"
+        row["repostIds"] = sorted(members - {primary})
+        if aliases - {row["stableId"]}:
+            row["pinAliases"] = sorted(aliases - {row["stableId"]})
+        if row.get("cancelledBy") or row.get("cancellationUrl"):
+            row["entryState"] = "closed"
+        rows = [existing for existing in rows if existing not in candidates]
+        rows.append(row)
+        for member in members:
+            notices.pop(member, None)
+    feed["items"] = sorted(rows, key=lambda r: (r["start"], r["postId"]))
+    feed["notices"] = list(notices.values())
+    return feed
+
+
 def pardus(now,previous):
     today=datetime.fromisoformat(now).date()
     zone=timezone(timedelta(hours=9))
@@ -533,9 +582,10 @@ def pardus(now,previous):
             dated[row["postId"]]=dict(row)
     feed=apply_reviewed_editions(dict(checked=now,items=list(dated.values()),notices=list(notices.values())))
     result=refresh_notices(feed,previous,posters)
+    result["boardPosts"] = board_posts
+    reconcile_pardus_editions(result)
     for row in result["items"]:
         add_title_handicap(row)
-    result["boardPosts"] = board_posts
     result["latestPostId"]=max(seen_posts|{last_id}) if listing_ok else last_id
     reposts=sum(len(r.get("repostIds", [])) for r in result["items"])
     pending=sum(bool(r.get("deadlineCheck")) for r in result["items"]+result["notices"])

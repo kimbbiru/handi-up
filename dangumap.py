@@ -158,6 +158,7 @@ def link_editions(calendar):
         notice = row.get("originalNoticeUrl")
         by_notice = [r for r in dated if notice and (notice in (r.get("url"), r.get("rulesUrl")) or
                      notice in {f"https://cafe.naver.com/pardus/{pid}" for pid in r.get("repostIds", [])})]
-        matches = direct or by_notice or [r for r in dated if same_edition(row, r)]
+        reviewed = [r for r in dated if r.get("mapUrl") == row["url"]]
+        matches = reviewed or direct or by_notice or [r for r in dated if same_edition(row, r)]
         if len(matches) == 1:
             row["matchedUrls"] = [matches[0]["url"]]

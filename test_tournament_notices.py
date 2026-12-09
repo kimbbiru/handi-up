@@ -113,6 +113,22 @@ class TournamentRefreshTest(unittest.TestCase):
         self.assertNotIn("deadlineCheck",event)
         self.assertEqual(sources.visits.count(1),2)
 
+    def test_reviewed_post_links_merge_one_edition_and_keep_saved_ids(self):
+        from briefing import reconcile_pardus_editions
+        from copy import deepcopy
+        a = notice(71, start=DAY, stableId="first")
+        b = notice(72, start=DAY, stableId="second", cancelledBy=72)
+        review = dict(postId=71, related=[72, 73], start=DAY, name=NAME)
+        feed = dict(items=[a, b], notices=[notice(73)], boardPosts=[dict(postId=73, posted=DAY)])
+        reconcile_pardus_editions(feed, [review])
+        event, = feed["items"]
+        self.assertEqual((event["repostIds"], event["pinAliases"], event["entryState"]), ([72, 73], ["second"], "closed"))
+        self.assertFalse(feed["notices"])
+        snapshot = deepcopy(feed)
+        self.assertEqual(reconcile_pardus_editions(feed, [review]), snapshot)
+        feed["items"][0]["start"] = "2027-02-01"
+        self.assertEqual(reconcile_pardus_editions(feed, [review])["items"][0]["start"], "2027-02-01")
+
     def test_same_edition_and_different_brackets(self):
         a = notice(1, start=DAY, stableId="saved")
         b = notice(2, start=DAY, name=NAME+" 참가접수", entryUntil="2026-12-25")
