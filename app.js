@@ -478,6 +478,24 @@ async function checkSchedule(){
   }finally{control.disabled=false;}
 }
 $("checkSchedule")?.addEventListener("click",checkSchedule);
+function additionDetails(ids,kind){
+  const panel=element("details","addedLessons"),list=element("ul");
+  panel.append(element("summary","",kind+" "+ids.length.toLocaleString("ko-KR")+"편 보기"),list);
+  let offset=0;
+  const append=()=>{
+    for(const id of ids.slice(offset,offset+20)){
+      const row=element("li"),title=starter.get(id)?.title || id;
+      row.append(sourceLink(title,"https://www.youtube.com/watch?v="+encodeURIComponent(id)));
+      list.append(row);
+    }
+    offset=list.children.length;
+    more.hidden=offset>=ids.length;
+  };
+  const more=button("다음 영상 더 보기","chip",append);
+  panel.append(more);
+  panel.ontoggle=()=>{if(panel.open && !offset)append();};
+  return panel;
+}
 function syncDisplay() {
   const report = window.HANDI_UPDATES;
   const rows = report?.windows || [];
@@ -597,6 +615,12 @@ function syncDisplay() {
       wrapper.append(sourceLink(label+" 수집 "+stamp(run.checked)+" ↗","https://github.com/kimbbiru/handi-up/actions/runs/"+run.id));
       statusCell.append(wrapper);
     }
+    for(const [form,label] of [["short","숏폼"],["long","롱폼"]]){
+      const ids=entry.addedIds?.[form];
+      if(ids?.length)statusCell.append(additionDetails(ids,label));
+    }
+    const missing=entry.short+entry.long-(entry.addedIds?.short?.length||0)-(entry.addedIds?.long?.length||0);
+    if(missing>0)statusCell.append(element("small","subtle","영상별 기록이 없는 이전 집계 "+missing.toLocaleString("ko-KR")+"편"));
     tr.append(date,element("td","",count(entry.short)),element("td","",count(entry.long)),statusCell);
     return tr;
   }));

@@ -139,8 +139,11 @@ def add_window(report, start, before, after, checked, status, *, seen, event="",
     if row.get("status") == "initial" or status == "initial":
         row["initial"] = True
     seen.update(before)
-    for vid in after.keys() - seen:
-        row[after[vid]] += 1
+    additions = row.setdefault("addedIds", {"short": [], "long": []})
+    for vid in sorted(after.keys() - seen):
+        form = after[vid]
+        additions[form].append(vid)
+        row[form] += 1
     seen.update(after)
     if event in ("schedule", "workflow_dispatch", "push") and run_id.isascii() and run_id.isdecimal():
         run = {"id":run_id, "checked":checked}

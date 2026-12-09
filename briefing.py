@@ -568,8 +568,11 @@ def gyeonggi_calendar(now, previous):
         if not re.search(r"3\s*(?:쿠션|C\b)",title,re.I) or link[1]=="429":
             continue
         url = urljoin(GYEONGGI_BOARD,"competition_view.php?bc_id="+link[1])
-        status = plain(re.findall(r"<td\b[^>]*>(.*?)</td>",tr,re.I|re.S)[-1])
-        if status in ("신청가능","접수중","접수예정","신청예정") or url in saved:
+        cells = [plain(td) for td in re.findall(r"<td\b[^>]*>(.*?)</td>",tr,re.I|re.S)]
+        status = cells[-1]
+        period = re.fullmatch(r"(\d\d-\d\d-\d\d)\s*~\s*(\d\d-\d\d-\d\d)",cells[1]) if len(cells)>1 else None
+        current = period and ("20"+period[2]) >= now[:10]
+        if current or status in ("신청가능","접수중","접수예정","신청예정") or url in saved:
             notices[url] = (title,status)
     if not found_board:
         raise ValueError("Organizer event list unavailable")
@@ -620,7 +623,9 @@ def gyeonggi_notice(html,url=GYEONGGI_NOTICE,listed_title="",listed_status=""):
             row["entryUntil"]=days[-1]
     if row.get("entryUntil"):
         row["deadlineSource"] = url
-        row["entryState"]="open" if re.search(r"접수\s*중|신청\s*가능",cells.get("접수상태") or listed_status) else "unknown"
+        status = re.sub(r"\s+","",cells.get("접수상태") or listed_status)
+        row["entryState"] = {"접수중":"open","신청가능":"open","마감":"closed","접수마감":"closed",
+                             "접수예정":"upcoming","신청예정":"upcoming"}.get(status,"unknown")
 
     # This entry form covers the professional division. The organizer lists
     # recreational Scotch matches and their separate cutoff in the same notice.

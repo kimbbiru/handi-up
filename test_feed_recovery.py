@@ -21,6 +21,23 @@ class FeedRecoveryTest(unittest.TestCase):
         row=next(r for r in feed["items"] if r["url"]==url)
         self.assertEqual((row["entryDeadline"],row["entryState"],row["region"]),("2026-12-14T23:00:00+09:00","open","경기"))
 
+    def test_closed_registration_remains_visible_until_event_ends(self):
+        board='<tr><td><a href="competition_view.php?bc_id=427&amp;">제천 3쿠션</a></td><td>26-12-16 ~ 26-12-20</td><td>마감</td></tr>'
+        url="https://www.gbpa.or.kr/gbpa/competition_view.php?bc_id=427"
+        detail="".join("<tr><th>"+k+"</th><td>"+v+"</td></tr>" for k,v in [
+            ("대회명","제천 3쿠션"),("장소","제천체육관"),("대회기간","2026-12-16 ~ 2026-12-20"),
+            ("신청기간","2026-11-09 00시 ~ 2026-11-30 14시")])
+        with patch.object(briefing,"read",side_effect={briefing.GYEONGGI_BOARD:board,briefing.GYEONGGI_NOTICE:detail,url:detail}.__getitem__):
+            rows=briefing.gyeonggi_calendar("2026-12-09",{})["items"]
+        self.assertEqual(next(r for r in rows if r["url"]==url)["entryState"],"closed")
+
+    def test_named_billiards_systems_in_bilingual_titles(self):
+        from collect import tags,TOPICS
+        for t in ("Plus System","half system","Billiards Systems","파이브 & 하프"):
+            self.assertIn("시스템",tags(t,TOPICS))
+        for t in ("Operating system update","Sound system","System requirements"):
+            self.assertNotIn("시스템",tags(t,TOPICS))
+
     def test_offline_detail_keeps_dates_without_renewing_old_open_status(self):
         saved={"items":[{"name":"공고","url":briefing.GYEONGGI_NOTICE,"entryState":"open","end":"2026-12-22"}]}
         board='<tr><td><a href="competition_view.php?bc_id=429&amp;">공고</a></td><td>신청가능</td></tr>'

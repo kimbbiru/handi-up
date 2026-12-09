@@ -146,6 +146,15 @@ class CollectionUpdatesTest(unittest.TestCase):
         updates.add_window(report, updates.window_start(tomorrow), {"old"}, after, start, "checked", seen=seen)
         self.assertEqual((report["windows"][0]["short"], report["windows"][0]["long"]), (0,0))
 
+    def test_added_video_evidence_keeps_first_format_and_legacy_totals(self):
+        report={"windows":[{"start":"slot","short":1,"long":2}]}
+        seen={"legacy"}
+        updates.add_window(report,"slot",{"legacy"},{"a":"short","b":"long"},"now","checked",seen=seen)
+        updates.add_window(report,"slot",set(),{"a":"long","b":"long"},"later","checked",seen=seen)
+        row=report["windows"][0]
+        self.assertEqual(row["addedIds"],{"short":["a"],"long":["b"]})
+        self.assertEqual((row["short"],row["long"]),(2,3))
+
     def test_window_keeps_separate_verified_run_links(self):
         report={"windows":[]}
         for source, run in [("schedule","100"),("push","101"),("schedule","102"),("schedule","bad")]:

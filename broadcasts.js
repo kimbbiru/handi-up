@@ -39,6 +39,9 @@ const tournamentFeed = (() => {
   }
 
   function updateFavorites() {
+    const empty=favorites.player.size+favorites.event.size===0;
+    if(empty)onlyFavorites=false;
+    $("watchOnly").disabled=empty;
     $("watchTotals").textContent = "선수 "+favorites.player.size+"명 · 대회 "+favorites.event.size+"개";
     const chips = [];
     for (const [kind,names] of Object.entries(favorites)) {

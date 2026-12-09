@@ -273,8 +273,25 @@ function scheduleEvents(data){
  const key=e=>scheduleText(e.name).normalize("NFKC").replace(/\s+/g,"")+":"+e.start+":"+e.end;
  const calendar=data.calendar||{};
  for(const [source,feed] of Object.entries(calendar)){
-  if(source==="대한체육회"||source==="파두스")continue;
+  if(source==="대한체육회"||source==="파두스"||source==="경기도당구연맹")continue;
   for(const item of feed.items)events.set(key(item),{...item,entryChecked:feed.checked});
+ }
+ const regional=calendar["경기도당구연맹"];
+ for(const item of regional?.items||[]){
+  const id=key(item),primary=events.get(id);
+  if(!primary){events.set(id,{...item,entryChecked:regional.checked});continue;}
+  const merged={...item,...primary,
+   entryChecked:primary.entryState?primary.entryChecked:regional.checked,
+   groups:[...new Set([...primary.groups,...item.groups])],
+   audiences:[...new Set([...(primary.audiences||[]),...(item.audiences||[])])],
+   pinAliases:[...new Set([...(primary.pinAliases||[]),eventPinKey(item).slice(eventPinPrefix.length)])]};
+  if(item.rulesUrl){
+   merged.regionalRules=item.rulesUrl;
+   for(const field of ["fee","eligibility"]){
+    if(!primary[field] && item[field])merged[field]="경기도당구연맹 접수 기준 · "+item[field];
+   }
+  }
+  events.set(id,merged);
  }
  const board=calendar["대한체육회"];
  for(const item of board?.items||[]){
@@ -333,6 +350,10 @@ function entryFacts(event){
  if(event.rulesUrl){
   const link=element("dd");link.append(sourceLink("일정·접수 요강 ↗",event.rulesUrl));
   facts.append(element("dt","","대회 요강"),link);
+ }
+ if(event.regionalRules && event.regionalRules!==event.rulesUrl){
+  const link=element("dd");link.append(sourceLink("경기도당구연맹 접수 요강 ↗",event.regionalRules));
+  facts.append(element("dt","","지역 접수 요강"),link);
  }
  if(event.postId && event.noticeUrl){
   const primary=new URL(event.noticeUrl);
