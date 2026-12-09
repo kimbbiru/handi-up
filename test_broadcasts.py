@@ -17,6 +17,51 @@ class BroadcastTest(unittest.TestCase):
             self.assertEqual(request.call_args.kwargs["id"],"aaaaaaaaaaa")
             self.assertNotIn("pendingLive",second["youtubeState"])
 
+    def test_scheduled_match_survives_discovery_rotation_and_api_failure(self):
+        vid = "aaaaaaaaaaa"
+        source = {"id":vid, "snippet":{"channelId":b.CHANNELS["pbatv"][0], "channelTitle":"PBA TV",
+                  "title":"김 vs 이 PBA 챔피언십 결승", "publishedAt":"2026-12-09T08:00:00Z",
+                  "liveBroadcastContent":"upcoming"}, "status":{"privacyStatus":"public"},
+                  "liveStreamingDetails":{"scheduledStartTime":"2026-12-09T12:00:00Z"}}
+        with patch.dict(b.os.environ, {"YOUTUBE_API_KEY":"test"}), patch.object(b,"soop_live",return_value=[]), \
+             patch.object(b,"match_ids",side_effect=[{vid},set(),set(),set(),set()]), \
+             patch.object(b,"with_checkpoint") as api, patch.object(b.time,"time",return_value=1000) as clock:
+            request = api.return_value
+            request.return_value = {"items":[source]}
+            scheduled = b.collect("live")
+            self.assertFalse(scheduled["items"])
+            self.assertEqual(scheduled["youtubeState"]["upcomingChecks"], {vid:1300})
+            clock.return_value = 1050
+            waiting = b.collect("live", scheduled)
+            self.assertEqual(request.call_count, 1)
+            clock.return_value = 1300
+            request.side_effect = b.ApiError("rateLimitExceeded")
+            failed = b.collect("live", waiting)
+            self.assertIn(vid, failed["youtubeState"]["upcomingChecks"])
+            request.side_effect = None
+            source["snippet"]["liveBroadcastContent"] = "live"
+            active = b.collect("live", failed)
+            self.assertEqual([row["id"] for row in active["items"]], ["yt:"+vid])
+            self.assertEqual(active["youtubeState"]["upcomingChecks"], {})
+            source["liveStreamingDetails"]["actualEndTime"] = "2026-12-09T13:00:00Z"
+            ended = b.collect("live", active)
+            self.assertFalse(ended["items"])
+            self.assertIn(vid, ended["youtubeState"]["endedStreams"])
+
+    def test_publish_reuses_blob_sha_and_recovers_from_conflict(self):
+        import broadcast_feed as feed
+        from urllib.error import HTTPError
+        with patch.object(feed, "github") as api, patch.object(feed.time, "sleep"):
+            api.side_effect = [{"sha":"old"}, {"content":{"sha":"first"}}, {"content":{"sha":"second"}}]
+            first = feed.publish("broadcast-live.json", {"items":[]})
+            self.assertEqual(feed.publish("broadcast-live.json", {"items":[]}, first), "second")
+            self.assertEqual(api.call_count, 3)
+            self.assertEqual(api.call_args.args[1]["sha"], "first")
+            api.reset_mock()
+            api.side_effect = [HTTPError("url",409,"Conflict",{},None), {"sha":"reloaded"}, {"content":{"sha":"third"}}]
+            self.assertEqual(feed.publish("broadcast-live.json", {"items":[]}, "stale"), "third")
+            self.assertEqual(api.call_args.args[1]["sha"], "reloaded")
+
     def test_carom_channel_disciplines(self):
         row = b.youtube_row("aaaaaaaaaaa", "Jaspers vs Kim | 3-Cushion World Cup 2026", "Kozoom Carom")
         self.assertEqual(row["leagues"], ["UMB"])

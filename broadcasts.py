@@ -245,12 +245,22 @@ def match_ids(request, live, state, attempt):
     return candidates
 
 
+def next_upcoming_check(stream, now_seconds):
+    try:
+        start = int(datetime.fromisoformat(stream["scheduledStartTime"].replace("Z", "+00:00")).timestamp())
+    except (KeyError, ValueError):
+        return now_seconds + 30
+    # Watch closely near the advertised start. Check for schedule changes even when far away.
+    return now_seconds + max(30, min(300, start - now_seconds - 120))
+
+
 def collect(mode, previous=None, live_feed=None):
     live = mode == "live"
     previous = previous or {}
     rows = {} if live else {r["id"]:r for r in previous.get("items",[])}
     active_ids = {r["id"] for r in (live_feed or {}).get("items", []) if r["id"].startswith("yt:")}
-    awaiting_ids = set((live_feed or {}).get("youtubeState", {}).get("awaitingEnd", {}))
+    live_state = (live_feed or {}).get("youtubeState", {})
+    awaiting_ids = set(live_state.get("awaitingEnd", {})) | set(live_state.get("upcomingChecks", {}))
     for vid in active_ids | {"yt:"+vid for vid in awaiting_ids}:
         rows.pop(vid, None)
     for row in rows.values():
@@ -304,6 +314,13 @@ def collect(mode, previous=None, live_feed=None):
         request = with_checkpoint(key, state)
         ids = match_ids(request, live, state, attempt)
         if live:
+            now_seconds = int(time.time())
+            upcoming = state["upcomingChecks"] = dict(state.get("upcomingChecks", {}))
+            quiet = state["quietUntil"] = {vid: until for vid, until in state.get("quietUntil", {}).items()
+                                           if vid in ids and until > now_seconds}
+            ids.difference_update(quiet)
+            ids.update(upcoming)
+            ids.difference_update(vid for vid, due in upcoming.items() if due > now_seconds)
             ids.update(awaiting_end)
             ids.update(state.get("pendingLive", []))
         else:
@@ -323,29 +340,45 @@ def collect(mode, previous=None, live_feed=None):
         ids = sorted(ids)
         for i in range(0,len(ids),50):
             def details():
-                return request("videos",part="snippet,liveStreamingDetails,contentDetails,status"+("" if live else ",statistics"),id=",".join(ids[i:i+50]))
+                if live:
+                    return request("videos", part="snippet,liveStreamingDetails,status", id=",".join(ids[i:i+50]),
+                                   fields="items(id,snippet(title,description,channelId,channelTitle,publishedAt,liveBroadcastContent,thumbnails),status/privacyStatus,liveStreamingDetails(scheduledStartTime,actualStartTime,actualEndTime))")
+                return request("videos",part="snippet,liveStreamingDetails,contentDetails,status,statistics",id=",".join(ids[i:i+50]))
             data = attempt("YouTube 방송 상태",details)
             if data is None:
                 state["pendingLive" if live else "pendingDetails"] = ids[i:]
                 break
+            if live:
+                # A successful lookup omits deleted or inaccessible IDs.
+                watched = upcoming.keys() & set(ids[i:i+50])
+                for v in watched:
+                    upcoming.pop(v)
             for v in ids[i:i+50]:
                 rows.pop("yt:"+v,None)
             for item in data.get("items",[]):
                 s = item["snippet"]
-                if s.get("liveBroadcastContent") == "upcoming" or item["status"].get("privacyStatus")!="public":
+                if item["status"].get("privacyStatus")!="public":
                     continue
                 if s.get("channelId") not in channel_ids and "장애" not in s["title"]:
                     continue
                 stream = item.get("liveStreamingDetails",{})
+                if s.get("liveBroadcastContent") == "upcoming":
+                    if live and not stream.get("actualEndTime"):
+                        upcoming[item["id"]] = next_upcoming_check(stream, now_seconds)
+                    continue
                 is_live = s.get("liveBroadcastContent")=="live" and not stream.get("actualEndTime")
                 if live and is_live:
                     awaiting_end.pop(item["id"], None)
-                if live and stream.get("actualEndTime") and item["id"] in awaiting_end:
+                if live and item["id"] in watched and stream.get("actualStartTime") and not is_live:
+                    awaiting_end.setdefault(item["id"], checked_day.isoformat())
+                if live and stream.get("actualEndTime") and (item["id"] in awaiting_end or item["id"] in watched):
                     awaiting_end.pop(item["id"], None)
                     ended = state.setdefault("endedStreams",[])
                     if item["id"] not in ended:
                         ended.append(item["id"])
                         del ended[:-200]
+                if live and not is_live and item["id"] not in awaiting_end:
+                    quiet[item["id"]] = now_seconds + (3600 if stream.get("actualEndTime") else 120)
                 known_stream = stream or item["id"] in awaiting_ids or ("yt:"+item["id"]) in active_ids
                 if is_live != live or (not live and known_stream and not stream.get("actualEndTime")):
                     continue

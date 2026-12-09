@@ -54,23 +54,29 @@ def previous(filename):
         return {}
 
 
-def publish(filename, data):
+def publish(filename, data, known_sha=None):
     packed = json.dumps(data,ensure_ascii=False,separators=(",",":")).encode()
     payload = {"branch":BRANCH, "message":"Refresh "+filename,
                "content":base64.b64encode(packed).decode("ascii")}
     for attempt in range(3):
+        if known_sha is None:
+            try:
+                meta = github("contents/"+filename+"?ref="+BRANCH)
+                known_sha = meta["sha"]
+            except HTTPError as exc:
+                if exc.code != 404:
+                    raise
+        if known_sha:
+            payload["sha"] = known_sha
+        else:
+            payload.pop("sha", None)
         try:
-            meta = github("contents/"+filename+"?ref="+BRANCH)
-            payload["sha"] = meta["sha"]
-        except HTTPError as exc:
-            if exc.code != 404:
-                raise
-        try:
-            github("contents/"+filename, payload, "PUT")
-            return
+            result = github("contents/"+filename, payload, "PUT")
+            return result["content"]["sha"]
         except HTTPError as exc:
             if exc.code != 409 or attempt == 2:
                 raise
+            known_sha = None
             time.sleep(2)
 
 
@@ -173,6 +179,7 @@ def main(mode):
         return
     deadline = time.monotonic() + 55 * 60
     heartbeat = next_standby_check = 0
+    published_sha = None
     published = old
     failures = 0
     standby = None
@@ -202,7 +209,7 @@ def main(mode):
                 if handoff_changed or data["items"] != old.get("items") or data["errors"] != old.get("errors") or start >= heartbeat or deadline-start < 60:
                     data["health"]["runner"] = os.environ.get("GITHUB_RUN_ID")
                     data["freshness"] = freshness_window(published, data["checked"], int(time.time()))
-                    publish(filename, data)
+                    published_sha = publish(filename, data, published_sha)
                     published = data
                     has_published = True
                     print(data["checked"], len(data["items"]), "live; source warnings:", data["errors"], flush=True)
