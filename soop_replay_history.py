@@ -15,6 +15,15 @@ OWNERS = ("kpcsports", "pba01", "kbfsports", *(f"kbfsports{i}" for i in range(1,
 OTHER = re.compile(r"포켓|스누커|예술구|잉글리시빌리어드|[49]볼|10볼|pool|snooker|artistic", re.I)
 
 
+def bracketed_event(title,day):
+    """KBF places the event after a nested discipline label and the players before it."""
+    match = re.search(r"\[\s*\[[^]\[]+\]\s*([^]\[]+)\]\s*$",title)
+    if not match:
+        return ""
+    event = re.split(r"\s+(?:일반부|선수부|동호인부|남자|여자|개인전|단체전|예선|본선|결승|준결승|\d+강)\b",match[1])[0]
+    return b.canonical(event,day) if b.EVENT_WORD.search(event) else ""
+
+
 def replay(item, owner):
     if item.get("user_id") != owner or item.get("auth") != "OPEN_ALL" or item.get("grade") not in ("0",0):
         return
@@ -31,7 +40,7 @@ def replay(item, owner):
         return
     clean = re.sub(r"\[(?:전문선수|생활체육)[^\]]{0,25}\]", "", raw)
     clean = re.split(r"\s+LIVE\b", clean, flags=re.I)[0] if "PBA" in clean.upper() else clean
-    evt = b.event_name(clean,day,item.get("user_nick",""))
+    evt = bracketed_event(raw,day) or b.event_name(clean,day,item.get("user_nick",""))
     if not evt and owner=="kpcsports":
         match = re.search(r"(제\s*\d+회\s*전국장애인체육대회)",raw)
         if match:
@@ -59,6 +68,11 @@ def replay(item, owner):
 def collect(previous, rows):
     sources = [key for owner in OWNERS for key in (owner, "station:"+owner)]
     progress = {key:dict(previous.get(key, {})) for key in sources}
+    for row in rows.values():
+        if row.get("source") == "SOOP" and "KBF" in row.get("leagues",[]):
+            event = bracketed_event(row["title"],row["date"])
+            if event:
+                row["event"] = event
     errors = []
     def scan(key):
         native = key.startswith("station:")

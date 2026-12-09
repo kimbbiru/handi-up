@@ -16,6 +16,12 @@ class SoopReplayTest(unittest.TestCase):
         self.assertIsNone(h.replay({**row,"title":row["title"]+" 포켓볼"},"kbfsports3"))
         self.assertIsNone(h.replay(row,"pba01"))
 
+    def test_different_matches_share_the_nested_kbf_event(self):
+        tail = " [[캐롬] 2026 K-Billiards 디비전리그 클럽팀 챔피언십 캐롬 D1-D3 16강]"
+        event = h.bracketed_event("황봉주 이정희 : 정연철 김휘동"+tail,"2026-11-14")
+        self.assertEqual(event,"2026 K-Billiards 디비전리그 클럽팀 챔피언십 캐롬 D1-D3")
+        self.assertEqual(h.bracketed_event("김 : 박"+tail.replace("16강","8강"),"2026-11-15"),event)
+
     def test_resume_and_stop_on_last_page(self):
         def page(owner,number):
             return dict(DATA=[{"title_no":str(number)}],HAS_MORE_LIST=number<7,TOTAL_CNT=7)
