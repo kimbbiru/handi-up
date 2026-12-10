@@ -91,19 +91,42 @@ const tournamentFeed = (() => {
     return row.leagues;
   }
   const stale = data => !data || !(Date.now() - Date.parse(data.checked) < 180000);
-  // The operator records the time the original watch page showed active viewers.
-  // Feed heartbeats must never renew an individual observation.
-  let observations = {};
+  // The PBA Tour's own livestream player reads Billiboard's table feed.
+  // Inactive tables also have URLs, so a link alone cannot confirm a broadcast.
+  let nextTableCheck = 0, tableChecked = 0, onAirTables = new Map();
+  function pbaTables(feed) {
+    if (feed?.result !== "success" || !Array.isArray(feed.channel)) throw Error("PBA live tables");
+    const tables=new Map();
+    for (const table of feed.channel) {
+      if (table?.liveYN !== "Y" || !table.player1?.trim() || !table.player2?.trim()) continue;
+      const id=/^https:\/\/www\.youtube\.com\/watch\?v=([\w-]{11})(?:&|$)/.exec(table.liveUrl)?.[1];
+      if (id) tables.set("yt:"+id,[table.player1,table.player2]);
+    }
+    return tables;
+  }
+  async function checkPbaTables() {
+    if (Date.now()<nextTableCheck) return;
+    const started=Date.now();
+    nextTableCheck=started+30000;
+    try {
+      const response=await fetch("https://code.billiboard.co.kr/gni/youtube/",{
+        cache:"no-store",credentials:"omit",referrerPolicy:"no-referrer",signal:AbortSignal.timeout(5000)});
+      if (!response.ok) return;
+      onAirTables=pbaTables(await response.json());
+      tableChecked=started;
+    } catch { /* The last successful observation expires on its own clock. */ }
+  }
   function observedMatches(data) {
-    if (!data?.candidates?.length || stale(data)) return [];
+    if (!data?.candidates?.length || stale(data) || Date.now()-tableChecked>=180000) return [];
     const state = data.youtubeState || {}, shown = new Set(data.items.map(row=>row.id));
     const ended = new Set(state.endedStreams || []);
     const now = Date.now();
     return data.candidates.filter(row=>{
-      const id = row.id.slice(3), age = now - Date.parse(observations[row.id]);
-      return row.id.startsWith("yt:") && age >= 0 && age < 180000 && !row.endedAt &&
-        !shown.has(row.id) && !ended.has(id) && !(state.quietUntil?.[id] > now/1000) &&
-        !(id in (state.upcomingChecks || {}));
+      const id = row.id.slice(3), players = onAirTables.get(row.id);
+      if (!players || row.endedAt || shown.has(row.id) || ended.has(id) ||
+          state.quietUntil?.[id] > now/1000 || id in (state.upcomingChecks || {})) return false;
+      return !data.items.some(item=>item.event===row.event &&
+        players.every(name=>searchText(item.title).includes(searchText(name))));
     });
   }
   const time = value => new Intl.DateTimeFormat("ko-KR",{timeZone:"Asia/Seoul",month:"short",day:"numeric",hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:false}).format(new Date(value));
@@ -351,12 +374,7 @@ const tournamentFeed = (() => {
       const results=await Promise.allSettled(feeds);
       if(results.every(result=>result.status==="rejected")) throw Error("feed");
       if (live && cached.live?.candidates?.length) {
-        const response = await fetch(root+"observations.json?t="+Math.floor(Date.now()/15000),
-          {cache:"no-store",signal:AbortSignal.timeout(5000)}).catch(()=>null);
-        if (response?.ok) {
-          const result = await response.json().catch(()=>null);
-          if (result?.confirmed && typeof result.confirmed==="object") observations=result.confirmed;
-        }
+        await checkPbaTables();
       }
       readFailed[mode]=false; if(active===mode) draw();
       if(!live)await keepReplays(cached[mode]).catch(()=>{});
