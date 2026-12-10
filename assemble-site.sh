@@ -18,7 +18,7 @@ worker = (site / "sw.js").read_text(encoding="utf8")
 # Older installed pages can still request the separate ranking helpers by hash.
 legacy = site / "lesson-tools.js"
 (site / f"lesson-tools.{sha256(legacy.read_bytes()).hexdigest()[:16]}.js").write_bytes(legacy.read_bytes())
-for name in ("app.js", "style.css"):
+for name in ("app.js", "style.css", "broadcasts.js"):
     asset = site / name
     data = asset.read_bytes()
     stamped = f"{asset.stem}.{sha256(data).hexdigest()[:16]}{asset.suffix}"

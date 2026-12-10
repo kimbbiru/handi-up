@@ -4,6 +4,30 @@ import broadcasts as b
 
 
 class BroadcastTest(unittest.TestCase):
+    def test_outage_separates_verified_and_unverified_matches(self):
+        cid, owner = next(iter(b.CHANNELS.values()))
+        stamp = "2026-12-10T02:35:28+00:00"
+        xml = f'''<feed xmlns="http://www.w3.org/2005/Atom" xmlns:yt="http://www.youtube.com/xml/schemas/2015">
+          <yt:channelId>{cid[2:]}</yt:channelId><entry><yt:channelId>{cid}</yt:channelId>
+          <yt:videoId>bbbbbbbbbbb</yt:videoId><title>[PBA 챔피언십 2026] 32강 김 vs 이</title>
+          <published>{stamp}</published></entry></feed>'''
+        old = {"items":[{"id":"yt:aaaaaaaaaaa"}], "checked":stamp, "health":{"success":stamp}}
+        data = {"errors":["YouTube 방송 상태"], "checked":stamp, "items":[],
+                "youtubeState":{"pendingLive":["aaaaaaaaaaa"]}}
+        with patch.object(b,"CHANNELS",{"pbatv":(cid,owner)}), patch.object(b,"read",return_value=xml) as read:
+            b.live_fallback(data, old)
+            self.assertEqual({r["id"] for r in data["candidates"]},{"yt:aaaaaaaaaaa","yt:bbbbbbbbbbb"})
+            self.assertEqual(data["items"], [])
+            self.assertEqual(data["youtubeLastSuccess"], stamp)
+            follow = {**data,"items":[{"id":"yt:bbbbbbbbbbb"}],"youtubeState":{"endedStreams":["aaaaaaaaaaa"]}}
+            b.live_fallback(follow, data)
+            self.assertEqual(follow["candidates"], [])
+            read.assert_called_once()
+            recovered = {"errors":[],"checked":stamp,"items":[]}
+            b.live_fallback(recovered, follow)
+            self.assertNotIn("candidates", recovered)
+            self.assertEqual(recovered["youtubeLastSuccess"],stamp)
+
     def test_live_rechecks_candidates_after_status_fetch_recovers(self):
         old = {"items":[{"id":"yt:aaaaaaaaaaa"}]}
         with patch.dict(b.os.environ, {"YOUTUBE_API_KEY":"test"}), patch.object(b, "soop_live", return_value=[]), \

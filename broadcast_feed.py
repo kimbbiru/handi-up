@@ -163,6 +163,8 @@ def main(mode):
     started = datetime.now(timezone.utc).isoformat(timespec="seconds")
     def collect():
         data = broadcasts.collect(mode,old,live_feed)
+        if mode == "live":
+            broadcasts.live_fallback(data, old)
         if mode == "archive":
             from soop_replay_history import collect as channel_history
             rows = {row["id"]:row for row in data["items"]}

@@ -4,6 +4,7 @@ import os
 import re
 import subprocess
 import time
+from xml.etree import ElementTree
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from functools import lru_cache
@@ -134,6 +135,78 @@ def youtube_row(vid, title, owner, day="", description="", confirmed_stream=Fals
     return dict(id="yt:"+vid, title=unescape(title), event=event, leagues=leagues(event, title, owner),
                 source=owner, date=day, url="https://www.youtube.com/watch?v="+vid,
                 thumb="")
+
+
+def recent_channel_matches(channel_id, owner, checked):
+    atom = "{http://www.w3.org/2005/Atom}"
+    yt = "{http://www.youtube.com/xml/schemas/2015}"
+    feed = ElementTree.fromstring(read("https://www.youtube.com/feeds/videos.xml?channel_id=" + channel_id))
+    if feed.tag != atom + "feed" or feed.findtext(yt + "channelId") not in (channel_id, channel_id[2:]):
+        raise ValueError("Unexpected YouTube channel feed")
+    rows = []
+    for entry in feed.findall(atom + "entry"):
+        if entry.findtext(yt + "channelId") != channel_id:
+            continue
+        published = entry.findtext(atom + "published", "")
+        try:
+            stamp = datetime.fromisoformat(published.replace("Z", "+00:00"))
+            age = (checked - stamp).total_seconds()
+        except (TypeError, ValueError):
+            continue
+        if not 0 <= age < 86400:
+            continue
+        vid = entry.findtext(yt + "videoId", "")
+        row = youtube_row(vid, entry.findtext(atom + "title", ""), owner, stamp.astimezone(KST).date().isoformat())
+        if row:
+            row.update(publishedAt=published, thumb=f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg")
+            rows.append(row)
+    return rows
+
+
+def live_fallback(data, previous):
+    """Publish discovery links separately from confirmed live and replay records."""
+    errors = set(data["errors"])
+    delayed = bool(errors & (set(CHANNELS) | {"YouTube 방송 상태", "YouTube API 키 미설정", "대회 생중계 검색", "장애인 대회 검색"}))
+    if not delayed:
+        data["youtubeLastSuccess"] = data["checked"]
+        return
+    last = previous.get("youtubeLastSuccess") or previous.get("health", {}).get("success")
+    if last:
+        data["youtubeLastSuccess"] = last
+    checked = datetime.fromisoformat(data["checked"])
+    epoch = int(checked.timestamp())
+    state = data["youtubeState"]
+    cache = dict(previous.get("channelFeedCache", {}))
+    def refresh(channel):
+        cid, owner = channel
+        prior = cache.get(cid, {})
+        if prior.get("next", 0) > epoch:
+            return cid, prior
+        try:
+            rows = recent_channel_matches(cid, owner, checked)
+            return cid, {"next": epoch + 300, "rows": rows}
+        except (OSError, ValueError, ElementTree.ParseError, subprocess.SubprocessError) as exc:
+            print("Channel feed", owner, type(exc).__name__, flush=True)
+            return cid, {"next": epoch + 120, "rows": prior.get("rows", [])}
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        data["channelFeedCache"] = dict(pool.map(refresh, CHANNELS.values()))
+    excluded = {row["id"] for row in data["items"]} | {"yt:" + vid for vid in state.get("endedStreams", [])}
+    candidates = {}
+    for channel in data["channelFeedCache"].values():
+        for row in channel["rows"]:
+            age = (checked - datetime.fromisoformat(row["publishedAt"].replace("Z", "+00:00"))).total_seconds()
+            if age < 86400 and row["id"] not in excluded:
+                candidates[row["id"]] = row
+    pending = set(state.get("pendingLive", []))
+    last_live = {r["id"]: {**r, "lastLiveAt": previous["checked"]} for r in previous.get("items", []) if r["id"].startswith("yt:")}
+    for row in [*previous.get("candidates", []), *last_live.values()]:
+        vid = row["id"]
+        if not vid.startswith("yt:") or vid in excluded or not (vid[3:] in pending or "YouTube API 키 미설정" in errors):
+            continue
+        confirmed = row.get("lastLiveAt")
+        if confirmed and (checked - datetime.fromisoformat(confirmed)).total_seconds() < 86400:
+            candidates[vid] = {**row, "lastLiveAt": confirmed}
+    data["candidates"] = sorted(candidates.values(), key=lambda row: row.get("lastLiveAt") or row["publishedAt"], reverse=True)
 
 
 def soop_live():
