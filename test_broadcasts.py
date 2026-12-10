@@ -25,6 +25,10 @@ class BroadcastTest(unittest.TestCase):
         check([table(4, "a"*11, "N"), table(6, "c"*11, "Y")], second, first)
         self.assertEqual([(r["id"],r["event"]) for r in second["items"]], [("yt:"+"c"*11, event)])
         self.assertEqual(second["billiboard"]["tables"], {"6": "yt:"+"c"*11})
+        following = snapshot()
+        following["items"] = first["items"].copy()
+        check([table(6, "c"*11, "Y")], following, second)
+        self.assertEqual([r["id"] for r in following["items"]], ["yt:"+"c"*11])
         failed = snapshot()
         with patch.object(b, "read", side_effect=OSError):
             b.apply_billiboard(failed, second)

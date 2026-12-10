@@ -50,6 +50,9 @@ def soop(endpoint):
 
 def apply_billiboard(data, previous):
     """Rebuild the current table roster from the PBA broadcaster on each LIVE check."""
+    prior = previous.get("billiboard") or {}
+    epoch = int(datetime.fromisoformat(data["checked"]).timestamp())
+    retired = {key: until for key, until in prior.get("retired", {}).items() if until > epoch}
     try:
         listing = json.loads(read("https://code.billiboard.co.kr/gni/youtube/"))
         if not isinstance(listing, dict) or listing.get("result") != "success" or not isinstance(listing.get("channel"), list):
@@ -57,7 +60,8 @@ def apply_billiboard(data, previous):
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         print("Billiboard:", type(exc).__name__, flush=True)
         data["errors"].append("빌리보드")
-        data["billiboard"] = {"checked": None, "tables": {}}
+        data["billiboard"] = {**prior, "checked": None, "retired": retired}
+        data["items"] = [row for row in data["items"] if row["id"] not in retired]
         return
 
     day = datetime.fromisoformat(data["checked"]).astimezone(KST).date().isoformat()
@@ -66,7 +70,7 @@ def apply_billiboard(data, previous):
     previous_rows = {row["id"]: row for row in previous.get("items", []) if row.get("table")}
     ended = set(data["youtubeState"].get("endedStreams", []))
     tables = {}
-    roster_ids = set((previous.get("billiboard") or {}).get("tables", {}).values())
+    roster_ids = set(prior.get("tables", {}).values())
     for table in listing["channel"]:
         if not isinstance(table, dict):
             continue
@@ -102,9 +106,15 @@ def apply_billiboard(data, previous):
             rows.pop(key, None)
         else:
             rows[key] = {**row, "table": number, "thumb": row.get("thumb") or f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg"}
-    for key in roster_ids - set(tables.values()):
+    active = set(tables.values())
+    for key in active:
+        retired.pop(key, None)
+    # The video API can continue returning the old ID after a table switches URLs.
+    for key in roster_ids - active:
+        retired[key] = epoch + 3 * 3600
+    for key in retired:
         rows.pop(key, None)
-    data["billiboard"] = {"checked": now(), "tables": tables}
+    data["billiboard"] = {"checked": now(), "tables": tables, "retired": retired}
     data["items"] = sorted(rows.values(), key=lambda row: (row["date"], row["event"], row["id"]), reverse=True)
 
 
