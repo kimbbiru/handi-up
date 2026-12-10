@@ -91,6 +91,21 @@ const tournamentFeed = (() => {
     return row.leagues;
   }
   const stale = data => !data || !(Date.now() - Date.parse(data.checked) < 180000);
+  // The operator records the time the original watch page showed active viewers.
+  // Feed heartbeats must never renew an individual observation.
+  let observations = {};
+  function observedMatches(data) {
+    if (!data?.candidates?.length || stale(data)) return [];
+    const state = data.youtubeState || {}, shown = new Set(data.items.map(row=>row.id));
+    const ended = new Set(state.endedStreams || []);
+    const now = Date.now();
+    return data.candidates.filter(row=>{
+      const id = row.id.slice(3), age = now - Date.parse(observations[row.id]);
+      return row.id.startsWith("yt:") && age >= 0 && age < 180000 && !row.endedAt &&
+        !shown.has(row.id) && !ended.has(id) && !(state.quietUntil?.[id] > now/1000) &&
+        !(id in (state.upcomingChecks || {}));
+    });
+  }
   const time = value => new Intl.DateTimeFormat("ko-KR",{timeZone:"Asia/Seoul",month:"short",day:"numeric",hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:false}).format(new Date(value));
   const matchClock = new Intl.DateTimeFormat("ko-KR",{timeZone:"Asia/Seoul",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
 
@@ -185,7 +200,8 @@ const tournamentFeed = (() => {
       : error ? "영상 목록을 불러오지 못했습니다." : "영상 목록을 확인하고 있습니다.";
     const query = queries[active].trim();
     const words = query.split(/\s+/).map(searchText).filter(Boolean);
-    const signature = JSON.stringify([active,league,query,onlyFavorites,replayOrder,data?.checked,expired,error,[...expanded]]);
+    const observed = live ? observedMatches(data) : [];
+    const signature = JSON.stringify([active,league,query,onlyFavorites,replayOrder,data?.checked,expired,error,observed.map(row=>row.id),[...expanded]]);
     if (lastLayout===signature) return;
     lastLayout=signature;
     $("watchAll").setAttribute("aria-pressed",String(!onlyFavorites));
@@ -205,7 +221,8 @@ const tournamentFeed = (() => {
       }
       return true;
     }
-    for (const row of expired ? [] : data?.items || []) {
+    const rows = data?.items || [];
+    for (const row of expired ? [] : observed.length ? rows.concat(observed) : rows) {
       if (live && row.endedAt) continue;
       if (!live && row.id.startsWith("yt:") && (!row.publishedAt || (row.airedAt && !row.endedAt))) continue;
       if (!matchesFilters(row)) continue;
@@ -333,6 +350,14 @@ const tournamentFeed = (() => {
       }
       const results=await Promise.allSettled(feeds);
       if(results.every(result=>result.status==="rejected")) throw Error("feed");
+      if (live && cached.live?.candidates?.length) {
+        const response = await fetch(root+"observations.json?t="+Math.floor(Date.now()/15000),
+          {cache:"no-store",signal:AbortSignal.timeout(5000)}).catch(()=>null);
+        if (response?.ok) {
+          const result = await response.json().catch(()=>null);
+          if (result?.confirmed && typeof result.confirmed==="object") observations=result.confirmed;
+        }
+      }
       readFailed[mode]=false; if(active===mode) draw();
       if(!live)await keepReplays(cached[mode]).catch(()=>{});
     } catch {
