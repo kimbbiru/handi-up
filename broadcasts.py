@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from functools import lru_cache
 from html import unescape
 from pathlib import Path
+from urllib.parse import urlencode
 
 from collect import KST, walk
 from youtube_history_api import ApiError, duration, recent_playlist_pages, thumbnail_url, with_checkpoint
@@ -45,6 +46,66 @@ def read(url):
 
 def soop(endpoint):
     return json.loads(read(SOOP + "/api/" + endpoint))
+
+
+def apply_billiboard(data, previous):
+    """Rebuild the current table roster from the PBA broadcaster on each LIVE check."""
+    try:
+        listing = json.loads(read("https://code.billiboard.co.kr/gni/youtube/"))
+        if not isinstance(listing, dict) or listing.get("result") != "success" or not isinstance(listing.get("channel"), list):
+            raise ValueError("Unexpected Billiboard listing")
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        print("Billiboard:", type(exc).__name__, flush=True)
+        data["errors"].append("빌리보드")
+        data["billiboard"] = {"checked": None, "tables": {}}
+        return
+
+    day = datetime.fromisoformat(data["checked"]).astimezone(KST).date().isoformat()
+    rows = {row["id"]: row for row in data["items"]}
+    metadata = {row["id"]: row for row in [*data.get("candidates", []), *rows.values()]}
+    previous_rows = {row["id"]: row for row in previous.get("items", []) if row.get("table")}
+    ended = set(data["youtubeState"].get("endedStreams", []))
+    tables = {}
+    roster_ids = set((previous.get("billiboard") or {}).get("tables", {}).values())
+    for table in listing["channel"]:
+        if not isinstance(table, dict):
+            continue
+        match = re.fullmatch(r"https://www\.youtube\.com/watch\?v=([\w-]{11})(?:&[^\s]*)?", table.get("liveUrl") or "", re.ASCII)
+        if not match:
+            continue
+        vid = match[1]
+        key = "yt:" + vid
+        roster_ids.add(key)
+        number = str(table.get("channelNumber", ""))
+        players = [(table.get(field) or "").strip() for field in ("player1", "player2")]
+        if table.get("liveYN") != "Y" or not number.isdecimal() or not all(players) or vid in ended:
+            continue
+        row = metadata.get(key) or previous_rows.get(key)
+        if row is None:
+            # A new broadcast can reach the official tables before the channel's Atom feed.
+            try:
+                embed = json.loads(read("https://www.youtube.com/oembed?" + urlencode({
+                    "url": "https://www.youtube.com/watch?v=" + vid, "format": "json"})))
+                row = youtube_row(vid, embed.get("title", ""), embed.get("author_name", ""), day, confirmed_stream=True)
+            except (OSError, ValueError, subprocess.SubprocessError):
+                pass
+        if row is None:
+            stage = str(table.get("round", ""))
+            title = f"{number}번 테이블 · " + (f"{stage}강 · " if stage.isdecimal() and int(stage) > 1 else "") + " vs ".join(players)
+            row = youtube_row(vid, title, "PBA LIVE", day)
+            if row is None:
+                continue
+            row["source"] = "빌리보드"
+        tables[number] = key
+        if any(other["id"].startswith("soop") and other["event"] == row["event"] and
+               all(name.casefold() in other["title"].casefold() for name in players) for other in rows.values()):
+            rows.pop(key, None)
+        else:
+            rows[key] = {**row, "table": number, "thumb": row.get("thumb") or f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg"}
+    for key in roster_ids - set(tables.values()):
+        rows.pop(key, None)
+    data["billiboard"] = {"checked": now(), "tables": tables}
+    data["items"] = sorted(rows.values(), key=lambda row: (row["date"], row["event"], row["id"]), reverse=True)
 
 
 def tidy(value):

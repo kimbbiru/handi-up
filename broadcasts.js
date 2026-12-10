@@ -117,7 +117,7 @@ const tournamentFeed = (() => {
     } catch { /* The last successful observation expires on its own clock. */ }
   }
   function observedMatches(data) {
-    if (!data?.candidates?.length || stale(data) || Date.now()-tableChecked>=180000) return [];
+    if (data?.billiboard || !data?.candidates?.length || stale(data) || Date.now()-tableChecked>=180000) return [];
     const state = data.youtubeState || {}, shown = new Set(data.items.map(row=>row.id));
     const ended = new Set(state.endedStreams || []);
     const now = Date.now();
@@ -286,8 +286,9 @@ const tournamentFeed = (() => {
       sections.push(section);
     }
     if (incomplete) {
-      const youtubeDelayed = warnings.some(name=>name!=="SOOP");
-      const message = expired || error ? "최신 중계 목록을 확인하지 못했습니다." : youtubeDelayed ? "YouTube 중계 상태 확인이 지연되고 있습니다." : "SOOP 중계 상태 확인이 지연되고 있습니다.";
+      const youtubeDelayed = warnings.some(name=>name!=="SOOP" && name!=="빌리보드");
+      const delayed = [youtubeDelayed && "YouTube", ...["SOOP","빌리보드"].filter(name=>warnings.includes(name))].filter(Boolean);
+      const message = expired || error ? "최신 중계 목록을 확인하지 못했습니다." : delayed.join("·")+" 중계 상태 확인이 지연되고 있습니다.";
       const last = youtubeDelayed && data?.youtubeLastSuccess;
       const previous = last || data?.health?.success;
       sections.push(element("p","subtle",message+(previous ? " · "+(last?"YouTube":"전체 출처")+" 마지막 정상 확인 "+time(previous)+" (한국시간)" : "")));
@@ -373,7 +374,7 @@ const tournamentFeed = (() => {
       }
       const results=await Promise.allSettled(feeds);
       if(results.every(result=>result.status==="rejected")) throw Error("feed");
-      if (live && cached.live?.candidates?.length) {
+      if (live && !cached.live?.billiboard && cached.live?.candidates?.length) {
         await checkPbaTables();
       }
       readFailed[mode]=false; if(active===mode) draw();

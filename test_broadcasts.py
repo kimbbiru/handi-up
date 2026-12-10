@@ -4,6 +4,33 @@ import broadcasts as b
 
 
 class BroadcastTest(unittest.TestCase):
+    def test_billiboard_replaces_finished_tables_without_channel_feed_or_key(self):
+        event = "2026 하림 The미식 장인라면 PBA·LPBA 챔피언십"
+        def table(n, vid, flag):
+            return {"channelNumber": str(n), "liveYN": flag, "player1": "가", "player2": "나",
+                    "liveUrl": "https://www.youtube.com/watch?v=" + vid}
+        def snapshot():
+            return {"items": [], "youtubeState": {}, "errors": [], "checked": "2026-12-10T03:00:00+00:00"}
+        def check(tables, feed, old):
+            def source(url):
+                if "billiboard.co.kr" in url:
+                    return b.json.dumps({"result":"success", "channel": tables})
+                return b.json.dumps({"title":"[하림 The미식 장인라면 PBA 챔피언십 2026] 32강 가 vs 나", "author_name":"PBA LIVE"})
+            with patch.dict(b.os.environ, {}, clear=True), patch.object(b, "read", side_effect=source):
+                b.apply_billiboard(feed, old)
+        first, second = snapshot(), snapshot()
+        check([table(4, "a"*11, "Y"), table(6, "b"*11, "Y")], first, {})
+        self.assertEqual(len(first["items"]), 2)
+        second["items"] = first["items"].copy()  # a lagging second source still reports the old streams
+        check([table(4, "a"*11, "N"), table(6, "c"*11, "Y")], second, first)
+        self.assertEqual([(r["id"],r["event"]) for r in second["items"]], [("yt:"+"c"*11, event)])
+        self.assertEqual(second["billiboard"]["tables"], {"6": "yt:"+"c"*11})
+        failed = snapshot()
+        with patch.object(b, "read", side_effect=OSError):
+            b.apply_billiboard(failed, second)
+        self.assertIsNone(failed["billiboard"]["checked"])
+        self.assertFalse(failed["items"])
+
     def test_outage_separates_verified_and_unverified_matches(self):
         cid, owner = next(iter(b.CHANNELS.values()))
         stamp = "2026-12-10T02:35:28+00:00"

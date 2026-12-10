@@ -165,6 +165,7 @@ def main(mode):
         data = broadcasts.collect(mode,old,live_feed)
         if mode == "live":
             broadcasts.live_fallback(data, old)
+            broadcasts.apply_billiboard(data, old)
         if mode == "archive":
             from soop_replay_history import collect as channel_history
             rows = {row["id"]:row for row in data["items"]}
