@@ -210,8 +210,10 @@ def live_fallback(data, previous):
 
 
 def soop_live():
+    listing = soop("match/live")
     rows = []
-    for m in soop("match/live")["official_live_list"]:
+    official_ids = {str(m.get("broad_no")) for m in listing["official_live_list"]}
+    for m in listing["official_live_list"]:
         user, bid = str(m.get("live_id", "")), str(m.get("broad_no", ""))
         if m.get("match_status") not in ("PLAYING","PAUSED") or not bid.isdigit() or int(bid)<=0 or not re.fullmatch(r"[\w-]+",user):
             continue
@@ -222,6 +224,25 @@ def soop_live():
         rows.append(dict(id="soop-live:"+bid, title=title, event=event, leagues=leagues(event,title,user),
                          source="SOOP", date=day, url=f"https://play.sooplive.com/{user}/{bid}",
                          thumb="https://liveimg.sooplive.com/m/"+bid))
+    # PBA also broadcasts from its official station without a structured match row.
+    for channel in listing.get("billiard_live_list", []):
+        bid = str(channel.get("broad_no", ""))
+        if channel.get("user_id") != "pba01" or not re.fullmatch(r"[1-9][0-9]*", bid) or bid in official_ids:
+            continue
+        if channel.get("is_password") != "N" or channel.get("broad_pwd") or str(channel.get("broad_grade")) != "0":
+            continue
+        title = unescape(channel.get("broad_title") or "").strip()
+        parts = re.split(r"\bLIVE\b", title, maxsplit=1, flags=re.I)
+        if len(parts) != 2 or not MATCH.search(parts[1]) or EXCLUDE.search(title) or re.search(r"재방|다시보기|하이라이트|녹화|replay|rerun", title, re.I):
+            continue
+        day = (channel.get("broad_start") or "")[:10]
+        event = event_name(parts[0], day, "PBA")
+        if not event:
+            continue
+        rows.append(dict(id="soop-live:"+bid, title=parts[1].strip(), event=event, leagues=leagues(event,title,"PBA"),
+                         source="SOOP", date=day, url="https://play.sooplive.com/pba01/"+bid,
+                         thumb="https://liveimg.sooplive.com/m/"+bid))
+        official_ids.add(bid)
     return rows
 
 

@@ -177,6 +177,24 @@ class BroadcastTest(unittest.TestCase):
         self.assertEqual(len(rows),1)
         self.assertEqual(rows[0]["url"],"https://play.sooplive.com/billiards/7")
 
+    def test_soop_pba_station_live_without_official_match(self):
+        title = "하림 The미식 장인라면 PBA 챔피언십 2026 LIVE 32강 선지훈 vs 최성원"
+        channel = dict(user_id="pba01", broad_no=17, is_password="N", broad_grade=0,
+                       broad_title=title, broad_start="2026-12-10 11:15:27")
+        listing = {"official_live_list":[], "billiard_live_list":[channel, channel,
+                   {**channel, "broad_no":18, "user_id":"other"},
+                   {**channel, "broad_no":19, "is_password":"Y"},
+                   {**channel, "broad_no":20, "broad_title":title+" 다시보기"}]}
+        with patch.object(b,"soop",return_value=listing):
+            rows = b.soop_live()
+            self.assertEqual([r["id"] for r in rows], ["soop-live:17"])
+            self.assertEqual(rows[0]["event"], "2026 하림 The미식 장인라면 PBA·LPBA 챔피언십")
+            self.assertEqual(rows[0]["title"], "32강 선지훈 vs 최성원")
+            listing["official_live_list"] = [{"broad_no":17, "match_status":"FINISHED"}]
+            self.assertEqual(b.soop_live(), [])
+            listing.update(official_live_list=[], billiard_live_list=[])
+            self.assertEqual(b.soop_live(), [])
+
     def test_youtube_live_uses_platform_state(self):
         statuses = {"aaaaaaaaaaa": "live", "bbbbbbbbbbb": "upcoming", "ccccccccccc": "none"}
         def request(endpoint, **params):
