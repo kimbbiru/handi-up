@@ -130,7 +130,7 @@ const tournamentFeed = (() => {
     return b.info.at-a.info.at || Number(b.info.isMatch)-Number(a.info.isMatch) || a.row.id.localeCompare(b.row.id);
   }
 
-  function matchCard(row, live, info, candidate=false) {
+  function matchCard(row, live, info) {
     const link = element("a","matchCard");
     link.href = row.url; link.target = "_blank"; link.rel = "noopener noreferrer";
     const cover = element("div","matchCover");
@@ -139,17 +139,13 @@ const tournamentFeed = (() => {
       image.onerror = () => { image.hidden = true; };
       cover.append(image);
     }
-    if (live && !candidate) cover.append(element("strong","onAir","LIVE"));
+    if (live) cover.append(element("strong","onAir","LIVE"));
     else if (row.endedAt) cover.append(element("strong","replayBadge","다시보기"));
     if (info?.stage) cover.append(element("strong","matchStage",info.stage.label));
     const when = row.endedAt && !live ? "중계 종료 "+matchClock.format(Date.parse(row.endedAt)) : info ? info.caption : row.date;
     const title = element("strong","matchTitle",row.title);
     prependVideoSource(title,link.href);
     link.append(cover,element("span","matchSource",row.source+(when ? " · "+when : "")),title);
-    if (candidate) {
-      if (row.lastLiveAt) link.append(element("small","matchSource","마지막 LIVE 확인 "+time(row.lastLiveAt)));
-      link.append(element("span","matchSource","YouTube에서 열기 ↗"));
-    }
     if(!live){
       const views=Number.isSafeInteger(row.views)?"조회수 "+row.views.toLocaleString("ko-KR")+"회":row.metricsChecked?"조회수 미제공":"조회수 확인 전";
       link.append(element("small","matchSource replayMetrics",duration(row.seconds)+" · "+views));
@@ -250,31 +246,11 @@ const tournamentFeed = (() => {
       sections.push(section);
     }
     if (incomplete) {
-      const help=element("div","sourceLinks");
       const youtubeDelayed = warnings.some(name=>name!=="SOOP");
       const message = expired || error ? "최신 중계 목록을 확인하지 못했습니다." : youtubeDelayed ? "YouTube 중계 상태 확인이 지연되고 있습니다." : "SOOP 중계 상태 확인이 지연되고 있습니다.";
       const last = youtubeDelayed && data?.youtubeLastSuccess;
       const previous = last || data?.health?.success;
-      help.append(element("p","subtle",message+(previous ? " · "+(last?"YouTube":"전체 출처")+" 마지막 정상 확인 "+time(previous)+" (한국시간)" : "")));
-      const channels = [["PBA TV","UCuXTHFVxa6tPC_jmqwpyOUA"],["PBA LIVE","UCuTdkEtpwkyWKGtR2KtjJRg"],["빌리어즈TV","UC4n_ME6BVRofHr4fVoBTdNg"],["당구TV & Billizone","UCDoGmgLZBiCVGPSnfqcMkcA"],["CUESCO","UCI7Yi-z3P_Ss9O6oRblsZrA"],["Kozoom Carom","UCOwcct1FjXWzlvmQxaR4Y8Q"]];
-      for (const [name,channel] of youtubeDelayed || expired || error ? channels : []) {
-        const link=element("a","chip",name+" 방송 목록 ↗");
-        link.href="https://www.youtube.com/channel/"+channel+"/streams";link.target="_blank";link.rel="noopener noreferrer";
-        help.append(link);
-      }
-      sections.push(help);
-      const candidates = (data?.candidates || []).filter(row=>matchesFilters(row) && Date.now()-Date.parse(row.lastLiveAt || row.publishedAt)<86400000);
-      if (candidates.length) {
-        const section=element("section","matchGroup"), grid=element("div","matchGrid");
-        section.append(element("h2","","최근 대회 영상 · 생중계 여부 미확인"));
-        const key="live/uncertain", limit=expanded.get(key)||6;
-        grid.append(...candidates.slice(0,limit).map(row=>matchCard(row,true,null,true)));
-        section.append(grid);
-        if (limit<candidates.length) section.append(button("영상 더 보기 ("+(candidates.length-limit)+")","chip",()=>{
-          expanded.set(key,limit+12); draw();
-        }));
-        sections.push(section);
-      }
+      sections.push(element("p","subtle",message+(previous ? " · "+(last?"YouTube":"전체 출처")+" 마지막 정상 확인 "+time(previous)+" (한국시간)" : "")));
     }
     if (!sections.length && data) sections.push(element("p","matchEmpty",expired ? "최근 중계 상태를 확인하고 있습니다."
       : onlyFavorites && !favorites.player.size && !favorites.event.size ? "선수나 대회를 찜하면 여기에 경기가 표시됩니다."
