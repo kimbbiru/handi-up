@@ -241,6 +241,13 @@ def resume_queue(jobs, pages, touched):
     return sorted(pending, key=lambda job: touched.get(job[0], ""))
 
 
+def priority_resumes(queue, pages, checkpoints):
+    """A requested cursor has been served once its stored page changes."""
+    by_key = {job[0]: job for job in queue}
+    return [by_key[key] for key, token in checkpoints.items()
+            if token and key in by_key and pages.get(key) == token]
+
+
 def playlist_form(request, vid, channel):
     matches = []
     for prefix, form in (("UUSH","short"), ("UULF","long")):
@@ -511,16 +518,24 @@ def run(key, state, library, base, rejected, lower, upper, relevant, queries, sa
     search_quota = True
     searches = 0
     try:
-        # Give a partially read historical page the first eligible history slot.
         queue = resume_queue(historical_search_jobs(lower, upper, queries, dense), pages, touched)
-        resume = queue[0] if queue else None
-        if resume:
+        checkpoints = api.get("prioritySearchCursors", {})
+        ordered = priority_resumes(queue, pages, checkpoints) or queue[:1]
+        resume = None
+        for resume in ordered[:HISTORY_RUN_LIMIT]:
             try:
                 search_page(resume)
                 searches += 1
             except ApiError as exc:
                 if str(exc) != "searchBudget":
                     raise
+                break
+        if checkpoints:
+            remaining = {key: token for key, token in checkpoints.items() if pages.get(key) == token}
+            if remaining:
+                api["prioritySearchCursors"] = remaining
+            else:
+                api.pop("prioritySearchCursors", None)
         # Reserve one history slot for an overcrowded month without delaying recent searches on a local budget limit.
         if searches < HISTORY_RUN_LIMIT and not (resume and resume[0].count("/") == 4):
             daily = next((job for job in historical_search_jobs(lower, upper, queries, dense)

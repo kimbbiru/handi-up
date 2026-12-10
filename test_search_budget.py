@@ -128,6 +128,22 @@ class BudgetTest(unittest.TestCase):
         self.assertEqual(api.resume_queue(jobs,pages,{"a":"2026-12-09"}),[("b",),("a",)])
         self.assertEqual(pages["a"],"token-a")
 
+    def test_requested_cursor_batch_survives_a_partial_budget(self):
+        keys = ["search/2026/" + q for q in ("A", "B", "C")]
+        cursors = dict(zip(keys, ("one", "two", "three")))
+        state = {"pending": {}, "rejected": [], "official": {
+            "pages": {**cursors, keys[0]: "already-advanced"}, "prioritySearchCursors": cursors.copy()}}
+        calls = []
+        def search(key, endpoint, **params):
+            calls.append(params.get("pageToken"))
+            return {"items": [], "nextPageToken": "next-" + str(len(calls))}
+        with patch.object(api, "get", side_effect=search), patch.object(api, "HISTORY_RUN_LIMIT", 1):
+            for _ in range(2):
+                api.run("test", state, {}, {}, set(), date(2026,1,1), date(2026,12,10),
+                        lambda *_: True, ["A","B","C"], lambda: None, discover_recent=False)
+        self.assertEqual(calls, ["two", "three"])
+        self.assertNotIn("prioritySearchCursors", state["official"])
+
     def test_history_budget_across_both_loops_and_token_resume(self):
         state = {"pending":{},"rejected":[]}
         seen = []
