@@ -45,10 +45,10 @@ def inspect(row):
             row["thumbnailRetried"] = True
         words = proc.stdout.decode("utf8", "replace")
         # A later empty read must preserve an earlier OCR classification.
+        found = []
         if words.strip() or row.get("tagReview") != "ocr":
-            c.use_ocr(row, words)
+            found = c.use_ocr(row, words)
         row["thumbnailEvidenceChecked"] = True
-        found = c.tags(words, c.SHOTS) + c.tags(words, c.TOPICS)
         if found:
             row["thumbnailEvidence"] = {"tags":found, "url":review_url(row)}
         row["thumbnailReviewed"] = True

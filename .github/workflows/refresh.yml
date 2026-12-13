@@ -20,6 +20,7 @@ on:
     paths:
       - 'lesson-sources.json'
       - 'collect.py'
+      - 'system-tags.js'
       - 'lesson_history.py'
       - 'youtube_history_api.py'
       - 'search_budget.py'
@@ -93,7 +94,7 @@ jobs:
                 mode=regular
               else
                 collectors=(
-                  lesson-sources.json collect.py lesson_history.py youtube_history_api.py search_budget.py
+                  lesson-sources.json collect.py system-tags.js lesson_history.py youtube_history_api.py search_budget.py
                   soop_lessons.py soop_station.py history_thumbnails.py thumbnail-text.cjs
                   briefing.py dangumap.py pardus_posters.py tournament_notices.py reviewed-dangumap.json
                   reviewed-tournaments.json pardus-edition-links.json collection_updates.py channel_stats.py

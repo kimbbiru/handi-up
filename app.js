@@ -49,17 +49,29 @@ function readLessons(refresh=false) {
   return lessonRequest;
 }
 const videoIdPattern = /^(?:[\w-]{11}|soop:\d+)$/;
+const systemTags = window.HANDI_SYSTEM_TAGS || {};
+const systemSearch = new Map();
+for (const [label, variants] of Object.entries(systemTags)) {
+  for (const term of [label, ...variants]) {
+    const key = flat(term);
+    systemSearch.set(key, label);
+    if (!key.endsWith("시스템") && !key.endsWith("system")) {
+      systemSearch.set(key+"시스템", label);
+      systemSearch.set(key+"system", label);
+    }
+  }
+}
 const aliases = {
+  ...systemTags,
   "뒤돌리기":["뒤돌","뒤돌려치기"], "앞돌리기":["앞돌","앞돌려치기"],
   "옆돌리기":["옆돌","옆돌려치기","제각돌리기"], "빗겨치기":["비껴치기"],
   "두께":["두껍","두껍게","얇게","두터운"], "키스 피하기":["키스"],
   "스트로크":["스트록"], "긴각":["길게"], "짧은각":["짧게"],
   "무회전":["노잉글리시","노잉글리쉬","무시네루"], "당점":["팁"], "쿠션에 붙은 공":["쿠션에붙은"], "속도":["스피드"],
-  "튀줄 시스템":["튀즐시스템","튜줄시스템","튜즐시스템","투즐시스템","투줄시스템","tuzul시스템","tüzül시스템","tuzul system","tüzül system"],
-  "격자시스템":["격자"], "기본기":["기본","기초"], "뱅크샷":["뱅크","뱅킹샷"]
+  "기본기":["기본","기초"], "뱅크샷":["뱅크","뱅킹샷"]
 };
 const basicShots = ["뒤돌리기","앞돌리기","옆돌리기","빗겨치기","더블레일","뱅크샷","세워치기","걸어치기","횡단샷"];
-const basicTopics = ["두께","당점","키스 피하기","회전","무회전","스트로크","시스템","튀줄 시스템","격자시스템","대회전","초구","속도","쿠션에 붙은 공","기본기","짧은각","긴각"];
+const basicTopics = ["두께","당점","키스 피하기","회전","무회전","스트로크","시스템","대회전","초구","속도","쿠션에 붙은 공","기본기","짧은각","긴각"];
 const selection = {channel:"", shots:new Set(), topics:new Set(), q:"", savedFormat:null, order:"latest", channelOrder:"name"};
 let lessons, saved, noticeTimer;
 const channelCollator = new Intl.Collator("ko", {numeric:true, sensitivity:"base"});
@@ -225,12 +237,14 @@ function clearFilters() {
   selection.q = selection.channel = $("q").value = "";
   selection.shots.clear(); selection.topics.clear();
 }
-function matches(item) {
+function matches(item, system) {
   if (selection.year && (item.published?.slice(0,4) || "pending") !== selection.year) return false;
   if (selection.channel && selection.channel !== item.channel) return false;
   for (const kind of ["shots","topics"]) {
     for (const tag of selection[kind]) if (!item[kind].includes(tag)) return false;
   }
+  if (!selection.q) return true;
+  if (system) return item.topics.includes(system);
   const tags = [...item.shots,...item.topics];
   const haystack = flat([item.title,item.channel,item.caption,...tags,...tags.flatMap(tag => aliases[tag] || [])].join(" "));
   return selection.q.trim().split(/\s+/).every(word => haystack.includes(flat(word)));
@@ -240,12 +254,10 @@ function toggleTag(kind,tag) {
   if (active.has(tag)) active.delete(tag); else active.add(tag);
   render();
 }
-function filterRow(kind, label, items) {
+function filterRow(kind, label, tags, priority) {
   const row = element("div","filterRow");
   const chips = element("div","chips");
-  const tags = unique(items.flatMap(item => item[kind]));
-  const priority = kind === "shots" ? basicShots : basicTopics;
-  const ordered = unique([...priority.filter(t => tags.includes(t)), ...tags,...selection[kind]]);
+  const ordered = unique([...priority.filter(t => tags.includes(t)), ...tags]);
   for (const tag of ordered) chips.append(button(tag,"chip",() => toggleTag(kind,tag),selection[kind].has(tag)));
   if (ordered.length) row.append(element("strong","",label),chips);
   return row;
@@ -482,7 +494,8 @@ function render() {
     return compareChannels(a,b);
   });
   if (selection.channel && !channels.includes(selection.channel)) selection.channel = "";
-  const filtered = items.filter(matches);
+  const system = systemSearch.get(flat(selection.q.trim().replace(/^#/, "")));
+  const filtered = items.filter(item => matches(item, system));
   {
     const choices = element("select"); choices.setAttribute("aria-label","유튜버 선택");
     choices.append(new Option("전체 유튜버 ("+channels.length+"개 채널)",""));
@@ -494,7 +507,13 @@ function render() {
   $("year").replaceChildren(new Option("전체 연도",""),...unique(years).sort().reverse().map(y => new Option(y+"년 ("+years.filter(v=>v===y).length+")",y)));
   if (years.length < items.length) $("year").append(new Option("게시일 미확인 ("+(items.length-years.length)+")","pending"));
   $("year").value = selection.year || "";
-  $("filters").replaceChildren(filterRow("shots","샷 종류",items),filterRow("topics","연습 주제",items));
+  const shots = unique([...items.flatMap(item => item.shots), ...selection.shots]);
+  const topics = unique([...items.flatMap(item => item.topics), ...selection.topics]);
+  $("filters").replaceChildren(
+    filterRow("shots", "샷 종류", shots, basicShots),
+    filterRow("topics", "연습 주제", topics.filter(tag => !systemTags[tag]), basicTopics),
+    filterRow("topics", "시스템별", topics.filter(tag => systemTags[tag]), Object.keys(systemTags))
+  );
   const groups = new Map();
   for (const item of filtered) {
     if (!groups.has(item.channel)) groups.set(item.channel,[]);

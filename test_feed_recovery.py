@@ -50,6 +50,40 @@ class FeedRecoveryTest(unittest.TestCase):
         for title in ("플러스투 줄 수 있는 최대회전", "격자시스템", "하프 시스템"):
             self.assertNotIn("튀줄 시스템", tags(title, TOPICS))
 
+    def test_system_spellings_are_shared_and_unambiguous(self):
+        from collect import SYSTEM_TAGS, system_tags
+        for label, aliases in SYSTEM_TAGS.items():
+            for term in (label, *aliases):
+                with self.subTest(term=term):
+                    self.assertEqual(system_tags(term), [label])
+        for text in ("파이브 앤 하프 시스템", "5 & Half System", "F&H 응용"):
+            self.assertEqual(system_tags(text), ["파이브앤하프 시스템"])
+        self.assertEqual(system_tags("하프 시스템과 파이브앤하프"), ["하프 시스템", "파이브앤하프 시스템"])
+        self.assertEqual(system_tags("플러스투 #플러스2 #Plus Two"), ["플러스투 시스템"])
+        self.assertEqual(system_tags("접시 시스템(플레이트 시스템)"), ["접시 시스템"])
+        self.assertEqual(system_tags("35와 2분의 1 시스템"), ["35와 1/2 시스템"])
+        self.assertEqual(system_tags("터키 시스템(2/3시스템)"), ["2/3 시스템"])
+        self.assertEqual(system_tags("하프타임, 15점, 7번 테이블, 115시스템"), [])
+
+    def test_named_systems_supplement_existing_lessons_and_ocr(self):
+        from collect import supplement_title_shots, use_ocr
+        item = {"title":"기본기 #플러스 2", "topics":["종합 레슨"], "shots":[]}
+        supplement_title_shots(item)
+        for _ in range(2):
+            use_ocr(item, "플러스투 시스템과 S I D System")
+        self.assertEqual(item["topics"].count("플러스투 시스템"), 1)
+        self.assertIn("시드 시스템", item["topics"])
+        self.assertIn("시스템", item["topics"])
+
+    def test_partial_thumbnail_does_not_duplicate_system_suffix(self):
+        from collect import use_ocr
+        item = {"shots": [], "topics": ["파이브앤하프 시스템"]}
+        evidence = use_ocr(item, "하프 시스템 + 플러스 2")
+        self.assertNotIn("하프 시스템", evidence)
+        self.assertNotIn("하프 시스템", item["topics"])
+        self.assertIn("플러스투 시스템", item["topics"])
+        self.assertNotIn("종합 레슨", item["topics"])
+
     def test_offline_detail_keeps_dates_without_renewing_old_open_status(self):
         saved={"items":[{"name":"공고","url":briefing.GYEONGGI_NOTICE,"entryState":"open","end":"2026-12-22"}]}
         board='<tr><td><a href="competition_view.php?bc_id=429&amp;">공고</a></td><td>신청가능</td></tr>'

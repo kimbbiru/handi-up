@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 mkdir site
-cp index.html lesson-tools.js channel-stats.js app.js soop-lessons.js archive.js history.js lessons.js collection-updates.js briefing.js briefing-data.js style.css app.webmanifest icon-192.png icon-512.png sw.js site/
+cp index.html lesson-tools.js system-tags.js channel-stats.js app.js soop-lessons.js archive.js history.js lessons.js collection-updates.js briefing.js briefing-data.js style.css app.webmanifest icon-192.png icon-512.png sw.js site/
 cp -R thumbs site/
 cp broadcasts.js social-data.js site/
 gzip -dc broadcast-seed.json.gz > site/broadcast-archive.json
@@ -18,7 +18,7 @@ worker = (site / "sw.js").read_text(encoding="utf8")
 # Older installed pages can still request the separate ranking helpers by hash.
 legacy = site / "lesson-tools.js"
 (site / f"lesson-tools.{sha256(legacy.read_bytes()).hexdigest()[:16]}.js").write_bytes(legacy.read_bytes())
-for name in ("app.js", "style.css", "broadcasts.js"):
+for name in ("app.js", "system-tags.js", "style.css", "broadcasts.js"):
     asset = site / name
     data = asset.read_bytes()
     stamped = f"{asset.stem}.{sha256(data).hexdigest()[:16]}{asset.suffix}"
