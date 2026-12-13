@@ -286,6 +286,80 @@ class BroadcastTest(unittest.TestCase):
         self.assertTrue(result["errors"])
 
 
+class FastReplayTest(unittest.TestCase):
+    def test_korean_dates_overlap_and_late_uploads(self):
+        from datetime import datetime
+        def window(stamp):
+            return b.replay_window(datetime.fromisoformat(stamp))
+        game = {"start":"2026-12-12", "end":"2026-12-13"}
+        for tour in ("PBA","LPBA","KBF","UMB"):
+            with self.subTest(tour=tour), patch.object(b,"calendar",return_value={tour:{"items":[game]}}):
+                self.assertIsNone(window("2026-12-11T14:59:59+00:00"))
+                self.assertEqual(window("2026-12-11T15:00:00+00:00").isoformat(),"2026-12-14T03:00:00+09:00")
+                self.assertTrue(window("2026-12-14T02:59:59+09:00"))
+                self.assertIsNone(window("2026-12-14T03:00:00+09:00"))
+        with patch.object(b,"calendar",return_value={"파두스":{"items":[game]},
+                "KBF":{"items":[{**game,"cancelledBy":123},{"start":"미정"}]}}):
+            self.assertIsNone(window("2026-12-12T12:00:00+09:00"))
+        with patch.object(b,"calendar",return_value={"LPBA":{"items":[game]},
+                "UMB":{"items":[{"start":"2026-12-14"}]}}):
+            self.assertEqual(window("2026-12-14T01:00:00+09:00").day,15)
+
+    def test_verified_live_covers_a_missing_calendar_entry_without_sliding_forever(self):
+        from datetime import datetime, timedelta
+        at=datetime.fromisoformat("2026-12-12T10:00:00+09:00")
+        live={"checked":at.isoformat(),"items":[{"leagues":["UMB"]}]}
+        with patch.object(b,"calendar",return_value={}):
+            until=b.replay_window(at,live)
+            self.assertEqual(until,at+timedelta(hours=3))
+            live.update(items=[],replayUntil=until.isoformat())
+            self.assertEqual(b.replay_window(at+timedelta(hours=1),live),until)
+            self.assertIsNone(b.replay_window(until,live))
+
+    def test_reuse_one_lookup_for_live_and_verified_vods_only(self):
+        from unittest.mock import Mock
+        def video(letter, status, stream=None, length="PT45M", public=True):
+            return {"id":letter*11,"snippet":{"title":"가 vs 나 결승 [전국당구대회]",
+                    "channelTitle":"PBA TV","channelId":b.CHANNELS["pbatv"][0],
+                    "publishedAt":"2026-12-12T10:00:00Z","liveBroadcastContent":status},
+                    "status":{"privacyStatus":"public" if public else "private"},
+                    "liveStreamingDetails":stream or {},"contentDetails":{"duration":length}}
+        started={"actualStartTime":"2026-12-12T10:00:00Z"}
+        ended={**started,"actualEndTime":"2026-12-12T10:45:00Z"}
+        videos=[video("a","live",started),video("b","upcoming"),video("c","none",started),
+                video("d","none",ended),video("e","none"),video("f","none",ended,"PT0S"),
+                video("g","none",public=False),video("h","none")]
+        api=Mock(return_value={"items":videos})
+        updates={}
+        with patch.dict(b.os.environ, {"YOUTUBE_API_KEY":"test"}), patch.object(b,"soop_live",return_value=[]), \
+             patch.object(b,"with_checkpoint",return_value=api), patch.object(b,"match_ids",return_value={v["id"] for v in videos}):
+            data=b.collect("live",{"items":[{"id":"yt:"+"h"*11}]},recent=updates)
+        self.assertEqual(api.call_count,1)
+        self.assertEqual(api.call_args.args[0],"videos")
+        self.assertEqual([r["id"] for r in data["items"]],["yt:"+"a"*11])
+        self.assertEqual({k for k,v in updates.items() if v},{"yt:"+"d"*11,"yt:"+"e"*11})
+        self.assertEqual(updates["yt:"+"d"*11]["endedAt"],ended["actualEndTime"])
+
+    def test_recent_preserves_verified_rows_on_soop_failure_and_merges_once(self):
+        import broadcast_feed as feed
+        from datetime import datetime
+        now=datetime.now(b.KST)
+        row={"id":"soop:123","event":"대회","date":now.date().isoformat()}
+        other={**row,"id":"soop:456"}
+        prior={"items":[row,other,{**row,"id":"soop:789","date":"2000-01-01"}]}
+        with patch.object(feed,"previous",return_value=prior),patch.object(feed,"publish") as publish, \
+             patch.object(b,"soop",side_effect=OSError):
+            feed.publish_recent({other["id"]:None},now,[])
+        filename,recent=publish.call_args.args
+        self.assertEqual(filename,"broadcast-recent.json")
+        self.assertEqual(recent["items"],[row])
+        self.assertEqual(recent["errors"],["SOOP"])
+        snapshot={"items":[other]}
+        self.assertEqual(feed.include_recent(feed.include_recent(snapshot,recent),recent)["items"],[other,row])
+        snapshot["checked"]=recent["checked"]
+        self.assertIs(feed.include_recent(snapshot,recent),snapshot)
+
+
 class LiveContinuityTest(unittest.TestCase):
     def test_dispatches_only_if_no_live_replacement(self):
         import broadcast_feed as feed

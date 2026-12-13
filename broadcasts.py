@@ -6,7 +6,7 @@ import subprocess
 import time
 from xml.etree import ElementTree
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from html import unescape
 from pathlib import Path
@@ -145,6 +145,38 @@ def canonical(name, day):
 def calendar():
     raw = (ROOT / "briefing-data.js").read_text("utf-8-sig")
     return json.loads(raw.split("=", 1)[1].strip().removesuffix(";"))["calendar"]
+
+
+def replay_window(at, live=None):
+    """Inclusive tournament dates in Korea, plus three hours for late uploads."""
+    until = None
+    schedules = calendar()
+    for tour in ("PBA", "LPBA", "KBF", "UMB"):
+        for event in schedules.get(tour, {}).get("items", []):
+            if event.get("cancelledBy") or event.get("cancellationUrl"):
+                continue
+            try:
+                start = datetime.strptime(event["start"], "%Y-%m-%d").replace(tzinfo=KST)
+                end = datetime.strptime(event.get("end") or event["start"], "%Y-%m-%d").replace(tzinfo=KST)
+            except (KeyError, TypeError, ValueError):
+                continue
+            stop = end + timedelta(days=1, hours=3)
+            if start <= end and start <= at < stop and (until is None or stop > until):
+                until = stop
+    # A calendar can drop its last event before the final upload arrives.
+    if live:
+        try:
+            checked = datetime.fromisoformat(live["checked"])
+            if not until and timedelta(0) <= at-checked < timedelta(minutes=3) and any(
+                    set(row.get("leagues", [])) & {"PBA","LPBA","PBA 팀리그","KBF","UMB"}
+                    for row in live.get("items", []) if not row.get("endedAt")):
+                until = at + timedelta(hours=3)
+            carry = datetime.fromisoformat(live.get("replayUntil", ""))
+            if at < carry <= at + timedelta(hours=3):
+                until = max(until or at, carry)
+        except (ValueError, KeyError, TypeError):
+            pass
+    return until
 
 
 def event_name(title, day, source, description=""):
@@ -420,7 +452,7 @@ def next_upcoming_check(stream, now_seconds):
     return now_seconds + max(30, min(300, start - now_seconds - 120))
 
 
-def collect(mode, previous=None, live_feed=None):
+def collect(mode, previous=None, live_feed=None, *, recent=None):
     live = mode == "live"
     previous = previous or {}
     rows = {} if live else {r["id"]:r for r in previous.get("items",[])}
@@ -512,8 +544,13 @@ def collect(mode, previous=None, live_feed=None):
         for i in range(0,len(ids),50):
             def details():
                 if live:
-                    return request("videos", part="snippet,liveStreamingDetails,status", id=",".join(ids[i:i+50]),
-                                   fields="items(id,snippet(title,description,channelId,channelTitle,publishedAt,liveBroadcastContent,thumbnails),status/privacyStatus,liveStreamingDetails(scheduledStartTime,actualStartTime,actualEndTime))")
+                    # Reuse this status lookup, without additional YouTube requests.
+                    parts = "snippet,liveStreamingDetails,status"
+                    fields = "id,snippet(title,description,channelId,channelTitle,publishedAt,liveBroadcastContent,thumbnails),status/privacyStatus,liveStreamingDetails(scheduledStartTime,actualStartTime,actualEndTime)"
+                    if recent is not None:
+                        parts += ",contentDetails,statistics"
+                        fields += ",contentDetails/duration,statistics/viewCount"
+                    return request("videos", part=parts, id=",".join(ids[i:i+50]), fields=f"items({fields})")
                 return request("videos",part="snippet,liveStreamingDetails,contentDetails,status,statistics",id=",".join(ids[i:i+50]))
             data = attempt("YouTube 방송 상태",details)
             if data is None:
@@ -526,6 +563,8 @@ def collect(mode, previous=None, live_feed=None):
                     upcoming.pop(v)
             for v in ids[i:i+50]:
                 rows.pop("yt:"+v,None)
+                if live and recent is not None:
+                    recent["yt:"+v] = None  # Omitted/private, upcoming or still live unless verified below.
             for item in data.get("items",[]):
                 s = item["snippet"]
                 if item["status"].get("privacyStatus")!="public":
@@ -551,14 +590,18 @@ def collect(mode, previous=None, live_feed=None):
                 if live and not is_live and item["id"] not in awaiting_end:
                     quiet[item["id"]] = now_seconds + (3600 if stream.get("actualEndTime") else 120)
                 known_stream = stream or item["id"] in awaiting_ids or ("yt:"+item["id"]) in active_ids
-                if is_live != live or (not live and known_stream and not stream.get("actualEndTime")):
+                if live and recent is not None:
+                    known_stream = known_stream or item["id"] in awaiting_end or item["id"] in state.get("endedStreams", [])
+                if is_live and not live:
+                    continue
+                if not is_live and ((live and recent is None) or (known_stream and not stream.get("actualEndTime"))):
                     continue
                 stamp = stream.get("actualStartTime") or s["publishedAt"]
                 day = datetime.fromisoformat(stamp.replace("Z","+00:00")).astimezone(KST).date().isoformat()
                 r = youtube_row(item["id"],s["title"],s["channelTitle"],day,s.get("description",""),bool(stream) or is_live)
                 if r:
                     r["thumb"] = thumbnail_url(s)
-                    if not live:
+                    if not is_live:
                         r["metricsChecked"]=now()
                         seconds=duration(item.get("contentDetails",{}).get("duration",""))
                         if seconds:
@@ -571,6 +614,10 @@ def collect(mode, previous=None, live_feed=None):
                             r["airedAt"] = stream["actualStartTime"]
                         if stream.get("actualEndTime"):
                             r["endedAt"] = stream["actualEndTime"]
+                        if live:
+                            if seconds and s.get("liveBroadcastContent") == "none":
+                                recent[r["id"]] = r
+                            continue
                     rows[r["id"]] = r
         else:
             state.pop("pendingLive" if live else "pendingDetails", None)

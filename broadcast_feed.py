@@ -16,6 +16,8 @@ from urllib.request import Request, urlopen
 import broadcasts
 
 BRANCH = "broadcast-data"
+RECENT = "broadcast-recent.json"
+REPLAY_INTERVAL = 15 * 60
 
 
 def github(path, payload=None, method=None, accept="application/vnd.github+json"):
@@ -152,6 +154,45 @@ def origin_history(repo, last_checked):
         raise ValueError("Latest public snapshot absent from history")
 
 
+def publish_recent(updates, until, errors):
+    """Small rolling feed. The hourly archive remains the source of older matches."""
+    prior = previous(RECENT)
+    rows = {r["id"]: r for r in prior.get("items", [])}
+    rows.update(updates)
+    try:
+        listing = broadcasts.soop("games/titles")
+        games = [g for g in listing["title_list"] if g.get("playlist_idx")
+                 and not broadcasts.EXCLUDE.search(g["title_ko"])][:8]
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            jobs = [pool.submit(broadcasts.soop_replays, g) for g in games]
+            for job in jobs:
+                try:
+                    for row in job.result():
+                        rows[row["id"]] = row
+                except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+                    errors.append("SOOP 다시보기")
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        errors.append("SOOP")
+    checked = datetime.now(broadcasts.KST)
+    cutoff = (checked.date() - timedelta(days=1)).isoformat()
+    items = sorted((r for r in rows.values() if r and r["date"] >= cutoff),
+                   key=lambda r: (r["date"], r["event"], r["id"]), reverse=True)
+    publish(RECENT, {"checked":checked.isoformat(timespec="seconds"), "until":until.isoformat(),
+                     "errors":sorted(set(errors)), "items":items})
+    print("Recent replays:", len(items), "warnings:", sorted(set(errors)), flush=True)
+
+
+def include_recent(archive, recent):
+    # Do not lose an upload that rotated out of a channel before the hourly scan.
+    if not recent.get("checked") or (archive.get("checked") and
+            datetime.fromisoformat(recent["checked"]) <= datetime.fromisoformat(archive["checked"])):
+        return archive
+    rows = {r["id"]:r for r in archive.get("items", [])}
+    for row in recent["items"]:
+        rows.setdefault(row["id"], row)
+    return {**archive, "items":list(rows.values())}
+
+
 def main(mode):
     ensure_branch()
     filename = "broadcast-"+mode+".json"
@@ -160,12 +201,21 @@ def main(mode):
         print("Live feed already has a current check")
         return
     live_feed = previous("broadcast-live.json") if mode == "archive" else None
+    if mode == "archive":
+        try:
+            old = include_recent(old, previous(RECENT))
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            print("Recent feed unavailable; continuing full scan:", type(exc).__name__, flush=True)
     started = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    recent = {}
+    until = None
     def collect():
-        data = broadcasts.collect(mode,old,live_feed)
+        data = broadcasts.collect(mode,old,live_feed,recent=recent if until else None)
         if mode == "live":
             broadcasts.live_fallback(data, old)
             broadcasts.apply_billiboard(data, old)
+            if until:
+                data["replayUntil"] = until.isoformat()
         if mode == "archive":
             from soop_replay_history import collect as channel_history
             rows = {row["id"]:row for row in data["items"]}
@@ -211,12 +261,22 @@ def main(mode):
     has_published = False
     enabled = os.environ.get("LIVE_HANDOFF") == "on"
     checkpoint = old.get("checked")
-    with ThreadPoolExecutor(max_workers=2) as control:
+    recent_task = None
+    next_recent = 0
+    last_recent = False
+    with ThreadPoolExecutor(max_workers=3) as control:
         audit_task = None
         if checkpoint and os.environ.get("GITHUB_REPOSITORY"):
             audit_task = control.submit(origin_history, os.environ["GITHUB_REPOSITORY"], checkpoint)
         while time.monotonic() < deadline:
             start = time.monotonic()
+            if recent_task is not None and recent_task.done():
+                try:
+                    recent_task.result()
+                except Exception as exc:
+                    print("Recent replay publish failed:", type(exc).__name__, flush=True)
+                    next_recent = time.time() + 60
+                recent_task = None
             if audit_task is not None and audit_task.done():
                 try:
                     audit = audit_task.result()
@@ -227,6 +287,11 @@ def main(mode):
                 except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
                     print("Public history audit unavailable; continuing from last feed:", type(exc).__name__, flush=True)
                 audit_task = None
+            try:
+                until = broadcasts.replay_window(datetime.now(timezone.utc), old)
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                print("Replay calendar unavailable:", type(exc).__name__, flush=True)
+                until = None
             try:
                 data = collect()
                 handoff_changed = any(data["youtubeState"].get(k) != old.get("youtubeState", {}).get(k)
@@ -241,6 +306,19 @@ def main(mode):
                     heartbeat = time.monotonic() + 55
                 old = data
                 failures = 0
+                # Keep slow VOD requests off the LIVE polling path. The LIVE job
+                # concurrency lock also serializes writers during runner handoff.
+                if until:
+                    for key in data.get("billiboard", {}).get("tables", {}).values():
+                        recent[key] = None
+                    tick = time.time()
+                    # Flush before handoff: ended streams can be quiet for an hour.
+                    ending = deadline-start < 60 or until.timestamp()-tick < 60
+                    if recent_task is None and (tick >= next_recent or ending and not last_recent):
+                        warnings = [e for e in data["errors"] if e in broadcasts.CHANNELS or e.startswith("YouTube")]
+                        recent_task = control.submit(publish_recent, recent.copy(), until, warnings)
+                        next_recent = (int(tick) // REPLAY_INTERVAL + 1) * REPLAY_INTERVAL
+                        last_recent = ending
             except (OSError, ValueError, KeyError) as exc:
                 failures += 1
                 print("Live check failed:", type(exc).__name__, flush=True)
@@ -255,6 +333,8 @@ def main(mode):
             if enabled and has_published and standby is None and start >= next_standby_check:
                 standby = control.submit(queue_successor)
             time.sleep(min(max(1, 30-(time.monotonic()-start)), max(0, deadline-time.monotonic())))
+        if recent_task is not None:
+            recent_task.result()
     if failures:
         raise RuntimeError("Final live check did not complete")
 

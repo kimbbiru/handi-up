@@ -211,20 +211,48 @@ const tournamentFeed = (() => {
     return period+" · 피드 갱신 지연률 "+rate+" (3분 초과)";
   }
 
+  const quarterHour=15*60000, hour=4*quarterHour;
+  let nextArchiveRead=0;
+  function replayWindow(now=Date.now()){
+    if(Date.parse(cached.recent?.until)>now)return true;
+    const calendar=window.HANDI_BRIEFING?.calendar || {};
+    return ["PBA","LPBA","KBF","UMB"].some(tour=>(calendar[tour]?.items || []).some(event=>{
+      if(event.cancelledBy || event.cancellationUrl)return false;
+      const start=Date.parse(event.start+"T00:00:00+09:00");
+      const end=Date.parse((event.end || event.start)+"T00:00:00+09:00");
+      return start<=end && start<=now && now<end+27*hour;
+    }));
+  }
+  function replayHelp(){
+    return replayWindow() ? "종료된 경기 영상 · 대회 기간에는 최신 영상을 15분마다 확인합니다." : "종료된 경기 영상 · 1시간마다 갱신";
+  }
+  function replayRows(archive,recent){
+    if(!recent || Date.parse(recent.checked)<=Date.parse(archive?.checked))return archive?.items || [];
+    const ids=new Set((archive?.items || []).map(row=>row.id));
+    const additions=recent.items.filter(row=>!ids.has(row.id));
+    return [...additions,...(archive?.items || [])].sort((a,b)=>b.date.localeCompare(a.date));
+  }
   const readFailed={};
   function draw(error=readFailed[active]) {
     if (!active) return;
     const live = active==="live", data = cached[active], expired = live && stale(data);
+    const recent = !live && cached.recent;
+    if(!live)$("broadcastHelp").textContent=replayHelp();
     const warnings = data?.errors || [];
     $("broadcastStatus").textContent = data
-      ? (expired ? "중계 상태 갱신 대기" : live ? "중계 목록 갱신" : "다시보기 갱신") + " · "+time(data.checked)+" (한국시간)"
+      ? (expired ? "중계 상태 갱신 대기" : live ? "중계 목록 갱신" : "전체 다시보기 갱신") + " · "+time(data.checked)+" (한국시간)"
         +(error ? (live?" · 최신 목록을 불러오지 못했습니다.":" · 저장된 다시보기 목록 표시") : warnings.length ? " · 일부 출처 확인 지연" : "")
         +" · "+(live ? liveHealth(data) : collectionHealth(data.health,1))
       : error ? "영상 목록을 불러오지 못했습니다." : "영상 목록을 확인하고 있습니다.";
+    if(!live && replayWindow()){
+      const delayed=readFailed.recent || !recent || Date.now()-Date.parse(recent.checked)>quarterHour+120000;
+      $("broadcastStatus").textContent+=(recent ? " · 최신 경기 확인 "+time(recent.checked) : "")
+        +(delayed ? " · 최신 경기 확인 지연" : recent.errors?.length ? " · 최신 경기 일부 출처 확인 지연" : "");
+    }
     const query = queries[active].trim();
     const words = query.split(/\s+/).map(searchText).filter(Boolean);
     const observed = live ? observedMatches(data) : [];
-    const signature = JSON.stringify([active,league,query,onlyFavorites,replayOrder,data?.checked,expired,error,observed.map(row=>row.id),[...expanded]]);
+    const signature = JSON.stringify([active,league,query,onlyFavorites,replayOrder,data?.checked,recent?.checked,expired,error,observed.map(row=>row.id),[...expanded]]);
     if (lastLayout===signature) return;
     lastLayout=signature;
     $("watchAll").setAttribute("aria-pressed",String(!onlyFavorites));
@@ -244,7 +272,7 @@ const tournamentFeed = (() => {
       }
       return true;
     }
-    const rows = data?.items || [];
+    const rows = live ? data?.items || [] : replayRows(data,recent);
     for (const row of expired ? [] : observed.length ? rows.concat(observed) : rows) {
       if (live && row.endedAt) continue;
       if (!live && row.id.startsWith("yt:") && (!row.publishedAt || (row.airedAt && !row.endedAt))) continue;
@@ -295,7 +323,7 @@ const tournamentFeed = (() => {
     }
     if (!sections.length && data) sections.push(element("p","matchEmpty",expired ? "최근 중계 상태를 확인하고 있습니다."
       : onlyFavorites && !favorites.player.size && !favorites.event.size ? "선수나 대회를 찜하면 여기에 경기가 표시됩니다."
-      : query && data.items.length ? "이 분류에는 검색어와 일치하는 경기가 없습니다."
+      : query && rows.length ? "이 분류에는 검색어와 일치하는 경기가 없습니다."
       : onlyFavorites ? (live ? "현재 목록에 찜한 선수나 대회의 생중계가 없습니다." : "현재 분류에 찜한 선수나 대회의 영상이 없습니다.")
       : live ? "현재 진행 중인 대회 중계가 없습니다."
       : "이 분류에 등록된 대회 영상이 없습니다."));
@@ -328,10 +356,10 @@ const tournamentFeed = (() => {
     if (!mode || document.hidden) return;
     if (mode==="live") draw();
     if (busy[mode]) return;
-    const live=mode==="live", interval=live ? 15000 : 3600000;
+    const live=mode==="live", fast=!live && replayWindow();
     busy[mode]=true;
     try {
-      const read = async (url, headers={}) => {
+      const read = async (url, headers={}, target=mode) => {
         const response=await fetch(url,{headers,cache:"no-store",signal:AbortSignal.timeout(10000)});
         const origin=url.startsWith("https://api.github.com/");
         if(origin) {
@@ -342,9 +370,9 @@ const tournamentFeed = (() => {
         if(!response.ok) throw Error("feed");
         const data=await response.json();
         if(!validFeed(data)) throw Error("feed");
-        const checked=Date.parse(data.checked), previous=Date.parse(cached[mode]?.checked);
-        if(!cached[mode] || checked>previous || (live && checked===previous && origin && !liveFromOrigin)){
-          cached[mode]=data;
+        const checked=Date.parse(data.checked), previous=Date.parse(cached[target]?.checked);
+        if(!cached[target] || checked>previous || (live && checked===previous && origin && !liveFromOrigin)){
+          cached[target]=data;
           if(live){
             liveFromOrigin=origin;
             readFailed[mode]=false;
@@ -356,7 +384,9 @@ const tournamentFeed = (() => {
       // A raw branch URL can keep pointing to an older commit at the CDN.
       // Consult the origin for live status, respecting its advertised read budget.
       const suffix=mode+".json?t="+Math.floor(Date.now()/(live?15000:60000));
+      const needArchive=!live && (!fast || !cached.archive || Date.now()>=nextArchiveRead);
       const feeds=[(async()=>{
+        if(!live && !needArchive)return;
         let failed = false;
         try { await read(root+suffix); }
         catch (error) {
@@ -367,18 +397,23 @@ const tournamentFeed = (() => {
           await read(root.replace("/broadcast-data/", "/refs/heads/broadcast-data/")+suffix);
         }
       })()];
+      if(!live){
+        feeds.push(read(root+"recent.json?t="+Math.floor(Date.now()/60000),{},"recent")
+          .then(()=>{readFailed.recent=false;},()=>{readFailed.recent=true;}));
+      }
       if(live && Date.now()>=nextOriginCheck){
         nextOriginCheck=Date.now()+75000;
         feeds.push(read("https://api.github.com/repos/kimbbiru/handi-up/contents/broadcast-live.json?ref=broadcast-data&t="+Math.floor(Date.now()/15000),
           {Accept:"application/vnd.github.raw+json"}));
       }
       const results=await Promise.allSettled(feeds);
-      if(results.every(result=>result.status==="rejected")) throw Error("feed");
+      if(live ? results.every(result=>result.status==="rejected") : results[0].status==="rejected") throw Error("feed");
+      if(needArchive)nextArchiveRead=Date.now()+hour;
       if (live && !cached.live?.billiboard && cached.live?.candidates?.length) {
         await checkPbaTables();
       }
       readFailed[mode]=false; if(active===mode) draw();
-      if(!live)await keepReplays(cached[mode]).catch(()=>{});
+      if(needArchive)await keepReplays(cached[mode]).catch(()=>{});
     } catch {
       readFailed[mode]=true;
       if (!live && !cached[mode]) {
@@ -398,7 +433,20 @@ const tournamentFeed = (() => {
     } finally {
       busy[mode]=false;
       if (active===mode && !document.hidden) {
-        pollTimer=setTimeout(refresh, readFailed[mode] ? 15000 : interval);
+        // Check shortly after the worker's quarter-hour tick. Re-evaluate at KST midnight.
+        const now=Date.now();
+        let interval=hour;
+        if(!live && replayWindow(now)){
+          interval=quarterHour-((now+quarterHour-90000)%quarterHour);
+          const remaining=Date.parse(cached.recent?.until)-now;
+          if(remaining>0)interval=Math.min(interval,remaining);
+          interval=Math.min(interval,24*hour-((now+6*hour)%(24*hour))); // 03:00 KST
+          if(readFailed.recent || now-Date.parse(cached.recent?.checked)>quarterHour+120000)interval=Math.min(interval,60000);
+          if(nextArchiveRead>now)interval=Math.min(interval,nextArchiveRead-now);
+        }else if(!live){
+          interval=Math.min(hour,24*hour-((now+9*hour)%(24*hour)));
+        }
+        pollTimer=setTimeout(refresh, live || readFailed[mode] ? 15000 : interval);
       }
     }
   }
@@ -417,7 +465,7 @@ const tournamentFeed = (() => {
     $("replayOrderLabel").hidden=mode==="live";
     $("replayOrder").value=replayOrder;
     $("replayOrder").onchange=event=>{replayOrder=event.target.value;draw();};
-    $("broadcastHelp").textContent=mode==="live" ? "진행 중인 경기를 자동으로 확인합니다." : "종료된 경기 영상 · 1시간마다 갱신";
+    $("broadcastHelp").textContent=mode==="live" ? "진행 중인 경기를 자동으로 확인합니다." : replayHelp();
     function filters(){
       $("broadcastFilters").replaceChildren(...formats.map((label,i)=>button(label,"chip",()=>{
         league=i ? label : "";filters();draw();
