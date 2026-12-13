@@ -213,6 +213,11 @@ const tournamentFeed = (() => {
 
   const quarterHour=15*60000, hour=4*quarterHour;
   let nextArchiveRead=0;
+  function missingReplayTick(now=Date.now()){
+    // Allow a minute for collection and publication, even after a mid-slot handoff.
+    const expected=Math.floor((now-60000)/quarterHour)*quarterHour;
+    return !cached.recent || Date.parse(cached.recent.checked)<expected;
+  }
   function replayWindow(now=Date.now()){
     if(Date.parse(cached.recent?.until)>now)return true;
     const calendar=window.HANDI_BRIEFING?.calendar || {};
@@ -245,7 +250,7 @@ const tournamentFeed = (() => {
         +" · "+(live ? liveHealth(data) : collectionHealth(data.health,1))
       : error ? "영상 목록을 불러오지 못했습니다." : "영상 목록을 확인하고 있습니다.";
     if(!live && replayWindow()){
-      const delayed=readFailed.recent || !recent || Date.now()-Date.parse(recent.checked)>quarterHour+120000;
+      const delayed=readFailed.recent || missingReplayTick();
       $("broadcastStatus").textContent+=(recent ? " · 최신 경기 확인 "+time(recent.checked) : "")
         +(delayed ? " · 최신 경기 확인 지연" : recent.errors?.length ? " · 최신 경기 일부 출처 확인 지연" : "");
     }
@@ -405,7 +410,7 @@ const tournamentFeed = (() => {
             readFailed.recent=false;
           } catch { readFailed.recent=true; }
           // A cached branch tip can predate the most recent quarter-hour update.
-          if(fast && (readFailed.recent || Date.now()-Date.parse(cached.recent?.checked)>quarterHour+60000)){
+          if(fast && (readFailed.recent || missingReplayTick())){
             try {
               await read(url.replace("/broadcast-data/","/refs/heads/broadcast-data/"),{},"recent");
               readFailed.recent=false;
@@ -453,7 +458,7 @@ const tournamentFeed = (() => {
           const remaining=Date.parse(cached.recent?.until)-now;
           if(remaining>0)interval=Math.min(interval,remaining);
           interval=Math.min(interval,24*hour-((now+6*hour)%(24*hour))); // 03:00 KST
-          if(readFailed.recent || now-Date.parse(cached.recent?.checked)>quarterHour+120000)interval=Math.min(interval,60000);
+          if(readFailed.recent || missingReplayTick(now))interval=Math.min(interval,60000);
           if(nextArchiveRead>now)interval=Math.min(interval,nextArchiveRead-now);
         }else if(!live){
           interval=Math.min(hour,24*hour-((now+9*hour)%(24*hour)));
