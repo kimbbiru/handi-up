@@ -398,8 +398,20 @@ const tournamentFeed = (() => {
         }
       })()];
       if(!live){
-        feeds.push(read(root+"recent.json?t="+Math.floor(Date.now()/60000),{},"recent")
-          .then(()=>{readFailed.recent=false;},()=>{readFailed.recent=true;}));
+        feeds.push((async()=>{
+          const url=root+"recent.json?t="+Math.floor(Date.now()/60000);
+          try {
+            await read(url,{},"recent");
+            readFailed.recent=false;
+          } catch { readFailed.recent=true; }
+          // A cached branch tip can predate the most recent quarter-hour update.
+          if(fast && (readFailed.recent || Date.now()-Date.parse(cached.recent?.checked)>quarterHour+60000)){
+            try {
+              await read(url.replace("/broadcast-data/","/refs/heads/broadcast-data/"),{},"recent");
+              readFailed.recent=false;
+            } catch { /* Keep the most recent successful read and its timestamp. */ }
+          }
+        })());
       }
       if(live && Date.now()>=nextOriginCheck){
         nextOriginCheck=Date.now()+75000;
