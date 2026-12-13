@@ -70,12 +70,10 @@ const aliases = {
   "무회전":["노잉글리시","노잉글리쉬","무시네루"], "당점":["팁"], "쿠션에 붙은 공":["쿠션에붙은"], "속도":["스피드"],
   "기본기":["기본","기초"], "뱅크샷":["뱅크","뱅킹샷"]
 };
-const basicShots = ["뒤돌리기","앞돌리기","옆돌리기","빗겨치기","더블레일","뱅크샷","세워치기","걸어치기","횡단샷"];
-const basicTopics = ["두께","당점","키스 피하기","회전","무회전","스트로크","시스템","대회전","초구","속도","쿠션에 붙은 공","기본기","짧은각","긴각"];
 const selection = {channel:"", shots:new Set(), topics:new Set(), q:"", savedFormat:null, order:"latest", channelOrder:"name"};
 let lessons, saved, noticeTimer;
-const channelCollator = new Intl.Collator("ko", {numeric:true, sensitivity:"base"});
-const channelKey = name => name.normalize("NFKC").replace(/^[^\p{L}\p{N}]+/u,"");
+const labelCollator = new Intl.Collator("ko", {numeric:true, sensitivity:"base"});
+const labelKey = name => name.normalize("NFKC").replace(/^[^\p{L}\p{N}]+/u,"");
 function subscriberRecord(videos) {
   const youtube = videos.filter(video => !video.id.startsWith("soop:"));
   if (!youtube.length) return null;
@@ -135,10 +133,10 @@ function openLessonRanking(format, items) {
   $("lessonDialog").scrollTop = 0;
 }
 
-function compareChannels(a,b) {
+function compareLabels(a,b) {
   const group = key => /^[가-힣ㄱ-ㅎㅏ-ㅣ\u1100-\u11ff]/u.test(key) ? 0 : /^[A-Za-z]/.test(key) ? 1 : 2;
-  const x = channelKey(a), y = channelKey(b);
-  return group(x)-group(y) || channelCollator.compare(x,y) || a.localeCompare(b,"ko",{sensitivity:"variant"});
+  const x = labelKey(a), y = labelKey(b);
+  return group(x)-group(y) || labelCollator.compare(x,y) || a.localeCompare(b,"ko",{sensitivity:"variant"});
 }
 function duration(seconds) {
   if (!Number.isSafeInteger(seconds) || seconds < 1) return "길이 미확인";
@@ -254,10 +252,10 @@ function toggleTag(kind,tag) {
   if (active.has(tag)) active.delete(tag); else active.add(tag);
   render();
 }
-function filterRow(kind, label, tags, priority) {
+function filterRow(kind, label, tags) {
   const row = element("div","filterRow");
   const chips = element("div","chips");
-  const ordered = unique([...priority.filter(t => tags.includes(t)), ...tags]);
+  const ordered = [...tags].sort(compareLabels);
   for (const tag of ordered) chips.append(button(tag,"chip",() => toggleTag(kind,tag),selection[kind].has(tag)));
   if (ordered.length) row.append(element("strong","",label),chips);
   return row;
@@ -349,7 +347,7 @@ function card(item) {
 function channelShelf(name, videos, position, subscriber) {
   const section = element("section","shelf");
   const label = element("div","shelfLabel");
-  const mark = element("span","monogram",Array.from(channelKey(name))[0] || "•");
+  const mark = element("span","monogram",Array.from(labelKey(name))[0] || "•");
   mark.setAttribute("aria-hidden","true");
   const heading = element("h3","",name);
   const caption = element("div","channelCopy");
@@ -491,7 +489,7 @@ function render() {
       if (difference) return difference;
     }
     if (channelOrder === "upload" && left.latest !== right.latest) return right.latest.localeCompare(left.latest);
-    return compareChannels(a,b);
+    return compareLabels(a,b);
   });
   if (selection.channel && !channels.includes(selection.channel)) selection.channel = "";
   const system = systemSearch.get(flat(selection.q.trim().replace(/^#/, "")));
@@ -510,9 +508,9 @@ function render() {
   const shots = unique([...items.flatMap(item => item.shots), ...selection.shots]);
   const topics = unique([...items.flatMap(item => item.topics), ...selection.topics]);
   $("filters").replaceChildren(
-    filterRow("shots", "샷 종류", shots, basicShots),
-    filterRow("topics", "연습 주제", topics.filter(tag => !systemTags[tag]), basicTopics),
-    filterRow("topics", "시스템별", topics.filter(tag => systemTags[tag]), Object.keys(systemTags))
+    filterRow("shots", "샷 종류", shots),
+    filterRow("topics", "연습 주제", topics.filter(tag => !systemTags[tag])),
+    filterRow("topics", "시스템별", topics.filter(tag => systemTags[tag]))
   );
   const groups = new Map();
   for (const item of filtered) {
@@ -698,7 +696,7 @@ function syncDisplay() {
       channels.append(element("summary","","채널별 재생목록 "+coverage.channels.length+"곳"));
       const byChannel=element("ul");
       const states={ended:"종료",started:"진행 중",pending:"미시작",unavailable:"재생목록 미제공"};
-      for(const r of [...coverage.channels].sort((a,b)=>compareChannels(a.name,b.name))){
+      for(const r of [...coverage.channels].sort((a,b)=>compareLabels(a.name,b.name))){
         const entry=line(r.name,r);
         if(r.playlists){
           const parts=[["전체 업로드","uploads"],["숏폼","short"],["롱폼","long"]];
