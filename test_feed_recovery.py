@@ -38,6 +38,18 @@ class FeedRecoveryTest(unittest.TestCase):
         for t in ("Operating system update","Sound system","System requirements"):
             self.assertNotIn("시스템",tags(t,TOPICS))
 
+    def test_tuzul_system_matches_titles_and_thumbnail_text(self):
+        from collect import TOPICS, tags, supplement_title_shots, use_ocr
+        for name in ("튀줄", "튀즐", "튜줄", "튜즐", "TUZUL", "Tüzül", "투즐", "투줄 시스템"):
+            with self.subTest(name=name):
+                item = {"title": name, "shots": [], "topics": ["종합 레슨"]}
+                supplement_title_shots(item)
+                use_ocr(item, "튜 즐 시 스 템")
+                self.assertEqual(item["topics"], ["시스템", "튀줄 시스템"])
+                self.assertIn("튀줄 시스템", tags(name, TOPICS))
+        for title in ("플러스투 줄 수 있는 최대회전", "격자시스템", "하프 시스템"):
+            self.assertNotIn("튀줄 시스템", tags(title, TOPICS))
+
     def test_offline_detail_keeps_dates_without_renewing_old_open_status(self):
         saved={"items":[{"name":"공고","url":briefing.GYEONGGI_NOTICE,"entryState":"open","end":"2026-12-22"}]}
         board='<tr><td><a href="competition_view.php?bc_id=429&amp;">공고</a></td><td>신청가능</td></tr>'
