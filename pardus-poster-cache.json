@@ -7,6 +7,10 @@
   "facts": {},
   "version": 4
  },
+ "01e270c97db412c4d05b410b8dc1af469e910275d04a9267b20a30361323d034|2026-12-15": {
+  "facts": {},
+  "version": 4
+ },
  "01e270c97db412c4d05b410b8dc1af469e910275d04a9267b20a30361323d034|2027-01-09": {
   "facts": {},
   "version": 4
@@ -28,6 +32,10 @@
   "reviewed": true
  },
  "119b3c9679ca4aa603dcdf89b729367ff8db9b5442c47f3c12f0cd064c0c4eda|2026-12-12": {
+  "facts": {},
+  "version": 4
+ },
+ "119b3c9679ca4aa603dcdf89b729367ff8db9b5442c47f3c12f0cd064c0c4eda|2026-12-15": {
   "facts": {},
   "version": 4
  },
@@ -117,6 +125,13 @@
   "facts": {},
   "version": 4
  },
+ "945c8c59c8b60bc5997d56d5e739d2a3b7feff9a4724fb4ab47effea87690b83|2026-12-15": {
+  "facts": {
+   "start": "2026-12-27",
+   "teamMax": 46
+  },
+  "version": 4
+ },
  "b332e03b599cab357723a78b1651839704234180061355a97ce96019df4a70f3": {
   "facts": {
    "eligibility": "개인 30점 이하 · 남성 20점 이상, 여성 18점 이상 · 핸디 인증서 첨부",
@@ -143,6 +158,10 @@
   "facts": {},
   "version": 4
  },
+ "c3fb95a502b40667dcb89a385645f6463fcb8a8fddbb3df60a37eda7c1649c57|2026-12-15": {
+  "facts": {},
+  "version": 4
+ },
  "c48c1827e6d5b2dabb369d0e769f25bdad27555aeb9723fcfb9832329ab72d44|2026-12-12": {
   "facts": {},
   "version": 4
@@ -152,6 +171,10 @@
   "version": 4
  },
  "c48c1827e6d5b2dabb369d0e769f25bdad27555aeb9723fcfb9832329ab72d44|2026-12-14": {
+  "facts": {},
+  "version": 4
+ },
+ "c48c1827e6d5b2dabb369d0e769f25bdad27555aeb9723fcfb9832329ab72d44|2026-12-15": {
   "facts": {},
   "version": 4
  },
@@ -200,6 +223,10 @@
   "version": 4
  },
  "f1d15d2ea8051915f8d0ccc4c00c45d4812df59b9e111823fd1037954a23a71c|2026-12-14": {
+  "facts": {},
+  "version": 4
+ },
+ "f1d15d2ea8051915f8d0ccc4c00c45d4812df59b9e111823fd1037954a23a71c|2026-12-15": {
   "facts": {},
   "version": 4
  },
