@@ -136,6 +136,13 @@
   },
   "version": 4
  },
+ "945c8c59c8b60bc5997d56d5e739d2a3b7feff9a4724fb4ab47effea87690b83|2026-12-16": {
+  "facts": {
+   "start": "2026-12-27",
+   "teamMax": 46
+  },
+  "version": 4
+ },
  "b332e03b599cab357723a78b1651839704234180061355a97ce96019df4a70f3": {
   "facts": {
    "eligibility": "개인 30점 이하 · 남성 20점 이상, 여성 18점 이상 · 핸디 인증서 첨부",
@@ -163,6 +170,10 @@
   "version": 4
  },
  "c3fb95a502b40667dcb89a385645f6463fcb8a8fddbb3df60a37eda7c1649c57|2026-12-15": {
+  "facts": {},
+  "version": 4
+ },
+ "c3fb95a502b40667dcb89a385645f6463fcb8a8fddbb3df60a37eda7c1649c57|2026-12-16": {
   "facts": {},
   "version": 4
  },
