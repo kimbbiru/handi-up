@@ -151,7 +151,7 @@ def file_id(e):
 def store(e, rows):
     if not rows or len({m["id"] for m in rows}) != len(rows):
         raise ValueError("Incomplete or repeated page")
-    matches, draw, entrants = [], [], {}
+    matches, draw, entrants, player_names = [], [], {}, {}
     for m in rows:
         result = compact(e, m)
         if not result:
@@ -165,6 +165,11 @@ def store(e, rows):
         for side in m["sides"]:
             key = side.get("team_id") or side.get("player_id")
             ids.append(entrants.setdefault(key, len(entrants) + 1) if key else None)
+            if key and e["organization"] in ("PBA", "UMB"):
+                display = side.get("display_name") or side.get("name")
+                alternatives = {side.get("name"), *(side.get("aliases") or [])} - {display, None, ""}
+                if alternatives:
+                    player_names.setdefault(str(ids[-1]), set()).update(alternatives)
         points = [s.get("match_points") for s in m["sides"]]
         scores = result[3] or [s[2] for s in result[4]]
         winner = None
@@ -179,7 +184,8 @@ def store(e, rows):
     path = ROOT / (file_id(e) + ".json")
     save(path, dict(id=e["id"], title=e["display_title"], start=e["start_date"],
                     division=e["division"], org=e["organization"], total=len(rows),
-                    aliases=sorted(set(aliases(e))), matches=matches, draw=draw))
+                    aliases=sorted(set(aliases(e))), matches=matches, draw=draw,
+                    playerNames={k: sorted(v) for k, v in player_names.items()}))
 
 
 def manifest():

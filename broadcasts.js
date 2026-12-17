@@ -382,6 +382,149 @@ const tournamentFeed = (() => {
     return card;
   }
 
+  // A title must identify both opponents on opposite sides of a matchup.
+  function replayNames(player,org) {
+    const base=player.replace(/\s*\([^)]*\)/g,"").trim();
+    const names=new Set([player,base]);
+    if(org==="UMB"){
+      const parts=base.match(/^([A-ZÀ-ÖØ-Þ'-]+(?: [A-ZÀ-ÖØ-Þ'-]+)*) (.+)$/);
+      if(parts){
+        const [,surname,given]=parts;
+        names.add(given+" "+surname);
+        names.add(given.split(/[\s-]+/).map(x=>x[0]).join("")+surname);
+        if(surname.length>=5)names.add(surname);
+      }
+    }
+    if(base.includes(","))names.add(base.split(",").reverse().join(","));
+    return [...names].map(searchText).filter(Boolean);
+  }
+
+  function replaySide(text) {
+    return text.normalize("NFKC").replace(/\([^)]*\)/g," ").replace(/[\u0300-\u036f]/g,"")
+      .toLowerCase().replace(/[^\p{L}\p{N}]+/gu," ").trim().split(/\s+/);
+  }
+
+  function replayOpponent(tokens,names,fromLeft) {
+    let key="";
+    for(let i=0;i<Math.min(9,tokens.length);i++){
+      key=fromLeft ? key+tokens[i] : tokens[tokens.length-1-i]+key;
+      if(names.includes(key))return true;
+    }
+    return false;
+  }
+
+  function replayCandidate(row) {
+    if(!row.publishedAt || (row.airedAt && !row.endedAt))return;
+    const video=row.id.match(/^yt:([\w-]{11})$/);
+    const vod=row.id.match(/^soop:(\d+)$/);
+    if(!video && !vod)return;
+    const url=video ? "https://www.youtube.com/watch?v="+video[1] : "https://vod.sooplive.com/player/"+vod[1];
+    if(row.url!==url)return;
+    const title=row.title.normalize("NFKC");
+    if(/명장면|모음|인터뷰|시상식|예고|미리보기|퍼펙트\s*큐|shorts|조별\s*리그/i.test(title))return;
+    const parts=title.split(/\s*(?:vs\.?|(?<!\d):|대결|⚔)\s*/i);
+    if(parts.length!==2)return;
+    const fromTitle=/512\s*강/.test(title)?{rank:9488}:stageOf(title,false);
+    const fromFeed=stageOf(row.stage,false);
+    if(fromTitle && fromFeed && fromTitle.rank!==fromFeed.rank)return;
+    const stage=fromFeed||fromTitle;
+    if(!stage || stage.rank<9000)return;
+    const set=title.match(/(?:제\s*)?(\d+)\s*(?:세트|SET\b)/i);
+    const clip=/하이라이트|승부치기|베스트|HIGHLIGHT|\bHL\b/i.test(title);
+    const full=/풀\s*(?:영상|경기)|FULL\s*(?:MATCH|GAME)|전체\s*경기/i.test(title);
+    if(!clip && !full && !set && row.seconds && row.seconds<300)return;
+    const division=title.replace(/PBA[\s·/&#-]+LPBA/gi,"");
+    return {row,url,size:10000-stage.rank,left:replaySide(parts[0]),right:replaySide(parts[1]),
+      division:/LPBA/i.test(division)?"LPBA":/PBA/i.test(division)?"PBA":"",
+      kind:clip?"하이라이트":set?"세트":full?"풀영상":"다시보기",set:!clip && set?Number(set[1]):0};
+  }
+
+  function matchReplays(events,rows) {
+    const matches=new Map(), index=new Map(), keys=new Map(), seen=new Set();
+    for(const event of events){
+      const candidates=new Map();
+      for(const record of event.draw||[]){
+        const match=event.matches[record.index];
+        const size=({"결승":2,"준결승":4})[match[1]]||parseInt(match[1],10);
+        if(!candidates.has(size))candidates.set(size,[]);
+        const names=match[4].map((player,i)=>{
+          const aliases=event.playerNames?.[record.entrants[i]]||[];
+          return [player[0],...aliases].flatMap(name=>replayNames(name,event.org));
+        });
+        candidates.get(size).push({id:record.match,names,sets:match[3]});
+      }
+      for(const key of new Set(event.aliases.map(resultKey))){
+        if(!index.has(key))index.set(key,[]);
+        index.get(key).push({event,candidates});
+      }
+    }
+    for(const row of rows){
+      if(!keys.has(row.event))keys.set(row.event,index.get(resultKey(row.event)));
+      const groups=keys.get(row.event);
+      if(!groups || seen.has(row.id))continue;
+      const replay=replayCandidate(row);
+      if(!replay)continue;
+      const found=new Set();
+      for(const {event,candidates} of groups){
+        if(replay.division && event.org==="PBA" && replay.division!==event.division)continue;
+        if(row.date && Date.parse(row.date)<Date.parse(event.start)-86400000)continue;
+        if(event.org==="KBF"){
+          if(/복식/.test(row.title) && !/복식/.test(event.title))continue;
+          if(/개인전/.test(row.title) && /복식/.test(event.title))continue;
+          if(event.division==="MEN" && /여자|일반부\(여\)/.test(row.title))continue;
+          if(event.division==="WOMEN" && /남자|일반부\(남\)/.test(row.title))continue;
+        }
+        for(const {id,names,sets} of candidates.get(replay.size)||[]){
+          if(replay.set && (!sets || replay.set>sets[0]+sets[1]))continue;
+          if(names.some((side,i)=>replayOpponent(replay.left,side,false) &&
+              replayOpponent(replay.right,names[1-i],true)))found.add(id);
+        }
+      }
+      if(found.size!==1)continue;
+      seen.add(row.id);
+      const [id]=found;
+      if(!matches.has(id)) matches.set(id,[]);
+      matches.get(id).push(replay);
+    }
+    const order=["풀영상","다시보기","세트","하이라이트"];
+    for(const recordings of matches.values()){
+      recordings.sort((a,b)=>order.indexOf(a.kind)-order.indexOf(b.kind) || a.set-b.set ||
+        (b.row.seconds||0)-(a.row.seconds||0));
+    }
+    return matches;
+  }
+
+  function replayLink(replay,label) {
+    const link=element("a","drawReplay",label+" ↗");
+    link.href=replay.url;
+    link.target="_blank";
+    link.rel="noopener noreferrer";
+    link.title=replay.row.title;
+    link.setAttribute("aria-label",label+" · "+replay.row.title+" (새 탭)");
+    return link;
+  }
+
+  function replayPanel(recordings) {
+    const panel=element("section","drawReplays");
+    if(!recordings.length){
+      panel.append(element("span","subtle","이 경기와 일치하는 다시보기 영상이 아직 없습니다."));
+      return panel;
+    }
+    const sets=element("div","replaySets");
+    for(const replay of recordings){
+      const source=replay.row.source==="SOOP"?"SOOP":"YouTube";
+      if(replay.set) {
+        sets.append(replayLink(replay,replay.set+"세트"));
+      } else {
+        const link=replayLink(replay,"▶ "+source+" "+replay.kind);
+        link.append(element("small","",replay.row.source+(replay.row.seconds?" · "+duration(replay.row.seconds):"")));
+        panel.append(link);
+      }
+    }
+    if(sets.childElementCount)panel.append(sets);
+    return panel;
+  }
+
   // Only join adjacent knockout rounds through an unambiguous entrant ID.
   function bracketModel(event) {
     const sizes = {"결승":2, "준결승":4};
@@ -412,7 +555,7 @@ const tournamentFeed = (() => {
     return {games,rounds,sizes:[...rounds.keys()].sort((a,b)=>b-a)};
   }
 
-  function drawView(event,model,scroll,summary,filter,choice) {
+  function drawView(event,model,scroll,summary,filter,choice,replays) {
     const {sizes,rounds,games}=model;
     const query=searchText(filter.value);
     const wide=window.matchMedia("(min-width: 760px)").matches;
@@ -445,7 +588,7 @@ const tournamentFeed = (() => {
       });
       const heading=element("div","drawTitle");
       heading.append(back,element("strong","",describe(game)));
-      pane.append(heading);
+      pane.append(heading,replayPanel(replays.get(game.matchId)||[]));
       if(game.match[5]) pane.append(setCard(event,game.match));
       else {
         const table=resultTable([game.match],"경기 기록");
@@ -472,7 +615,10 @@ const tournamentFeed = (() => {
       const [,,,sets,players]=game.match;
       const node=button("","drawGame",()=>inspect(game,node,scroll.scrollTop));
       node.dataset.round=game.label;
-      const header=element("span","drawMeta",describe(game));
+      const primary=replays.get(game.matchId)?.[0];
+      const direct=primary && !primary.set && primary.kind!=="하이라이트";
+      const header=element("span","drawMeta",direct ? game.label+" · "+(sets?"세트":"점수") : describe(game));
+      node.title=describe(game)+" 경기 기록";
       node.append(header);
       players.forEach(([name,,score],i)=>{
         const won=game.winner===i;
@@ -484,7 +630,10 @@ const tournamentFeed = (() => {
         row.append(value);
         node.append(row);
       });
-      return node;
+      if(!direct)return node;
+      const tile=element("div","drawTile");
+      tile.append(node,replayLink(primary,"▶ 영상"));
+      return tile;
     }
 
     if(query) {
@@ -584,6 +733,15 @@ const tournamentFeed = (() => {
     container.append(controls,scroll);
 
     const dialog=container.closest("dialog");
+    let linked, archive, recent;
+    function recordings(){
+      if(!linked || archive!==cached.archive || recent!==cached.recent){
+        archive=cached.archive;
+        recent=cached.recent;
+        linked=matchReplays(events,replayRows(archive,recent));
+      }
+      return linked;
+    }
     const wide=window.matchMedia("(min-width: 760px)");
     const resize=()=>{if(dialog.classList.contains("withDraw"))roundChoice.onchange();};
     wide.addEventListener("change",resize);
@@ -614,7 +772,7 @@ const tournamentFeed = (() => {
         dialog.classList.toggle("withDraw",bracket);
         roundChoice.hidden=bracket ? !!query || model.sizes.length<2 : roundChoice.options.length<3;
         filter.placeholder=bracket?"선수 진출 경로 검색":"선수명 검색";
-        if(bracket) return drawView(event,model,scroll,summary,filter,roundChoice);
+        if(bracket) return drawView(event,model,scroll,summary,filter,roundChoice,recordings());
         const rounds = new Map();
         let count = 0;
         for (const match of event.matches) {
