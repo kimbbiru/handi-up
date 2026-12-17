@@ -173,6 +173,11 @@ jobs:
         continue-on-error: true
         run: |
           if [[ "$BRIEFING_MODE" == retry ]]; then /usr/bin/python3 briefing.py --retry-failed; else /usr/bin/python3 briefing.py; fi
+      - name: Refresh recent tournament results
+        if: env.BRIEFING_MODE == 'full'
+        continue-on-error: true
+        timeout-minutes: 3
+        run: python3 match_results.py
       - name: Collect public billiards social posts
         id: social
         continue-on-error: true
@@ -194,6 +199,7 @@ jobs:
         run: python3 channel_stats.py
       - name: Save verified records and collection progress
         run: |
+          git add -- match-results/*.json
           git add -- channel-stats.js soop-lesson-stations.json soop-lessons.js archive.js history.js history-state.json.gz collection-updates.js thumbs/ briefing-data.js social-data.js pardus-poster-cache.json
           if ! git diff --cached --quiet; then
             git config --local user.name "Lesson archive"
