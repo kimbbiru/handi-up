@@ -583,8 +583,9 @@ const tournamentFeed = (() => {
     link.href=replay.url;
     link.target="_blank";
     link.rel="noopener noreferrer";
-    link.title=replay.row.title;
-    link.setAttribute("aria-label",label+" · "+replay.row.title+" (새 탭)");
+    const offset=replay.start ? " · 전체 영상 "+duration(replay.start)+"부터" : "";
+    link.title=replay.row.title+offset;
+    link.setAttribute("aria-label",label+" · "+link.title+" (새 탭)");
     return link;
   }
 
@@ -592,7 +593,8 @@ const tournamentFeed = (() => {
     const links=element("div","resultVideos");
     for(const replay of videos){
       const source=replay.row.source==="SOOP"?"SOOP":"YouTube";
-      const label=replay.set ? replay.set+"세트" : replay.clipSet ?
+      const label=replay.start ? source+" "+duration(replay.start)+"부터" :
+        replay.set ? replay.set+"세트" : replay.clipSet ?
         replay.clipSet+"세트 하이라이트" : source+" "+replay.kind;
       links.append(replayLink(replay,(links.childElementCount?"":"▶ ")+label));
     }
