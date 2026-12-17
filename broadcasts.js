@@ -382,6 +382,176 @@ const tournamentFeed = (() => {
     return card;
   }
 
+  // Only join adjacent knockout rounds through an unambiguous entrant ID.
+  function bracketModel(event) {
+    const sizes = {"결승":2, "준결승":4};
+    const rounds = new Map(), appearances = new Map();
+    const games = event.draw.map(record=>{
+      const match=event.matches[record.index], label=match[1];
+      const size=sizes[label] || parseInt(label,10);
+      const game={...record,matchId:record.match,match,label,size,prior:[null,null],next:null};
+      if (!rounds.has(size)) rounds.set(size,[]);
+      rounds.get(size).push(game);
+      for (const id of game.entrants) {
+        if (!id) continue;
+        const key=size+"/"+id;
+        appearances.set(key,appearances.has(key) ? null : game);
+      }
+      return game;
+    });
+    for (const game of games) {
+      const id=game.entrants[game.winner];
+      if (!id || appearances.get(game.size+"/"+id)!==game) continue;
+      const next=appearances.get(game.size/2+"/"+id);
+      if (next) {
+        game.next=next;
+        next.prior[next.entrants.indexOf(id)]=game;
+      }
+    }
+    for (const round of rounds.values()) round.sort((a,b)=>String(a.number).localeCompare(String(b.number),"ko",{numeric:true}));
+    return {games,rounds,sizes:[...rounds.keys()].sort((a,b)=>b-a)};
+  }
+
+  function drawView(event,model,scroll,summary,filter,choice) {
+    const {sizes,rounds,games}=model;
+    const query=searchText(filter.value);
+    const wide=window.matchMedia("(min-width: 760px)").matches;
+    const end=sizes.indexOf(Number(choice.value));
+    const columns=sizes.slice(Math.max(0,end-(wide?2:1)),end+1);
+    const board=element("div","drawBoard");
+    const title=element("div","drawTitle");
+    const move=(step)=>{
+      choice.selectedIndex+=step;
+      choice.onchange();
+    };
+    const arrow=(step,text,label)=>{
+      const control=button(text,"chip",()=>move(step));
+      control.disabled=!sizes[end+step];
+      control.setAttribute("aria-label",label);
+      return control;
+    };
+    scroll.replaceChildren(board);
+    scroll.scrollTop=0;
+    function describe(game) {
+      return [game.label,game.number && "No. "+game.number,game.match[3]?"세트":"점수"].filter(Boolean).join(" · ");
+    }
+
+    function inspect(game,origin,offset) {
+      const pane=element("div","drawDetail");
+      const back=button("‹ 대진표","chip",()=>{
+        scroll.replaceChildren(board);
+        scroll.scrollTop=offset;
+        origin.focus({preventScroll:true});
+      });
+      const heading=element("div","drawTitle");
+      heading.append(back,element("strong","",describe(game)));
+      pane.append(heading);
+      if(game.match[5]) pane.append(setCard(event,game.match));
+      else {
+        const table=resultTable([game.match],"경기 기록");
+        table.tHead.rows[0].append(element("th","","HR"));
+        game.high.forEach((value,i)=>table.tBodies[0].rows[i].insertCell().textContent=value??"—");
+        if(game.winner!=null) table.tBodies[0].rows[game.winner].className="drawWin";
+        const link=resultLink(event.id);
+        link.href+="?match="+encodeURIComponent(game.matchId);
+        link.textContent="경기 기록지 ↗";
+        pane.append(table,link);
+      }
+      const steps=element("div","drawSteps");
+      for (const [i,previous] of game.prior.entries()) {
+        if(previous) steps.append(button("‹ "+game.match[4][i][0]+" · "+previous.label,"chip",()=>inspect(previous,origin,offset)));
+      }
+      if(game.next) steps.append(button(game.next.label+" 경기 ›","chip forward",()=>inspect(game.next,origin,offset)));
+      pane.append(steps);
+      scroll.replaceChildren(pane);
+      scroll.scrollTop=0;
+      back.focus({preventScroll:true});
+    }
+
+    function card(game,highlight="") {
+      const [,,,sets,players]=game.match;
+      const node=button("","drawGame",()=>inspect(game,node,scroll.scrollTop));
+      node.dataset.round=game.label;
+      const header=element("span","drawMeta",describe(game));
+      node.append(header);
+      players.forEach(([name,,score],i)=>{
+        const won=game.winner===i;
+        const row=element("span","drawSide"+(won?" drawWin":""));
+        if (highlight && searchText(name).includes(highlight)) row.classList.add("drawHit");
+        const value=element("b","",String(sets ? sets[i] : score));
+        row.append(element("span","drawName",name));
+        if(won) row.append(element("small","",game.size===2?"우승":"승"));
+        row.append(value);
+        node.append(row);
+      });
+      return node;
+    }
+
+    if(query) {
+      const paths=new Map();
+      for(const game of games) game.match[4].forEach(([name],i)=>{
+        if(!searchText(name).includes(query)) return;
+        const key=game.entrants[i] || game.index+"/"+i;
+        if(!paths.has(key))paths.set(key,{name,games:[]});
+        paths.get(key).games.push(game);
+      });
+      summary.replaceChildren(element("span","","전체 라운드 · "+paths.size+"명/팀"),resultLink(event.id));
+      if(!paths.size) board.append(element("p","subtle","일치하는 선수가 없습니다."));
+      for(const path of paths.values()) {
+        path.games.sort((a,b)=>b.size-a.size);
+        board.append(element("h3","setRound",path.name+" · "+path.games.length+"경기"));
+        const list=element("div","drawPath");
+        path.games.forEach((game,i)=>{
+          const node=card(game,query);
+          if(game.next && game.next===path.games[i+1])node.classList.add("drawLinked");
+          list.append(node);
+        });
+        board.append(list);
+      }
+      return;
+    }
+    const labels=columns.map(n=>rounds.get(n)[0].label);
+    summary.replaceChildren(element("span","","경기를 누르면 상세 기록이 열립니다."),resultLink(event.id));
+    title.append(arrow(-1,"‹","이전 라운드"),element("strong","",labels.join("  →  ")),arrow(1,"›","다음 라운드"));
+    board.append(title);
+    const shown=new Set();
+    function tree(group,layer) {
+      const grid=element("div","drawGrid");
+      grid.style.setProperty("--cols",String(layer+1));
+      function place(game,col,line,out) {
+        if(shown.has(game))return;
+        shown.add(game);
+        const cell=element("div","drawCell"+(out?" "+out:""));
+        cell.style.gridColumn=String(col+1);
+        cell.style.gridRow=line+" / span "+2**col;
+        cell.append(card(game));
+        grid.append(cell);
+        if(!col)return;
+        game.prior.forEach((previous,side)=>{
+          const slot=line+side*2**(col-1);
+          if(!previous || previous.size!==columns[col-1]){
+            const gap=element("div","drawGap");
+            gap.style.gridColumn=String(col);
+            gap.style.gridRow=slot+" / span "+2**(col-1);
+            gap.append(element("span","",game.match[4][side][0]),element("span","","이전 경기 미확인"));
+            grid.append(gap);
+            return;
+          }
+          cell.classList.add("drawIn");
+          place(previous,col-1,slot,side?"drawUp":"drawDown");
+        });
+      }
+      group.forEach((game,i)=>place(game,layer,1+i*2**layer,""));
+      board.append(grid);
+    }
+    for(let col=columns.length-1;col>=0;col--){
+      const group=rounds.get(columns[col]).filter(game=>!shown.has(game));
+      if(!group.length)continue;
+      if(col<columns.length-1)board.append(element("h3","setRound",labels[col]+" · 다음 경기 연결 미확인"));
+      tree(group,col);
+    }
+  }
+
   function resultView(container, events) {
     const controls = element("div","resultControls");
     const division = element("select");
@@ -413,12 +583,24 @@ const tournamentFeed = (() => {
     controls.append(tabs,search,summary);
     container.append(controls,scroll);
 
+    const dialog=container.closest("dialog");
+    const wide=window.matchMedia("(min-width: 760px)");
+    const resize=()=>{if(dialog.classList.contains("withDraw"))roundChoice.onchange();};
+    wide.addEventListener("change",resize);
+    dialog.addEventListener("close",()=>wide.removeEventListener("change",resize),{once:true});
     function selectDivision() {
       const event = events[division.selectedIndex];
+      const model=event.draw?.length ? bracketModel(event) : null;
       const phases = [...new Set(event.matches.map(m=>m[0]))];
       let selected = phases.includes("토너먼트") ? "토너먼트" : phases[0];
       filter.value = "";
       function updateRounds() {
+        if(selected==="대진표"){
+          roundChoice.replaceChildren(...model.sizes.map(n=>new Option(model.rounds.get(n)[0].label,String(n))));
+          roundChoice.selectedIndex=model.sizes.length-1;
+          roundChoice.hidden=model.sizes.length<2;
+          return;
+        }
         const labels = new Set(event.matches.filter(row=>row[0]===selected).map(row=>row[1]));
         roundChoice.replaceChildren(new Option("전체 라운드",""));
         for (const label of labels) roundChoice.add(new Option(label,label));
@@ -428,6 +610,11 @@ const tournamentFeed = (() => {
       function render() {
         for (const tab of tabs.children) tab.setAttribute("aria-pressed",String(tab.dataset.stage===selected));
         const query = searchText(filter.value);
+        const bracket=selected==="대진표";
+        dialog.classList.toggle("withDraw",bracket);
+        roundChoice.hidden=bracket ? !!query || model.sizes.length<2 : roundChoice.options.length<3;
+        filter.placeholder=bracket?"선수 진출 경로 검색":"선수명 검색";
+        if(bracket) return drawView(event,model,scroll,summary,filter,roundChoice);
         const rounds = new Map();
         let count = 0;
         for (const match of event.matches) {
@@ -453,8 +640,11 @@ const tournamentFeed = (() => {
         scroll.scrollTop = 0;
       }
       tabs.replaceChildren();
-      for (const stage of ["리그","토너먼트","기타"].filter(p=>phases.includes(p))) {
-        const tab = button(stage+" 결과","chip",()=>{selected=stage;updateRounds();render();});
+      const views=["리그","토너먼트","기타"].filter(p=>phases.includes(p));
+      if(model) views.push("대진표");
+      for (const stage of views) {
+        const label=stage==="대진표"?stage:stage+" 결과";
+        const tab = button(label,"chip",()=>{selected=stage;updateRounds();render();});
         tab.dataset.stage = stage;
         tabs.append(tab);
       }

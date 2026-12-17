@@ -151,13 +151,35 @@ def file_id(e):
 def store(e, rows):
     if not rows or len({m["id"] for m in rows}) != len(rows):
         raise ValueError("Incomplete or repeated page")
-    matches = [r for m in rows if (r := compact(e, m))]
+    matches, draw, entrants = [], [], {}
+    for m in rows:
+        result = compact(e, m)
+        if not result:
+            continue
+        matches.append(result)
+        if result[0] != "토너먼트":
+            continue
+        # A local entrant number survives spelling changes and keeps namesakes separate.
+        # A missing identity must not imply advancement or a bye.
+        ids = []
+        for side in m["sides"]:
+            key = side.get("team_id") or side.get("player_id")
+            ids.append(entrants.setdefault(key, len(entrants) + 1) if key else None)
+        points = [s.get("match_points") for s in m["sides"]]
+        scores = result[3] or [s[2] for s in result[4]]
+        winner = None
+        if None not in points and points[0] != points[1]:
+            candidate = int(points[1] > points[0])
+            if scores[candidate] >= scores[1-candidate]:
+                winner = candidate
+        draw.append(dict(index=len(matches)-1, match=m["id"], number=m.get("number"),
+                         winner=winner, entrants=ids, high=[s.get("high_run") for s in m["sides"]]))
     if not matches:
         return
     path = ROOT / (file_id(e) + ".json")
     save(path, dict(id=e["id"], title=e["display_title"], start=e["start_date"],
                     division=e["division"], org=e["organization"], total=len(rows),
-                    aliases=sorted(set(aliases(e))), matches=matches))
+                    aliases=sorted(set(aliases(e))), matches=matches, draw=draw))
 
 
 def manifest():

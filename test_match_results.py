@@ -14,6 +14,18 @@ class MatchResultsTest(unittest.TestCase):
             event = mr.read_json(mr.ROOT / (key + ".json"))
             self.assertEqual(mr.file_id(event), key)
             self.assertTrue(0 < len(event["matches"]) <= event["total"])
+            draw = event["draw"]
+            expected = [i for i, m in enumerate(event["matches"]) if m[0] == "토너먼트"]
+            self.assertEqual([row["index"] for row in draw], expected)
+            for row in draw:
+                self.assertEqual(len(row["entrants"]), 2)
+                self.assertEqual(len(row["high"]), 2)
+                match = event["matches"][row["index"]]
+                scores = match[3] or [p[2] for p in match[4]]
+                if row["winner"] is not None:
+                    self.assertEqual(scores[row["winner"]], max(scores))
+                if match[3]:
+                    self.assertEqual(row["match"],match[5]["match"])
             for phase, label, group, sets, players, *details in event["matches"]:
                 self.assertTrue(phase and label)
                 self.assertEqual(len(players), 2)
@@ -41,6 +53,19 @@ class MatchResultsTest(unittest.TestCase):
         self.assertIsNone(mr.compact(event, dict(event_id="test", sides=[], status="needs_review")))
         with self.assertRaises(ValueError):
             mr.compact(event, dict(event_id="other"))
+
+    def test_shootout_and_namesakes(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(mr, "ROOT", mr.Path(tmp)):
+            event = dict(id="fixture", organization="KBF", year=2026, division="MEN",
+                         display_title="2026 테스트", start_date="2026-01-01")
+            sides = [dict(name="동명", score=20, innings=10, match_points=i, player_id=str(i))
+                     for i in (1, 2)]
+            row = dict(event_id="fixture", id="m1", sides=sides, format="points",
+                       status="finished", round="R16")
+            mr.store(event, [row])
+            draw = mr.read_json(mr.ROOT / "fixture.json")["draw"][0]
+            self.assertNotEqual(*draw["entrants"])
+            self.assertEqual(draw["winner"], 1)
 
     def test_incomplete_fetch_preserves_file(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(mr, "ROOT", mr.Path(tmp)):

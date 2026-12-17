@@ -263,3 +263,50 @@ body:has(.resultDialog[open]) { overflow:hidden }
   .resultDialog[open] { display:block; overflow-y:auto }
   .resultScroll { overflow:visible }
 }
+
+.resultDialog.withDraw[open] { width:min(970px,96vw) }
+.drawBoard { --wire:#8ebc57; --gap:28px; font-variant-numeric:tabular-nums }
+.drawTitle { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:4px 2px 9px }
+.drawBoard .drawTitle { position:sticky; top:0; z-index:1; background:var(--panel); font-size:.93rem; color:var(--accent) }
+.drawTitle button:disabled { opacity:.3; cursor:default }
+.drawBoard .drawTitle button { font-size:1.4rem; line-height:1; padding:4px 16px }
+.drawGrid { display:grid; grid-template-columns:repeat(var(--cols),minmax(0,1fr)); grid-auto-rows:1fr; column-gap:var(--gap); padding:0 3px 12px }
+.drawGap { align-self:center; display:grid; text-align:center; padding:8px; font-size:.75rem; color:var(--muted); border:1px dashed var(--line); border-radius:9px; overflow-wrap:anywhere }
+.drawGap span:first-child { font-weight:650 }
+.drawCell { position:relative; display:flex; align-items:center; min-width:0; padding:6px 0 }
+.drawIn::before,.drawDown::after,.drawUp::after { content:""; position:absolute; width:calc(var(--gap)/2); pointer-events:none }
+.drawIn::before { right:100%; top:50%; border-top:2px solid var(--wire) }
+.drawDown::after,.drawUp::after { left:100%; height:50%; border-right:2px solid var(--wire) }
+.drawDown::after { top:50%; border-top:2px solid var(--wire); border-top-right-radius:9px }
+.drawUp::after { bottom:50%; border-bottom:2px solid var(--wire); border-bottom-right-radius:9px }
+.drawGame { display:block; width:100%; min-width:0; text-align:left; padding:0; border-radius:10px; border:1px solid var(--line); background:var(--bg); color:var(--ink); overflow:hidden }
+.drawGame:hover,.drawGame:focus-visible { border-color:var(--accent); outline:1px solid var(--accent) }
+.drawMeta { display:block; font-size:.75rem; color:var(--muted); padding:5px 9px; background:#202e32 }
+.drawSide { display:flex; align-items:center; gap:5px; padding:7px 10px; font-size:.91rem }
+.drawName { flex:1; overflow-wrap:anywhere; line-height:1.3; font-weight:650 }
+.drawSide b { min-width:1.35em; text-align:right; font-size:1.04rem }
+.drawWin,.drawWin th { background:#253623; color:var(--accent) }
+.drawSide small { font-size:.69rem; border:1px solid #779151; border-radius:5px; padding:0 3px }
+.drawHit .drawName { text-decoration:underline 2px; text-underline-offset:3px }
+.drawPath { display:flex; flex-direction:column; gap:22px; padding:10px 3px 18px }
+.drawPath .drawGame { position:relative; overflow:visible }
+.drawLinked::after { content:"↓"; position:absolute; top:100%; line-height:22px; left:49%; color:var(--accent) }
+.drawDetail { max-width:640px; margin:auto; font-size:.9rem }
+.drawDetail .resultTable th:first-child { width:32% }
+.drawDetail .resultTable th:last-child { width:11% }
+.drawDetail .resultTable th:nth-child(4) { width:24% }
+.drawDetail .resultSource { display:inline-block; margin:12px 0 }
+.drawSteps { display:flex; flex-wrap:wrap; gap:8px; font-size:.85rem }
+.drawSteps .forward { color:var(--accent); margin-left:auto }
+@media (max-width:759px) {
+  .resultControls { grid-template-columns:100% }
+  .resultStages { flex-wrap:wrap; gap:5px }
+  .resultStages .chip { padding:4px 8px; font-size:.82rem }
+  .drawBoard { --gap:16px }
+  .drawMeta { font-size:.68rem; padding:5px }
+  .drawSide { padding:7px 5px; font-size:.8rem; gap:3px }
+  .drawSide b { min-width:1em; font-size:.92rem }
+  .drawSide small { padding:0 2px; font-size:.65rem }
+  .drawTitle { font-size:.82rem }
+  .drawDetail .resultTable :is(td,th) { padding:6px 2px; font-size:.76rem }
+}
