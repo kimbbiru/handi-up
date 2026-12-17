@@ -390,7 +390,8 @@
     "cfa38feec43bc0a32f1549df": [["리그","PPQ","O"],["TAKESHIMA O","정역근"],[["soop:211618801","[YAWC2026_PPQ] O. TAKESHIMA vs Y.G. JEONG"]]],
     "5d537991fae39cd7e3038259": [["리그","PPPQ","P"],["정역근","송윤도"],[["soop:211515533","[YAWC2026_PPPQ] Y.G. JEONG vs Y.D. SONG"]]],
     "4da910aedc9212dc4dd450e8": [["리그","PPPQ","M"],["PARK Jeongwoo","LEE Hyong Rae"],[["soop:211539423","[YAWC2026_PPPQ] J.W. PARK vs H. R. LEE"]]],
-    "56f377f655a609c9c6f98f62": [["리그","PPPQ","M"],["PARK Jeongwoo","MAS Cesar"],[["soop:211527663","[YAWC2026_PPPQ] J.W. PARK vs C. MAS"]]]
+    "56f377f655a609c9c6f98f62": [["리그","PPPQ","M"],["PARK Jeongwoo","MAS Cesar"],[["soop:211527663","[YAWC2026_PPPQ] J.W. PARK vs C. MAS"]]],
+    "f164c439dadfecb8bcbebe9a": [["리그","PPPQ","D"],["MORENO Daniel","DO PHAM Thi Ngoc"],[["soop:211519679","[YAWC2026_PPPQ] D. MORENO vs Ngoc. Do Pham Thi"]]]
   },
   "umb-event:371": {
     "4968ae39c5aeeaf14928dfea": [["토너먼트","32강",""],["LOWE Tom","DEVOGELAERE Mikael"],[["soop:208103881","[WC2026_L32] T. LOWE vs M. DEVOGELA."]]],
@@ -908,7 +909,10 @@
     "d9ec7e6320916b1922b4927e": [["리그","PPPQ","O"],["양승모","YILMAZER Seckin"],[["soop:198117165","[AKR2026_PPPQ] S.M. YANG vs S. YILMAZER"]]],
     "66c31f817a1f60ed727537dd": [["리그","PPPQ","H"],["PAUL Fakhoury","ADIGUZELOGLU Sezgin"],[["soop:198090499","[AKR2026_PPPQ] F.PAUL vs S. ADIGUZEL."]]],
     "242e374d90733b58e0054d9c": [["리그","조별 리그","G"],["차명종","CEULEMANS Peter"],[["soop:198493389","[AKR2026_L32] M.J. CHA vs v P. CEULEMANS"]]],
-    "a7c91c5e8203f909f7b99d28": [["리그","PQ","A"],["DEVOGELAERE Mikael","YILMAZ Vedat"],[["soop:198283193","[AKR2026_PQ] M. DEVOGELA. vs V. YILMAZ"]]]
+    "a7c91c5e8203f909f7b99d28": [["리그","PQ","A"],["DEVOGELAERE Mikael","YILMAZ Vedat"],[["soop:198283193","[AKR2026_PQ] M. DEVOGELA. vs V. YILMAZ"]]],
+    "38c039d3588e9d9eb73f405c": [["리그","PQ","B"],["SOARES Jose Miguel","권미르"],[["soop:198285943","[AKR2026_PQ] J.M. SOARES vs M.R. KWON (한국어 중계)"]]],
+    "3809337de4d3764bc8d9107a": [["리그","PQ","B"],["AYMAN Mahmoud","권미르"],[["soop:198267689","[AKR2026_PQ]  M. AYMAN. vs  M.R. KWON"]]],
+    "32c186512185671a09efb856": [["리그","PPQ","F"],["LALANNE Patrice","권미르"],[["soop:198181131","[AKR2026_PPQ] P. LALANNE vs M.R. KWON"]]]
   },
   "1e348d53891d10c07042da4d": {
     "06a1fb254033b27a7a1abff5": [["토너먼트","16강",""],["ZANETTI Marco","POLYCHRONOPOULOS Nikos"],[["soop:196539129","[HCMC2026_L16] M. ZANETTI vs N. POLY."]]],
@@ -1929,7 +1933,8 @@
     "d5023f9e8e820d824d925e77": [["리그","PPPQ","N"],["GUNAYDIN Fahri","김민석"],[["soop:176761679","[GWWC2025_PPPQ] F. GUNAYDIN vs M.S. KIM"]]],
     "fa6d2e2ab956da485fafabfe": [["리그","PPPQ","F"],["조치연","MAS Cesar"],[["soop:176754125","[GWWC2025_PPPQ] C.Y.CHO vs C. MAS"]]],
     "f388ca4f00054cc98d44c653": [["리그","조별 리그","F"],["DAO Van Ly","KIRAZ Tolgahan"],[["soop:177171205","[GWWC2025_L32] V. Ly DAO vs T. KIRAZ"]]],
-    "c5ddf9fed1311a39fcae079f": [["리그","PPQ","N"],["PEKER Muharrem","NGUYEN TRAN THANH Tao"],[["soop:176834965","[GWWC2025_PPQ] M. PEKER vs T.T.T. NGUYEN"]]]
+    "c5ddf9fed1311a39fcae079f": [["리그","PPQ","N"],["PEKER Muharrem","NGUYEN TRAN THANH Tao"],[["soop:176834965","[GWWC2025_PPQ] M. PEKER vs T.T.T. NGUYEN"]]],
+    "9f8ab9c45fd543c431fbe16d": [["리그","PPPQ","L"],["Dominique JANVIER","SAINZ PARDO Daniel"],[["soop:176747097","[GWWC2025_PPPQ] D. JANVIER vs D. SAINZ PARDO"]]]
   },
   "umb-event:363": {
     "39b3144aee4de24ba9fb9a0d": [["토너먼트","8강",""],["조명우","POLYCHRONOPOULOS Nikos"],[["soop:175188421","[WC2025_L8] M.W. CHO vs N. POLYCHRO."]]],
@@ -1946,7 +1951,9 @@
     "29fac18ebfdcb5d4fa49e6fc": [["리그","Q","P"],["THAI Hong Chiem","CEULEMANS Bart"],[["soop:175006343","[WC2025_Q] H.C. THAI vs B. CEULEMANS"]]],
     "31c266ff63fde6e2601a80e9": [["리그","Q","I"],["BURY Jeremy","SANTIAGO Alejandro"],[["soop:174997897","[WC2025_Q] J. BURY vs A. SANTIAGO"]]],
     "22c47146675418560b6e2402": [["리그","Q","M"],["KIRAZ Tolgahan","BAHAMONDES Luis"],[["soop:175007561","[WC2025_Q] T. KIRAZ vs L. BAHAMONDES"]]],
-    "6c628f9cd02edfe03eb013e5": [["리그","Q","J"],["허정한","NGUYEN Tran Thanh Tu"],[["soop:175000079","[WC2025_Q] J.H. HEO vs T.T.T NGUYEN"]]]
+    "6c628f9cd02edfe03eb013e5": [["리그","Q","J"],["허정한","NGUYEN Tran Thanh Tu"],[["soop:175000079","[WC2025_Q] J.H. HEO vs T.T.T NGUYEN"]]],
+    "d5884323bc0ef5037e9b100f": [["리그","Q","A"],["조명우","OZCAN Yilmaz"],[["soop:174974383","[WC2025_Q] M.W.CHO vs Y. OZCAN"]]],
+    "ee0af6367592b64feecfd2ec": [["리그","Q","A"],["조명우","OZCAN Yilmaz"],[["soop:174911283","[WC2025_Q]  M.W. CHO vs Y. OZCAN (한국어 중계)"]]]
   },
   "e4f745437797b9bff12b656a": {
     "f2330b537ac3093febd336e4": [["리그","조별 리그","A"],["JASPERS Dick","POLYCHRONOPOULOS Nikos"],[["soop:174474837","[ANWC2025_L32] D. JASPERS vs N. POLYCHRO."]]],
@@ -2225,7 +2232,13 @@
     "b330e42e7cc4f658ae2b19d2": [["리그","PPPQ","O"],["SANTOS OLIVEIRA Manuel","AZEVEDO Antonio"],[["soop:164558499","[POWC2025_PPPQ] M. SANTOS O. vs A. AZEVEDO"]]],
     "f42e79f54c9758e44b83e707": [["리그","PPPQ","P"],["EDGAR Rui","CASADO ALVAREZ Jose Angel"],[["soop:164537997","[POWC2025_PPPQ] R. EDGAR vs J.A. CASADO"]]],
     "951c15a79c70a96027097957": [["리그","PPPQ","N"],["SALAZAR Alexander","Pinto Vítor"],[["soop:164571625","[POWC2025_PPPQ] A. SALAZAR vs V. PINTO"]]],
-    "0f004ad080e7329312d3ae26": [["리그","PPPQ","N"],["FIGUEIREDO Artur","Pinto Vítor"],[["soop:164539131","[POWC2025_PPPQ] A. FIGUEIREDO vs V. PINTO"]]]
+    "0f004ad080e7329312d3ae26": [["리그","PPPQ","N"],["FIGUEIREDO Artur","Pinto Vítor"],[["soop:164539131","[POWC2025_PPPQ] A. FIGUEIREDO vs V. PINTO"]]],
+    "bdbecd8e688eae7130ebe0b2": [["리그","PQ","M"],["DE BRUIJN Jean Paul","DAO Van Ly"],[["soop:164766467","[POWC2025_PQ] J.P. DE BRUIJN vs V. Ly DAO"]]],
+    "c345cdf2d714e2634acdf88f": [["리그","PQ","F"],["김도현","ABU TAYEH Mashhour"],[["soop:164758071","[POWC2025_PQ] D.H. KIM vs M. ABU TAYEH"]]],
+    "ab9b0edd2007fdfba9756f2e": [["리그","PQ","F"],["김도현","SZIVACZ Herbert"],[["soop:164738795","[POWC2025_PQ] D. H. KIM vs H. SZIVACZ (한국어 중계)"]]],
+    "4f9e1c6726af391e6fe4a0b4": [["리그","PPQ","G"],["BOUERDICK Tobias","김도현"],[["soop:164663755","[POWC2025_PPQ] T. BOUERDICK vs D. H. KIM (한국어 중계)"]]],
+    "41f06cf8cfd08d058fc9b842": [["리그","PPQ","G"],["김도현","EDGAR Rui"],[["soop:164615005","[POWC2025_PPQ] D.H. KIM vs R. EDGAR"]]],
+    "a4eab93b7517f79faafd5f74": [["리그","PPPQ","I"],["CELIK Hakan","권미르"],[["soop:164561711","[POWC2025_PPPQ] H. CELIK vs M. R. KWON"]]]
   },
   "82317442418620263925de09": {
     "e9b80482d27e3f28cf0193a4": [["리그","Q","F"],["POLYCHRONOPOULOS Nikos","강자인"],[["soop:162928365","[AKR2025_Q] N. POLYCHRO. vs J. I. KANG"]]],
@@ -2349,7 +2362,11 @@
     "1f598763b878ada545b49683": [["리그","조별 리그","D"],["강자인","RAHMET Muammer"],[["soop:162986755","[AKR2025_L32] J.I. KANG vs M. RAHMET"]]],
     "343b79357d142cfa775fd848": [["리그","PPQ","I"],["DURIEZ Nathan","BAYRAMOGLU Temel Kaptan"],[["soop:162710859","[AKR2025_PPQ] N. DURIEZ vs K. BAYRAMOGLU"]]],
     "8f95e7e92497c4dc584a9e92": [["리그","PPPQ","D"],["DIAB Medhat","KARAKASLI Mujde"],[["soop:162629347","[AKR2025_PPPQ] M. DIAB vs G. M. KARAKASLI"]]],
-    "4c8372ccf0491a760d352a6f": [["리그","PPPQ","D"],["AKSOY Mehmet","KARAKASLI Mujde"],[["soop:162610357","[AKR2025_PPPQ] M. AKSOY vs G. M. KARAKASLI"]]]
+    "4c8372ccf0491a760d352a6f": [["리그","PPPQ","D"],["AKSOY Mehmet","KARAKASLI Mujde"],[["soop:162610357","[AKR2025_PPPQ] M. AKSOY vs G. M. KARAKASLI"]]],
+    "5811a8880cb07eea947112b2": [["리그","PQ","J"],["WILKOWSKI Huub","김도현"],[["soop:162852765","[AKR2025_PQ] H. WILKOWSKI vs D.H. KIM (한국어 중계)"]]],
+    "65e4a851d4e312e911fa2ea3": [["리그","PPQ","D"],["ESEN Ismet","김도현"],[["soop:162740295","[AKR2025_PPQ] I. ESEN vs D.H. KIM (한국어 중계)"]]],
+    "2162543d9cab4714729d4a25": [["리그","PPPQ","K"],["Dominique JANVIER","BAYRAMOGLU Temel Kaptan"],[["soop:162659287","[AKR2025_PPPQ] D. JANVIER vs K. BAYRAMOGLU"]]],
+    "45ae0b10a436c5c7c6b81e8b": [["리그","PPPQ","K"],["Dominique JANVIER","GENC Burhan"],[["soop:162637949","[AKR2025_PPPQ] D. JANVIER vs B. GENC"]]]
   },
   "9042478e5fab58d7c24b155a": {
     "0b47a3718e1ac665f10c2749": [["리그","Q","H"],["POLYCHRONOPOULOS Nikos","LE Nguyen Nhu"],[["soop:160879831","[HCMC2025_Q] N. POLYCHRO. vs N.N. LE"]]],
@@ -2447,7 +2464,8 @@
     "4053b54fbc58b6b00cffe6a2": [["리그","PPPQ","E"],["임형묵","CAN Cengiz"],[["soop:160564305","[HCMC2025_PPPQ] H.M. LIM vs C. CAN"]]],
     "9a6313eb6de242c732ebf0e8": [["리그","PPPQ","E"],["임형묵","SECER Zahir"],[["soop:160582873","[HCMC2025_PPPQ] H.M. LIM vs Z. SECER"]]],
     "5b4d4e1bef360cc9638478d3": [["리그","조별 리그","D"],["김행직","최완영"],[["soop:160942229","[HCMC2025_L32] H. J. KIM vs W. Y. CHOI"]]],
-    "5fb30e25f936c2b82cee5fb9": [["리그","PQ","N"],["DE KOK Joey","최완영"],[["soop:160792647","[HCMC2025_PQ] J. DE KOK vs W. Y. CHOI"]]]
+    "5fb30e25f936c2b82cee5fb9": [["리그","PQ","N"],["DE KOK Joey","최완영"],[["soop:160792647","[HCMC2025_PQ] J. DE KOK vs W. Y. CHOI"]]],
+    "65edbe036d22f76cbe16e830": [["리그","PPQ","B"],["최완영","김도현"],[["soop:160647833","[HCMC2025_PPQ] W.Y. CHOI vs D.H. KIM"]]]
   },
   "1d00d81552083918ca5a2165": {
     "605bd15c11d10515ca7d64ed": [["리그","조별 리그","C"],["AL GHABABSHEH Ahmed","FORTHOMME Roland"],[["soop:154213495","[T3WC2025_Q] A. AL GHABABS. vs R. FORTHOMME"]]],
@@ -2574,7 +2592,14 @@
     "fe04fcfd91561d09a7e01ce4": [["리그","조별 리그","G"],["김행직","TASDEMIR Tayfun"],[["soop:152771657","[BOWC2025_L32] H.J. KIM vs T. TASDEMIR"]]],
     "39caf0a89ba69bf760b322f7": [["리그","조별 리그","D"],["BURY Jeremy","POLYCHRONOPOULOS Nikos"],[["soop:152749883","[BOWC2025_L32] J. BURY vs N. POLYCHRO."]]],
     "c484c1618a12994c05a76947": [["리그","Q","A"],["DEVOGELAERE Mikael","YAVUZ Tarik"],[["soop:152661685","[BOWC2025_Q] M.l DEVOGELAERE vs T. YAVUZ"]]],
-    "f49286493722224e063217df": [["리그","PPPQ","K"],["CEBALLOS Jovanny","MATA Esteve"],[["soop:152361985","[BOWC2025_PPPQ] J. CEBALLOS vs S. MATA"]]]
+    "f49286493722224e063217df": [["리그","PPPQ","K"],["CEBALLOS Jovanny","MATA Esteve"],[["soop:152361985","[BOWC2025_PPPQ] J. CEBALLOS vs S. MATA"]]],
+    "38baead680cc2df0d477577b": [["리그","Q","J"],["TRAN Duc Minh","김도현"],[["soop:152664085","[BOWC2025_Q] D. M. TRAN vs D. H. KIM"]]],
+    "237276f5c40087ec92e96966": [["리그","Q","J"],["COSTA Rui Manuel","김도현"],[["soop:152656637","[BOWC2025_Q] R. M. COSTA vs D. H. KIM"]]],
+    "e1ef6a2577bebb4d76b98edf": [["리그","PQ","L"],["VERA Javier","김도현"],[["soop:152558167","[BOWC2025_PQ] J. VERA vs D.H. KIM"]]],
+    "d154a7b83d52388115446eb5": [["리그","PPQ","E"],["BOUERDICK Tobias","김도현"],[["soop:152468381","[BOWC2025_PPQ] T. BOUERDICK vs D. H. KIM"]]],
+    "f645587d4ac7bd8c1aabdc1b": [["리그","PPQ","E"],["김도현","KAPUSIZ Ufuk"],[["soop:152450477","[BOWC2025_PPQ] D. H. KIM vs U. KAPUSIZ"]]],
+    "18a5587c5fc332d4bcbc7d9a": [["리그","PPQ","J"],["PINARD Patrice","SANTIAGO Alejandro"],[["soop:152469923","[BOWC2025_PPQ] A. SANTIAGO vs P. PINARD"]]],
+    "5cf217d44f1caddc93693fd7": [["리그","PPQ","J"],["PINARD Patrice","SANTIAGO Alejandro"],[["soop:152465605","[BOWC2025_PPQ] A. SANTIAGO vs P. PINARD"]]]
   },
   "16a6be3ad5e23cbfd2d9df3b": {
     "ed19c24e7725691bb30cc4ae": [["리그","Q","D"],["POLYCHRONOPOULOS Nikos","UYMAZ Birol"],[["soop:144174453","[SHWC2024_Q] N. POLYCHRO. vs B. UYMAZ"]]],
@@ -2902,7 +2927,8 @@
     "41855894d95edc6d1b73e8dc": [["리그","PPQ","H"],["DE KRUIJF Jordy","ECKEL Sylvia"],[["soop:141325695","[SEWC2024_PPQ] J.D. KRUIJF vs S. ECKEL"]]],
     "141e2dcd274bee975b263179": [["리그","PPPQ","N"],["AKBICAK Murat","허진우"],[["soop:141263937","[SEWC2024_PPPQ] M. AKBICAK vs J.W HEO"]]],
     "f57b6f14ca765d30f466e2f8": [["리그","PPPQ","O"],["PHILIPOOM Jozef","박정현"],[["soop:141246467","[SEWC2024_PPPQ] J. PHILIPOOM vs J.H. PARK"]]],
-    "f6f5bb117966d90b54a4632b": [["리그","PPPQ","H"],["박덕영","SON Pham Van"],[["soop:141230975","[SEWC2024_PPPQ] D.Y. PARK vs P.V. SON"]]]
+    "f6f5bb117966d90b54a4632b": [["리그","PPPQ","H"],["박덕영","SON Pham Van"],[["soop:141230975","[SEWC2024_PPPQ] D.Y. PARK vs P.V. SON"]]],
+    "b471efe5d041ee3cc17f6529": [["리그","PPQ","K"],["SALAZAR Alexander","DO NGUYEN Trung Hau"],[["soop:141339979","[SEWC2024_PPQ] T.H. DO NGUYEN vs A. SALAZAR"]]]
   },
   "545238274b2db9cf2df0ee75": {
     "b288ffa40173f64adc65829f": [["리그","PPQ","O"],["THON Viet Hoang Minh","PAPAKONSTANTINOU Kostas"],[["soop:139922205","[VEWC2024_PPQ] V.H.M THON vs K. PAPAKONS."]]],
@@ -3218,7 +3244,10 @@
     "fc9b55ab206bf688b3ce7e61": [["리그","PPQ","A"],["SZIVACZ Herbert","PHILIPOOM Jozef"],[["soop:129853541","[POWC2024_PPQ] H. SZIVACZ vs J. PHLIPOOM"]]],
     "915725b6e2829ca9040f066e": [["리그","PQ","F"],["KAHOFER Arnim","ALP Ahmet"],[["soop:129947513","[POWC2024_PQ] A. KAHOPER vs A. ALP"]]],
     "b056e36c58502e7073c74fa6": [["리그","PQ","N"],["RAHMET Muammer","PHILIPOOM Jozef"],[["soop:129940615","[POWC2024_PQ] M. RAHMENT vs J. PHILIPOOM"]]],
-    "6fd44e63f6a8698e6310db55": [["리그","PPQ","I"],["LETEN Christian","SANTOS Goncalo"],[["soop:129823491","[POWC2024_PPQ] C. LENEN vs G. SANTOS"]]]
+    "6fd44e63f6a8698e6310db55": [["리그","PPQ","I"],["LETEN Christian","SANTOS Goncalo"],[["soop:129823491","[POWC2024_PPQ] C. LENEN vs G. SANTOS"]]],
+    "f74a5519e5eaf26535b8990c": [["리그","PPQ","M"],["NOVAK Radek","김도현"],[["soop:129848005","[POWC2024_PPQ] R. NOVAK vs D.H. KIM"]]],
+    "366991e6608997c60d5f567b": [["리그","PPQ","M"],["LOWE Tom","김도현"],[["soop:129829197","[POWC2024_PPQ] T. LOWE vs D.H. KIM"]]],
+    "7823fa6a954fd29cacae71cb": [["리그","PPPQ","B"],["DEMMING Adrie","김도현"],[["soop:129770569","[POWC2024_PPPQ] A. DEMMING vs D.H. KIM"]]]
   },
   "c9bd526e7b54b14e6a2fcb78": {
     "840d06ee5d29c15b167ffec1": [["토너먼트","16강",""],["POLYCHRONOPOULOS Nikos","KARAKURT Berkay"],[["soop:127593339","[AKR2024_L16] N. POLYCHRO. vs B. KARAKURT"]]],
@@ -3336,7 +3365,8 @@
     "9a1f71b7b5dcef23c1766f8e": [["리그","PPQ","F"],["JETTEN Karina","BAYRAMOGLU Temel Kaptan"],[["soop:127256233","[AKR2024_PPQ] K. JETTEN vs K. BAYRAMO."]]],
     "db6d356578f587fde71c6046": [["리그","PPPQ","P"],["ANTONIOU Ioannis","GONCUOGLU Berkutay"],[["soop:127156789","[AKR2024_PPPQ] L. ANTONIOU vs B. GONCUOGLU"]]],
     "70fa1fecbaeb947b290357b1": [["리그","PPQ","K"],["NOVAK Radek","AKKOCA Denizcan"],[["soop:127265433","[AKR2024_PPQ] R. NOVAK vs D. AKKCOCA"]]],
-    "7dd8cfe3aa6f7a2b57f4fba1": [["리그","PPQ","M"],["PINARD Patrice","DIAB Medhat"],[["soop:127245393","[AKR2024_PPQ] P. PIANRD vs M. DIAB"]]]
+    "7dd8cfe3aa6f7a2b57f4fba1": [["리그","PPQ","M"],["PINARD Patrice","DIAB Medhat"],[["soop:127245393","[AKR2024_PPQ] P. PIANRD vs M. DIAB"]]],
+    "5704fdc9cae652a724891591": [["리그","PPPQ","H"],["AKBICAK Murat","김도현"],[["soop:127141585","[AKR2024_PPPQ] M. AKBICAK vs D.H. KIM"]]]
   },
   "1e9958f67835845dceabf53c": {
     "b6504332bb165fef9e4f4576": [["토너먼트","16강",""],["KARAKURT Berkay","POLYCHRONOPOULOS Nikos"],[["soop:125749443","[HCMC2024_L16] B. KARAKURT vs N. POLYCHRO."]]],
@@ -4053,7 +4083,8 @@
     "7e86b74f769e28d93628d8ba": [["리그","PQ","O"],["MAS Jose Maria","VASSEUR Kevin"],[["soop:108722075","[VEWC2023_T8] VEGHEL 3-Cushion World Cup_PQ J. Maria MAS vs K. VASSEUR REPLAY"]]],
     "30db791d27eeec6724e317a9": [["리그","PPQ","E"],["GULBAY Ali","TRUONG Tay Dien"],[["soop:108678384","[VEWC2023_T6] VEGHEL 3- Cushion World Cup_PPQ A. GULBAY vs Tay T.D. TRUONG REPLAY"]]],
     "f531e33e7f734e6b3618842c": [["리그","PPQ","E"],["TRUONG Tay Dien","FALANGAS Christos"],[["soop:108669211","[VEWC2023_T5] VEGHEL 3- Cushion World Cup_PPQ T. Dien TRUONG vs C. FALANGAS REPLAY"]]],
-    "814ff1cd852702c07e3a775b": [["리그","PPPQ","K"],["HERMANS Jerry","YILDIZ Cenk"],[["soop:108653049","[VEWC2023_T5] VEGHEL 3-Cushion World Cup_PPPQ J. HERMANS vs C. YILDIZS REPLAY"]]]
+    "814ff1cd852702c07e3a775b": [["리그","PPPQ","K"],["HERMANS Jerry","YILDIZ Cenk"],[["soop:108653049","[VEWC2023_T5] VEGHEL 3-Cushion World Cup_PPPQ J. HERMANS vs C. YILDIZS REPLAY"]]],
+    "40317e3f745a3622c1c8ade6": [["리그","Q","E"],["DE BRUIJN Jean Paul","WILKOWSKI Huub"],[["soop:108746803","[VEWC2023_T1] VEGHEL 3-Cushion World Cup_Q H. WILKOWSKI vs J. Paul DE BRUIJN REPLAY"]]]
   },
   "umb-event:303": {
     "e2f3b58ecf7756a2415a7bf6": [["토너먼트","8강",""],["이신영","KLOMPENHOUWER Therese"],[["soop:107100381","[WCL2023_T1] Ankara World Championship Ladies Quarter_Final S.Y. LEE vs T. KLOMPENH. Replay"]]],
@@ -6942,7 +6973,8 @@
     "babdb07f1c3bd03899b78771": [["리그","PQ","B"],["COSTA Rui Manuel","SOUMAGNE Pierre"],[["soop:102483634","[PQ] HO CHI MINH CITY World Cup 3-Cushion T3 COSTA Rui Manuel vs SOUMAGEN Pirerre"]]],
     "b4f7e2935b804cc9827a8ef9": [["리그","PQ","J"],["GOREN Mehmet","김동룡"],[["soop:102480221","[PQ] HO CHI MINH CITY World Cup 3-Cushion T2 GOREN Mehmet vs KIM Dong Ryoung"]]],
     "7f62416df2c28ecd55618ee5": [["리그","조별 리그","D"],["차명종","HORN Martin"],[["soop:102581851","[L32] HO CHI MINH CITY World Cup 3-Cushion CHA Myeong Jong vs Martin HORN"]]],
-    "d725dd68726563634853034c": [["리그","조별 리그","A"],["DINH Quang Hai","KIRAZ Tolgahan"],[["soop:102582873","[L32] HO CHI MINH CITY World Cup 3-Cushion T6 DIHN Quang Hai vs Tolgahan KIRAZ"]]]
+    "d725dd68726563634853034c": [["리그","조별 리그","A"],["DINH Quang Hai","KIRAZ Tolgahan"],[["soop:102582873","[L32] HO CHI MINH CITY World Cup 3-Cushion T6 DIHN Quang Hai vs Tolgahan KIRAZ"]]],
+    "0be09f99f896e75b7b5c29fd": [["리그","조별 리그","E"],["DO NGUYEN Trung Hau","허정한"],[["soop:102574888","[L32] HO CHI MINH CITY World Cup 3-Cushion T4 DO NGUYEN Trung Hau vsHEO Jung Han"]]]
   },
   "pba:tour:143": {
     "pba:match:74914": [["토너먼트","결승",""],["다비드 마르티네스","조재호"],[["soop:99442194","[3월 11일] SK렌터카 PBA 월드 챔피언십 2023 결승 다비드 마르티네스 vs 조재호 경기 다시보기"]]],
@@ -10638,5 +10670,18 @@
     "pba:match:86366": [["토너먼트","64강",""],["박근형","양성민"],[["yt:9XZLuIQCAH0@~1022+1722819335","8️⃣ 19:00 김정훈2 vs 박지호 16강 【2024-2025 PBA 드림투어 2차전】"]]],
     "pba:match:86371": [["토너먼트","64강",""],["김한솔","송규범"],[["yt:58h770m1WWY@~1089+1722819332","4️⃣ 19:00 유은호 vs 최한솔 16강 【2024-2025 PBA 드림투어 2차전】"]]],
     "pba:match:86369": [["토너먼트","64강",""],["장대현","김대진"],[["yt:1C3XgAwXO8s@~1047+1722819325","5️⃣ 19:00 김남수 vs 공교성 16강 【2024-2025 PBA 드림투어 2차전】"]]]
+  },
+  "pba:tour:191": {
+    "pba:match:86888": [["토너먼트","64강",""],["조방연","김태후"],[["yt:keD7lLtn8Xc@~17507+1723440446","7️⃣ 19:00 홍종명 vs 정성윤 16강 【2024-2025 PBA 드림투어 3차전】"]]],
+    "pba:match:86900": [["토너먼트","32강",""],["남상민","김홍민"],[["yt:keD7lLtn8Xc@~22753+1723445692","7️⃣ 19:00 홍종명 vs 정성윤 16강 【2024-2025 PBA 드림투어 3차전】"]]],
+    "pba:match:86907": [["토너먼트","32강",""],["전재형","김현승"],[["yt:keD7lLtn8Xc@~28478+1723451417","7️⃣ 19:00 홍종명 vs 정성윤 16강 【2024-2025 PBA 드림투어 3차전】"]]],
+    "pba:match:86864": [["토너먼트","64강",""],["이태희","고경남"],[["yt:kWrmilwxU0Q@~1332+1723424106","2️⃣ 19:00 최도영 vs 김태호2 16강 【2024-2025 PBA 드림투어 3차전】"]]],
+    "pba:match:86873": [["토너먼트","64강",""],["윤주성","김홍민"],[["yt:kWrmilwxU0Q@~6800+1723429574","2️⃣ 19:00 최도영 vs 김태호2 16강 【2024-2025 PBA 드림투어 3차전】"]]],
+    "pba:match:86885": [["토너먼트","64강",""],["이재형","김성민2"],[["yt:kWrmilwxU0Q@~12621+1723435395","2️⃣ 19:00 최도영 vs 김태호2 16강 【2024-2025 PBA 드림투어 3차전】"]]],
+    "pba:match:86894": [["토너먼트","64강",""],["정길복","정용권"],[["yt:kWrmilwxU0Q@~17634+1723440408","2️⃣ 19:00 최도영 vs 김태호2 16강 【2024-2025 PBA 드림투어 3차전】"]]],
+    "pba:match:86897": [["토너먼트","32강",""],["이국성","최우진"],[["yt:kWrmilwxU0Q@~22897+1723445671","2️⃣ 19:00 최도영 vs 김태호2 16강 【2024-2025 PBA 드림투어 3차전】"]]],
+    "pba:match:86905": [["토너먼트","32강",""],["황지원","정성윤"],[["yt:kWrmilwxU0Q@~28697+1723451471","2️⃣ 19:00 최도영 vs 김태호2 16강 【2024-2025 PBA 드림투어 3차전】"]]],
+    "pba:match:86868": [["토너먼트","64강",""],["김남수","방정극"],[["yt:keD7lLtn8Xc@~1170+1723424109","7️⃣ 19:00 홍종명 vs 정성윤 16강 【2024-2025 PBA 드림투어 3차전】"]]],
+    "pba:match:86878": [["토너먼트","64강",""],["윤주광","오정석"],[["yt:keD7lLtn8Xc@~7245+1723430184","7️⃣ 19:00 홍종명 vs 정성윤 16강 【2024-2025 PBA 드림투어 3차전】"]]]
   }
 }
