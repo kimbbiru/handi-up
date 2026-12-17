@@ -238,6 +238,276 @@ const tournamentFeed = (() => {
     return [...additions,...(archive?.items || [])].sort((a,b)=>b.date.localeCompare(a.date));
   }
   const readFailed={};
+  const resultKey = name => searchText(name.replace(/(_오디오X| 다시보기)$/, ""));
+  let resultIndex;
+
+  async function resultFile(key) {
+    if (!/^[a-zA-Z0-9_-]+$/.test(key)) throw new Error("Invalid result file");
+    const response = await fetch("match-results/" + key + ".json", {
+      cache:"no-cache", signal:AbortSignal.timeout(15000)
+    });
+    if (!response.ok) throw new Error("Results unavailable");
+    return response.json();
+  }
+
+  function resultLink(id) {
+    const link = element("a","resultSource",id ? "비큐 레코드 원문 ↗" : "비큐 레코드 대회 목록 ↗");
+    link.href = "https://records.bqu.kr/events" + (id ? "/" + encodeURIComponent(id) : "");
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    return link;
+  }
+
+  function resultTable(matches, caption) {
+    const table = element("table","resultTable");
+    table.append(element("caption","",caption));
+    const header = table.createTHead().insertRow();
+    for (const title of ["선수명","이닝","득점","에버리지"]) {
+      const th = element("th","",title);
+      th.scope = "col";
+      header.append(th);
+    }
+    for (const [, ,group,sets,sides] of matches) {
+      const body = table.createTBody();
+      const context = [];
+      if (group) context.push(/^[A-Z0-9]+$/.test(group) ? group+"조" : group);
+      if (sets) context.push("세트 " + sets.join(" : "));
+      if (context.length) {
+        const cell = body.insertRow().insertCell();
+        cell.colSpan = 4;
+        cell.className = "scoreContext";
+        cell.textContent = context.join(" · ");
+      }
+      sides.forEach(([name,innings,score,average])=>{
+        const line = body.insertRow();
+        const player = element("th","",name);
+        player.scope = "row";
+        line.append(player);
+        line.insertCell().textContent = innings ?? "—";
+        line.insertCell().textContent = score;
+        line.insertCell().textContent = average == null ? "—" : average.toFixed(3);
+      });
+    }
+    return table;
+  }
+
+  let rivals;
+  function setBoard(match, frame) {
+    const [,,,sets,players,info] = match;
+    const table=element("table","setBoard");
+    const labels=["결과","선수명",frame ? "득점/이닝" : "세트","Avg","HR"];
+    const head=table.createTHead().insertRow();
+    labels.forEach((text,i)=>{
+      const th=element("th","",text);
+      th.scope="col";
+      if(i>=3) th.title=i===3 ? "에버리지" : "하이런";
+      head.append(th);
+    });
+    const body=table.createTBody();
+    const scores=frame ? frame[2].map(row=>row[0]) : sets;
+    players.forEach(([name,,,avg],i)=>{
+      const [country,high]=info.players[i];
+      const line=body.insertRow();
+      const badge=line.insertCell();
+      if(scores[i]>scores[1-i]) {
+        line.className="setWinner";
+        const win=element("span","setWin","W");
+        win.setAttribute("aria-label","승리");
+        badge.append(win);
+      }
+      const th=element("th");
+      th.scope="row";
+      if(/^[A-Z]{2}$/.test(country||"")){
+        const flag=element("span","setNation",String.fromCodePoint(...[...country].map(c=>127397+c.charCodeAt(0))));
+        flag.title=country;
+        th.append(flag," ");
+      }
+      th.append(name);
+      line.append(th);
+      const row=frame?.[2][i];
+      line.insertCell().textContent=row ? row[0]+"P / "+(row[1]??"—") : sets[i];
+      const average=row ? row[2] : avg;
+      line.insertCell().textContent=average==null ? "—" : average.toFixed(3);
+      line.insertCell().textContent=(row ? row[3] : high)??"—";
+    });
+    return table;
+  }
+
+  function setCard(event,match) {
+    const [,,,sets,players,info]=match;
+    const card=element("article","setCard");
+    const bar=element("div","setBar");
+    const time=(info.time||"").slice(2,16).replace("T"," ");
+    bar.append(element("span","",[info.number && "No. "+info.number,time].filter(Boolean).join(" · ")));
+    const history=element("p","setNote");
+    history.hidden=true;
+    if(info.pair){
+      const compare=button("상대 전적","setAction",async()=>{
+        history.hidden=!history.hidden;
+        compare.setAttribute("aria-expanded",String(!history.hidden));
+        if(history.hidden)return;
+        history.textContent="상대 전적 확인 중…";
+        try {
+          rivals ||= await resultFile("rivals");
+          const wins=[...rivals[info.pair]];
+          if(info.reverse) wins.reverse();
+          history.textContent=players[0][0]+" "+wins[0]+"승 · "+players[1][0]+" "+wins[1]+"승 (현재 경기 포함, 이 앱에 수록된 세트제 경기 기준)";
+        } catch { history.textContent="상대 전적을 불러오지 못했습니다."; }
+      });
+      compare.setAttribute("aria-expanded","false");
+      bar.append(compare);
+    }
+    const detail=element("div","setFrames");
+    detail.hidden=true;
+    const show=button("세트 결과","setAction",()=>{
+      detail.hidden=!detail.hidden;
+      show.setAttribute("aria-expanded",String(!detail.hidden));
+      show.textContent=detail.hidden ? "세트 결과" : "접기";
+      if(detail.childElementCount || detail.hidden)return;
+      const record=resultLink(event.id);
+      record.href+="?match="+encodeURIComponent(info.match);
+      record.textContent="경기 기록지 ↗";
+      const totals=element("div","setTotals");
+      for(const [name,inn,pts] of players) totals.append(element("span","",name+" "+pts+"점 / "+(inn??"—")+"이닝"));
+      totals.append(record);
+      detail.append(totals);
+      for(const frame of [...info.frames].sort((a,b)=>b[0]-a[0])){
+        const heading=element("h4","",frame[0]+"세트"+(frame[1] ? " · GP"+frame[1] : ""));
+        detail.append(heading,setBoard(match,frame));
+      }
+    });
+    show.setAttribute("aria-expanded","false");
+    bar.append(show);
+    card.append(bar,history,setBoard(match),detail);
+    return card;
+  }
+
+  function resultView(container, events) {
+    const controls = element("div","resultControls");
+    const division = element("select");
+    division.setAttribute("aria-label","세부 종목");
+    const priority = {PBA:0,LPBA:1,MEN:2,WOMEN:3};
+    events.sort((a,b)=>(priority[a.division]??4)-(priority[b.division]??4) || b.start.localeCompare(a.start));
+    events.forEach((e,i)=>{
+      const label = e.org==="KBF" ? e.title.split(" · ").pop() : e.division;
+      division.add(new Option(label+" · "+e.start,i));
+    });
+    if (events.length>1) {
+      const index = events.findIndex(e=>e.division===league);
+      if (index>=0) division.selectedIndex=index;
+      controls.append(division);
+    }
+    const tabs = element("div","resultStages");
+    const roundChoice = element("select","resultRound");
+    roundChoice.setAttribute("aria-label","라운드 선택");
+    const filter = element("input");
+    filter.type = "search";
+    filter.placeholder = "선수명 검색";
+    filter.setAttribute("aria-label","결과에서 선수명 검색");
+    const summary = element("p","resultSummary");
+    summary.setAttribute("role","status");
+    const scroll = element("div","resultScroll");
+    scroll.tabIndex = 0;
+    const search = element("div","resultSearch");
+    search.append(roundChoice,filter);
+    controls.append(tabs,search,summary);
+    container.append(controls,scroll);
+
+    function selectDivision() {
+      const event = events[division.selectedIndex];
+      const phases = [...new Set(event.matches.map(m=>m[0]))];
+      let selected = phases.includes("토너먼트") ? "토너먼트" : phases[0];
+      filter.value = "";
+      function updateRounds() {
+        const labels = new Set(event.matches.filter(row=>row[0]===selected).map(row=>row[1]));
+        roundChoice.replaceChildren(new Option("전체 라운드",""));
+        for (const label of labels) roundChoice.add(new Option(label,label));
+        roundChoice.hidden=labels.size<2;
+      }
+      updateRounds();
+      function render() {
+        for (const tab of tabs.children) tab.setAttribute("aria-pressed",String(tab.dataset.stage===selected));
+        const query = searchText(filter.value);
+        const rounds = new Map();
+        let count = 0;
+        for (const match of event.matches) {
+          const [phase,round,,,players] = match;
+          if (roundChoice.value && roundChoice.value!==round) continue;
+          if (phase!==selected || !players.some(row=>searchText(row[0]).includes(query))) continue;
+          if (!rounds.has(round)) rounds.set(round,[]);
+          rounds.get(round).push(match);
+          count++;
+        }
+        const status = event.matches.length<event.total ? " · 일부 기록 확인 중" : "";
+        summary.replaceChildren(element("span","",selected+" "+count+"경기"+status),resultLink(event.id));
+        const nodes = [];
+        for (const [label,rows] of rounds) {
+          rows.sort((a,b)=>a[2].localeCompare(b[2],"ko",{numeric:true}));
+          const title=label+" · "+rows.length+"경기";
+          if (rows.some(row=>row[5])) {
+            nodes.push(element("h3","setRound",title));
+            for (const row of rows) nodes.push(row[5] ? setCard(event,row) : resultTable([row],label));
+          } else nodes.push(resultTable(rows,title));
+        }
+        scroll.replaceChildren(...(count ? nodes : [element("p","subtle","이 단계에 검색한 선수의 경기가 없습니다.")]));
+        scroll.scrollTop = 0;
+      }
+      tabs.replaceChildren();
+      for (const stage of ["리그","토너먼트","기타"].filter(p=>phases.includes(p))) {
+        const tab = button(stage+" 결과","chip",()=>{selected=stage;updateRounds();render();});
+        tab.dataset.stage = stage;
+        tabs.append(tab);
+      }
+      filter.oninput = render;
+      roundChoice.onchange = render;
+      render();
+    }
+    division.onchange = selectDivision;
+    selectDivision();
+  }
+
+  async function openResults(name) {
+    const dialog = element("dialog","resultDialog");
+    dialog.setAttribute("aria-labelledby","resultTitle");
+    const header = element("div","resultHeader");
+    const title = element("h2","",name);
+    title.id = "resultTitle";
+    const close = button("닫기","chip",()=>dialog.close());
+    header.append(title,close);
+    const content = element("div","resultBody");
+    content.append(element("p","subtle","경기 결과를 불러오고 있습니다."));
+    dialog.append(header,content);
+    dialog.onclose = ()=>dialog.remove();
+    document.body.append(dialog);
+    dialog.showModal();
+    try {
+      if (!resultIndex) {
+        const manifest = await resultFile("index");
+        const index = new Map();
+        for (const [alias,ids] of Object.entries(manifest)) {
+          const key = resultKey(alias);
+          if (!index.has(key)) index.set(key,new Set());
+          for (const id of ids) index.get(key).add(id);
+        }
+        resultIndex = index;
+      }
+      if (!dialog.open) return;
+      const ids = resultIndex.get(resultKey(name));
+      if (!ids?.size) {
+        content.replaceChildren(element("p","subtle","이 대회에 연결된 경기 기록이 아직 없습니다."),resultLink());
+        return;
+      }
+      const events = await Promise.all([...ids].map(resultFile));
+      if (!dialog.open) return;
+      content.replaceChildren();
+      resultView(content,events);
+    } catch {
+      resultIndex = null;
+      content.replaceChildren(element("p","subtle","경기 기록을 불러오지 못했습니다."),
+        button("다시 시도","chip",()=>{dialog.close();openResults(name);}));
+    }
+  }
+
   function draw(error=readFailed[active]) {
     if (!active) return;
     const live = active==="live", data = cached[active], expired = live && stale(data);
@@ -294,7 +564,16 @@ const tournamentFeed = (() => {
       const saved = favorites.event.has(searchText(name));
       const star = button(saved ? "★ 찜함" : "☆ 대회 찜","chip",()=>changeFavorite("event",name,!saved),saved);
       star.setAttribute("aria-label",name+(saved ? " 찜 해제" : " 대회 찜"));
-      head.append(element("h2","",name),star,element("span","",rows.length+"개 경기 영상"));
+      const heading = element("h2","",name);
+      if (!live) {
+        const result = button("결과","chip resultButton",()=>openResults(name));
+        result.setAttribute("aria-label",name+" 결과");
+        result.setAttribute("aria-haspopup","dialog");
+        const pair = element("div","resultHeading");
+        pair.append(heading,result);
+        head.append(pair);
+      } else head.append(heading);
+      head.append(star,element("span","",rows.length+"개 경기 영상"));
       const grid=element("div","matchGrid"), key=active+"/"+name, limit=expanded.get(key)||4;
       if (live) {
         grid.append(...rows.slice(0,limit).map(r=>matchCard(r,true)));

@@ -1,0 +1,53 @@
+import unittest
+from unittest.mock import patch
+import tempfile
+
+import match_results as mr
+
+
+class MatchResultsTest(unittest.TestCase):
+    def test_public_files(self):
+        keys = set()
+        for files in mr.read_json(mr.ROOT / "index.json").values():
+            keys.update(files)
+        for key in keys:
+            event = mr.read_json(mr.ROOT / (key + ".json"))
+            self.assertEqual(mr.file_id(event), key)
+            self.assertTrue(0 < len(event["matches"]) <= event["total"])
+            for phase, label, group, sets, players, *details in event["matches"]:
+                self.assertTrue(phase and label)
+                self.assertEqual(len(players), 2)
+                if sets:
+                    self.assertEqual(len(sets), 2)
+                    frames = details[0]["frames"]
+                    self.assertEqual(sum(sets), len(frames))
+                    self.assertEqual(sets, [sum(stats[i][0] > stats[1-i][0] for _, _, stats in frames)
+                                            for i in range(2)])
+                    self.assertEqual(sorted(f[0] for f in frames), list(range(1,len(frames)+1)))
+                for name, inn, pts, avg in players:
+                    self.assertTrue(name)
+                    self.assertTrue(inn is None or inn > 0)
+                    self.assertGreaterEqual(pts, 0)
+                    self.assertTrue(avg is None or avg >= 0)
+
+    def test_world_and_regular_tour(self):
+        for code, expected in [(253, "리그"), (276, "토너먼트")]:
+            event = mr.read_json(mr.ROOT / f"pba_tour_{code}.json")
+            phases = {p for p, r, *_ in event["matches"] if r.startswith("32강")}
+            self.assertEqual(phases, {expected})
+
+    def test_reject_review_and_cross_event(self):
+        event = {"id":"test"}
+        self.assertIsNone(mr.compact(event, dict(event_id="test", sides=[], status="needs_review")))
+        with self.assertRaises(ValueError):
+            mr.compact(event, dict(event_id="other"))
+
+    def test_incomplete_fetch_preserves_file(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(mr, "ROOT", mr.Path(tmp)):
+            event = dict(id="test", organization="UMB", year=2026, display_title="양구 월드컵",
+                         end_date="2099-01-01", match_count=2)
+            path = mr.ROOT / "test.json"
+            mr.save(path, {"previous":True})
+            with patch.object(mr, "get", side_effect=[[event], {"items":[{}],"total":1}]), patch.object(mr.time,"sleep"):
+                mr.refresh()
+            self.assertEqual(mr.read_json(path), {"previous":True})
