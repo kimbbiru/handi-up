@@ -231,11 +231,18 @@ const tournamentFeed = (() => {
   function replayHelp(){
     return replayWindow() ? "종료된 경기 영상 · 대회 기간에는 최신 영상을 15분마다 확인합니다." : "종료된 경기 영상 · 1시간마다 갱신";
   }
-  function replayRows(archive,recent){
-    if(!recent || Date.parse(recent.checked)<=Date.parse(archive?.checked))return archive?.items || [];
-    const ids=new Set((archive?.items || []).map(row=>row.id));
-    const additions=recent.items.filter(row=>!ids.has(row.id));
-    return [...additions,...(archive?.items || [])].sort((a,b)=>b.date.localeCompare(a.date));
+  function replayRows(archive,recent,additional=cached.backfill){
+    const rows=archive?.items || [];
+    const fresh=recent && (!archive || Date.parse(recent.checked)>Date.parse(archive.checked));
+    if(!fresh && !additional)return rows;
+    const ids=new Set(rows.map(row=>row.id));
+    const merged=rows.slice();
+    for(const row of [...(fresh ? recent.items : []),...(additional || [])]){
+      if(ids.has(row.id))continue;
+      ids.add(row.id);
+      merged.push(row);
+    }
+    return merged.sort((a,b)=>b.date.localeCompare(a.date));
   }
   const readFailed={};
   const resultKey = name => searchText(name.replace(/(_오디오X| 다시보기)$/, ""));
@@ -424,7 +431,7 @@ const tournamentFeed = (() => {
   }
 
   function replayCandidate(row,reviewed=false) {
-    if(!row.publishedAt || (row.airedAt && !row.endedAt))return;
+    if(!(row.publishedAt || (reviewed && row.verifiedReplayAt)) || (row.airedAt && !row.endedAt))return;
     const video=row.id.match(/^yt:([\w-]{11})$/);
     const vod=row.id.match(/^soop:(\d+)$/);
     if(!video && !vod)return;
@@ -455,8 +462,18 @@ const tournamentFeed = (() => {
   function matchReplays(events,rows) {
     const matches=new Map(), index=new Map(), keys=new Map(), seen=new Set();
     const reviewed=new Map();
+    // A full table recording can contain several independently verified matches.
+    const chapters=new Map();
     for(const event of events){
       for(const [video,[i,title]] of Object.entries(event.reviewedReplays||{})){
+        const chapter=video.match(/^(yt:[\w-]{11})@(\d+)$/);
+        if(chapter){
+          const id=chapter[1];
+          if(!chapters.has(id))chapters.set(id,new Map());
+          const times=chapters.get(id), start=Number(chapter[2]);
+          times.set(start,times.has(start)?null:{match:event.matches[i],title});
+          continue;
+        }
         reviewed.set(video,reviewed.has(video)?null:{match:event.matches[i],title});
       }
       const candidates=new Map();
@@ -495,6 +512,17 @@ const tournamentFeed = (() => {
     }
     for(const row of rows){
       if(seen.has(row.id))continue;
+      if(chapters.has(row.id)){
+        if(!row.publishedAt || (row.airedAt && !row.endedAt) ||
+           row.url!=="https://www.youtube.com/watch?v="+row.id.slice(3))continue;
+        seen.add(row.id);
+        for(const [start,entry] of chapters.get(row.id)){
+          if(!entry?.match || entry.title!==row.title || !(start>0 && start<row.seconds))continue;
+          if(!matches.has(entry.match))matches.set(entry.match,[]);
+          matches.get(entry.match).push({row,url:row.url+"&t="+start+"s",start,kind:"경기 시작",set:0});
+        }
+        continue;
+      }
       // Human reviews bind one specific title and video ID to an exact match.
       // Keep the same URL, live status and set checks used for automatic links.
       if(reviewed.has(row.id)){
@@ -542,7 +570,7 @@ const tournamentFeed = (() => {
       if(!matches.has(match))matches.set(match,[]);
       matches.get(match).push(replay);
     }
-    const order=["풀영상","다시보기","세트","하이라이트"];
+    const order=["풀영상","다시보기","경기 시작","세트","하이라이트"];
     for(const recordings of matches.values()){
       recordings.sort((a,b)=>order.indexOf(a.kind)-order.indexOf(b.kind) || a.set-b.set ||
         (b.row.seconds||0)-(a.row.seconds||0));
@@ -584,7 +612,8 @@ const tournamentFeed = (() => {
         sets.append(replayLink(replay,replay.set+"세트"));
       } else {
         const link=replayLink(replay,"▶ "+source+" "+replay.kind);
-        link.append(element("small","",replay.row.source+(replay.row.seconds?" · "+duration(replay.row.seconds):"")));
+        link.append(element("small","",replay.start ? "전체 영상 "+duration(replay.start)+"부터" :
+          replay.row.source+(replay.row.seconds?" · "+duration(replay.row.seconds):"")));
         panel.append(link);
       }
     }
@@ -946,7 +975,7 @@ const tournamentFeed = (() => {
     const query = queries[active].trim();
     const words = query.split(/\s+/).map(searchText).filter(Boolean);
     const observed = live ? observedMatches(data) : [];
-    const signature = JSON.stringify([active,league,query,onlyFavorites,replayOrder,data?.checked,recent?.checked,expired,error,observed.map(row=>row.id),[...expanded]]);
+    const signature = JSON.stringify([active,league,query,onlyFavorites,replayOrder,data?.checked,recent?.checked,!live && cached.backfill?.length,expired,error,observed.map(row=>row.id),[...expanded]]);
     if (lastLayout===signature) return;
     lastLayout=signature;
     $("watchAll").setAttribute("aria-pressed",String(!onlyFavorites));
@@ -969,7 +998,7 @@ const tournamentFeed = (() => {
     const rows = live ? data?.items || [] : replayRows(data,recent);
     for (const row of expired ? [] : observed.length ? rows.concat(observed) : rows) {
       if (live && row.endedAt) continue;
-      if (!live && row.id.startsWith("yt:") && (!row.publishedAt || (row.airedAt && !row.endedAt))) continue;
+      if (!live && row.id.startsWith("yt:") && (!(row.publishedAt || row.verifiedReplayAt) || (row.airedAt && !row.endedAt))) continue;
       if (!matchesFilters(row)) continue;
       if (!groups.has(row.event)) groups.set(row.event,[]);
       groups.get(row.event).push(row);
@@ -1101,6 +1130,14 @@ const tournamentFeed = (() => {
         }
       })()];
       if(!live){
+        if(!cached.backfill)feeds.push((async()=>{
+          const response=await fetch("match-results/extra/replays.json",{
+            cache:"no-cache",signal:AbortSignal.timeout(8000)
+          });
+          if(!response.ok)return;
+          const items=await response.json();
+          if(Array.isArray(items))cached.backfill=items;
+        })());
         feeds.push((async()=>{
           const url=root+"recent.json?t="+Math.floor(Date.now()/60000);
           try {

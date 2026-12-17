@@ -6,6 +6,30 @@ import match_results as mr
 
 
 class MatchResultsTest(unittest.TestCase):
+    def test_extra_replays_are_unique_and_reviewed(self):
+        reviews = {video: title for matches in mr.reviewed_replays().values()
+                   for _, _, videos in matches.values() for video, title in videos}
+        seen = set()
+        for row in mr.read_json(mr.ROOT / "extra" / "replays.json"):
+            video = row["id"]
+            self.assertNotIn(video, seen)
+            seen.add(video)
+            self.assertEqual(reviews[video], row["title"])
+            platform, key = video.split(":")
+            prefix = {"yt": "https://www.youtube.com/watch?v=",
+                      "soop": "https://vod.sooplive.com/player/"}[platform]
+            self.assertEqual(row["url"], prefix + key)
+            self.assertTrue(row.get("publishedAt") or row.get("verifiedReplayAt"))
+
+    def test_separate_chapters_of_one_table(self):
+        links = {}
+        for index, second in enumerate((1844, 10834)):
+            result = ["토너먼트", "32강", "", None, [["A"], ["B"]]]
+            review = [result[:3], ["A", "B"], [[f"yt:5l5AvWT9FI4@{second}", "T4"]]]
+            mr.attach_review(links, review, index, result)
+        self.assertEqual(links["yt:5l5AvWT9FI4@1844"], [0, "T4"])
+        self.assertEqual(links["yt:5l5AvWT9FI4@10834"], [1, "T4"])
+
     def test_public_files(self):
         keys = set()
         for files in mr.read_json(mr.ROOT / "index.json").values():
@@ -96,7 +120,7 @@ class MatchResultsTest(unittest.TestCase):
                 self.assertIn(stage[0], ("토너먼트", "리그"))
                 for video, title in videos:
                     self.assertNotIn(video, seen)
-                    self.assertRegex(video, r"^(?:yt:[\w-]{11}|soop:\d+)$")
+                    self.assertRegex(video, r"^(?:yt:[\w-]{11}(?:@[1-9]\d*)?|soop:\d+)$")
                     self.assertTrue(title.strip())
                     seen.add(video)
 
