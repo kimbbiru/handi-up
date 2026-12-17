@@ -246,7 +246,10 @@ body:has(.resultDialog[open]) { overflow:hidden }
 .resultTable tbody:nth-of-type(even) { background:#162023 }
 @media (max-width:560px) {
   .resultHeading { width:100%; justify-content:space-between }
-  .resultDialog[open] { padding:12px }
+  .resultDialog[open] { padding:12px; width:97vw; max-height:95dvh }
+  .resultBody { gap:8px; margin-top:8px }
+  .resultStages:has(.chip:only-child) { display:none }
+  .resultSummary { word-break:keep-all }
   .resultHeader h2 { font-size:1rem }
   .resultControls { grid-template-columns:100%; gap:7px }
   .resultStages .chip { min-height:36px; padding:4px 10px }

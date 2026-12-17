@@ -251,7 +251,7 @@ const tournamentFeed = (() => {
   }
 
   function resultLink(id) {
-    const link = element("a","resultSource",id ? "비큐 레코드 원문 ↗" : "비큐 레코드 대회 목록 ↗");
+    const link = element("a","resultSource",id ? "비쿠 레코드 ↗" : "비쿠 레코드 대회 목록 ↗");
     link.href = "https://records.bqu.kr/events" + (id ? "/" + encodeURIComponent(id) : "");
     link.target = "_blank";
     link.rel = "noopener noreferrer";
@@ -334,7 +334,7 @@ const tournamentFeed = (() => {
   }
 
   function setCard(event,match) {
-    const [,,,sets,players,info]=match;
+    const [,,,,players,info]=match;
     const card=element("article","setCard");
     const bar=element("div","setBar");
     const time=(info.time||"").slice(2,16).replace("T"," ");
@@ -438,7 +438,7 @@ const tournamentFeed = (() => {
           rounds.get(round).push(match);
           count++;
         }
-        const status = event.matches.length<event.total ? " · 일부 기록 확인 중" : "";
+        const status = event.matches.length<event.total ? " · 일부 미확인" : "";
         summary.replaceChildren(element("span","",selected+" "+count+"경기"+status),resultLink(event.id));
         const nodes = [];
         for (const [label,rows] of rounds) {
