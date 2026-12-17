@@ -152,13 +152,8 @@ def store(e, rows):
     if not rows or len({m["id"] for m in rows}) != len(rows):
         raise ValueError("Incomplete or repeated page")
     matches, draw, entrants, player_names = [], [], {}, {}
-    for m in rows:
-        result = compact(e, m)
-        if not result:
-            continue
-        matches.append(result)
-        if result[0] != "토너먼트":
-            continue
+
+    def identify(m):
         # A local entrant number survives spelling changes and keeps namesakes separate.
         # A missing identity must not imply advancement or a bye.
         ids = []
@@ -170,6 +165,19 @@ def store(e, rows):
                 alternatives = {side.get("name"), *(side.get("aliases") or [])} - {display, None, ""}
                 if alternatives:
                     player_names.setdefault(str(ids[-1]), set()).update(alternatives)
+        return ids
+
+    league = {}
+    for m in rows:
+        result = compact(e, m)
+        if not result:
+            continue
+        matches.append(result)
+        if result[0] == "리그" and e["organization"] in ("PBA", "UMB"):
+            league[len(matches)-1] = m
+        if result[0] != "토너먼트":
+            continue
+        ids = identify(m)
         points = [s.get("match_points") for s in m["sides"]]
         scores = result[3] or [s[2] for s in result[4]]
         winner = None
@@ -182,9 +190,12 @@ def store(e, rows):
     if not matches:
         return
     path = ROOT / (file_id(e) + ".json")
+    # Allocate additional qualifiers after the draw so existing entrant IDs stay stable.
+    league_ids = {i: identify(m) for i, m in league.items()}
     save(path, dict(id=e["id"], title=e["display_title"], start=e["start_date"],
                     division=e["division"], org=e["organization"], total=len(rows),
                     aliases=sorted(set(aliases(e))), matches=matches, draw=draw,
+                    **({"leagueEntrants": league_ids} if league_ids else {}),
                     playerNames={k: sorted(v) for k, v in player_names.items()}))
 
 

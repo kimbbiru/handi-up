@@ -48,6 +48,15 @@ class MatchResultsTest(unittest.TestCase):
             phases = {p for p, r, *_ in event["matches"] if r.startswith("32강")}
             self.assertEqual(phases, {expected})
 
+    def test_league_entrants(self):
+        for code in ("pba_tour_253", "pba_tour_254", "umb-event_308"):
+            event = mr.read_json(mr.ROOT / (code + ".json"))
+            league = event["leagueEntrants"]
+            expected = {str(i) for i, m in enumerate(event["matches"]) if m[0] == "리그"}
+            self.assertEqual(set(league), expected)
+            self.assertTrue(all(len(pair) == 2 for pair in league.values()))
+            self.assertTrue(any(str(p) in event["playerNames"] for pair in league.values() for p in pair))
+
     def test_reject_review_and_cross_event(self):
         event = {"id":"test"}
         self.assertIsNone(mr.compact(event, dict(event_id="test", sides=[], status="needs_review")))
