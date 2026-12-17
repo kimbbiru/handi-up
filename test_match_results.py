@@ -1,3 +1,4 @@
+import re
 import unittest
 from unittest.mock import patch
 import tempfile
@@ -112,6 +113,17 @@ class MatchResultsTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             mr.attach_review(links, review, 8, result)
 
+    def test_clock_link_needs_original_game_time(self):
+        result = ["토너먼트", "준결승", "", None, [["A"], ["B"]]]
+        video = "yt:RG8SD99LM48@~9740+1760416371"
+        review = [result[:3], ["A", "B"], [[video, "T2"]]]
+        links = {}
+        for start in (None, "bad", "2025-10-14T13:32:51", "2025-10-14T13:38:51+09:00"):
+            mr.attach_review(links, review, 0, result, start)
+        self.assertFalse(links)
+        mr.attach_review(links, review, 0, result, "2025-10-14T13:32:51.720000+09:00")
+        self.assertIn(video, links)
+
     def test_reviewed_video_ids_are_unique(self):
         seen = set()
         for reviews in mr.reviewed_replays().values():
@@ -119,10 +131,11 @@ class MatchResultsTest(unittest.TestCase):
                 self.assertEqual(len(players), 2)
                 self.assertIn(stage[0], ("토너먼트", "리그"))
                 for video, title in videos:
-                    self.assertNotIn(video, seen)
-                    self.assertRegex(video, r"^(?:yt:[\w-]{11}(?:@[1-9]\d*)?|soop:\d+)$")
+                    self.assertRegex(video, r"^(?:yt:[\w-]{11}(?:@(?:[1-9]\d*|~[1-9]\d*\+\d{10}))?|soop:\d+)$")
+                    key = re.sub(r"@~(\d+)\+\d+$", r"@\1", video)
+                    self.assertNotIn(key, seen)
                     self.assertTrue(title.strip())
-                    seen.add(video)
+                    seen.add(key)
 
     def test_incomplete_fetch_preserves_file(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(mr, "ROOT", mr.Path(tmp)):

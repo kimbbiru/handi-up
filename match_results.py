@@ -4,7 +4,7 @@ from functools import lru_cache
 from hashlib import sha256
 import re
 import time
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlencode
 from urllib.request import urlopen
@@ -154,7 +154,7 @@ def reviewed_replays():
     return read_json(Path(__file__).with_name("reviewed_replays.json"))
 
 
-def attach_review(links, review, index, result):
+def attach_review(links, review, index, result, started_at=None):
     # Original match IDs survive reordering. Suppress a review if the draw changed.
     if not review:
         return
@@ -162,6 +162,14 @@ def attach_review(links, review, index, result):
     if stage_key != result[:3] or names != [p[0] for p in result[4]]:
         return
     for video, title in videos:
+        if "@~" in video:
+            # Clock offsets are valid only for the original recorded start.
+            try:
+                game = datetime.fromisoformat(started_at)
+                if not game.tzinfo or int(game.timestamp()) != int(video.rsplit("+", 1)[1]):
+                    continue
+            except (TypeError, ValueError, IndexError):
+                continue
         if video in links:
             raise ValueError("Duplicate reviewed video")
         links[video] = [index, title]
@@ -194,7 +202,7 @@ def store(e, rows):
         if not result:
             continue
         matches.append(result)
-        attach_review(links, reviews.get(m["id"]), len(matches)-1, result)
+        attach_review(links, reviews.get(m["id"]), len(matches)-1, result, m.get("started_at"))
         if result[0] == "리그" and e["organization"] in ("PBA", "UMB"):
             league[len(matches)-1] = m
         if result[0] != "토너먼트":

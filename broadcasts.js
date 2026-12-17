@@ -466,12 +466,13 @@ const tournamentFeed = (() => {
     const chapters=new Map();
     for(const event of events){
       for(const [video,[i,title]] of Object.entries(event.reviewedReplays||{})){
-        const chapter=video.match(/^(yt:[\w-]{11})@(\d+)$/);
+        // @ marks a published chapter. @~ uses the official game clock and stream start.
+        const chapter=video.match(/^(yt:[\w-]{11})@(?:(\d+)|~(\d+)\+(\d{10}))$/);
         if(chapter){
           const id=chapter[1];
           if(!chapters.has(id))chapters.set(id,new Map());
-          const times=chapters.get(id), start=Number(chapter[2]);
-          times.set(start,times.has(start)?null:{match:event.matches[i],title});
+          const times=chapters.get(id), start=Number(chapter[2]||chapter[3]);
+          times.set(start,times.has(start)?null:{match:event.matches[i],title,gameTime:Number(chapter[4]||0)});
           continue;
         }
         reviewed.set(video,reviewed.has(video)?null:{match:event.matches[i],title});
@@ -518,10 +519,15 @@ const tournamentFeed = (() => {
         seen.add(row.id);
         for(const [start,entry] of chapters.get(row.id)){
           if(!entry?.match || entry.title!==row.title || !(start>0 && start<row.seconds))continue;
+          if(entry.gameTime){
+            const game=entry.gameTime*1000, stream=Date.parse(row.airedAt);
+            if(!(Math.abs(game-stream-start*1000)<1500 && game<Date.parse(row.endedAt)))continue;
+          }
           if(!matches.has(entry.match))matches.set(entry.match,[]);
-          matches.get(entry.match).push({row,url:row.url+"&t="+start+"s",start,kind:"경기 시작",set:0});
+          matches.get(entry.match).push({row,url:row.url+"&t="+start+"s",start,estimated:!!entry.gameTime,kind:"경기 시작",set:0});
         }
-        continue;
+        // Some long streams also have a separate match identified by the title.
+        if(!reviewed.has(row.id) && ![...chapters.get(row.id).values()].some(v=>v?.gameTime))continue;
       }
       // Human reviews bind one specific title and video ID to an exact match.
       // Keep the same URL, live status and set checks used for automatic links.
@@ -583,7 +589,8 @@ const tournamentFeed = (() => {
     link.href=replay.url;
     link.target="_blank";
     link.rel="noopener noreferrer";
-    const offset=replay.start ? " · 전체 영상 "+duration(replay.start)+"부터" : "";
+    const offset=replay.estimated ? " · 경기 기록과 송출 시각으로 추정한 시작점입니다. 실제 시작과 차이가 있을 수 있습니다." :
+      replay.start ? " · 전체 영상 "+duration(replay.start)+"부터" : "";
     link.title=replay.row.title+offset;
     link.setAttribute("aria-label",label+" · "+link.title+" (새 탭)");
     return link;
@@ -593,7 +600,7 @@ const tournamentFeed = (() => {
     const links=element("div","resultVideos");
     for(const replay of videos){
       const source=replay.row.source==="SOOP"?"SOOP":"YouTube";
-      const label=replay.start ? source+" "+duration(replay.start)+"부터" :
+      const label=replay.start ? source+(replay.estimated?" 약 ":" ")+duration(replay.start)+"부터" :
         replay.set ? replay.set+"세트" : replay.clipSet ?
         replay.clipSet+"세트 하이라이트" : source+" "+replay.kind;
       links.append(replayLink(replay,(links.childElementCount?"":"▶ ")+label));
