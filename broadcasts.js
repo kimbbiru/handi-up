@@ -423,7 +423,7 @@ const tournamentFeed = (() => {
     return false;
   }
 
-  function replayCandidate(row) {
+  function replayCandidate(row,reviewed=false) {
     if(!row.publishedAt || (row.airedAt && !row.endedAt))return;
     const video=row.id.match(/^yt:([\w-]{11})$/);
     const vod=row.id.match(/^soop:(\d+)$/);
@@ -437,16 +437,16 @@ const tournamentFeed = (() => {
     const fromTitle=/512\s*강/.test(title)?{rank:9488}:stageOf(title,false) ||
       (/\d차\s*리그/.test(title)?{rank:500}:null);
     const fromFeed=stageOf(row.stage,false);
-    if(fromTitle && fromFeed && fromTitle.rank!==fromFeed.rank)return;
+    if(!reviewed && fromTitle && fromFeed && fromTitle.rank!==fromFeed.rank)return;
     const stage=fromFeed||fromTitle;
-    if(!stage || (stage.rank<9000 && stage.rank!==500 && (stage.rank<97 || stage.rank>100)))return;
+    if(!reviewed && (!stage || (stage.rank<9000 && stage.rank!==500 && (stage.rank<97 || stage.rank>100))))return;
     const set=title.match(/(?:제\s*)?(\d+)\s*(?:세트|SET\b)/i);
     const clip=/하이라이트|승부치기|베스트|HIGHLIGHT|\bHL\b/i.test(title);
     const full=/풀\s*(?:영상|경기)|FULL\s*(?:MATCH|GAME)|전체\s*경기/i.test(title);
     if(!clip && !full && !set && row.seconds && row.seconds<300)return;
     const division=title.replace(/PBA[\s·/&#-]+LPBA/gi,"");
     const group=title.match(/(?:^|[\s[(])([A-H]|\d{1,2})\s*조(?=\s|$|[\])])/i);
-    return {row,url,rank:stage.rank,left:replaySide(parts[0]),right:replaySide(parts[1]),
+    return {row,url,rank:stage?.rank,left:replaySide(parts[0]),right:replaySide(parts[1]),
       group:group?.[1].toUpperCase(),clipSet:clip && set?Number(set[1]):0,
       division:/LPBA/i.test(division)?"LPBA":/PBA/i.test(division)?"PBA":"",
       kind:clip?"하이라이트":set?"세트":full?"풀영상":"다시보기",set:!clip && set?Number(set[1]):0};
@@ -454,7 +454,11 @@ const tournamentFeed = (() => {
 
   function matchReplays(events,rows) {
     const matches=new Map(), index=new Map(), keys=new Map(), seen=new Set();
+    const reviewed=new Map();
     for(const event of events){
+      for(const [video,[i,title]] of Object.entries(event.reviewedReplays||{})){
+        reviewed.set(video,reviewed.has(video)?null:{match:event.matches[i],title});
+      }
       const candidates=new Map();
       const entrants=new Map((event.draw||[]).map(r=>[r.index,r.entrants]));
       const worldCup=event.org==="UMB" && event.aliases.some(name=>name.includes("월드컵"));
@@ -490,9 +494,24 @@ const tournamentFeed = (() => {
       }
     }
     for(const row of rows){
+      if(seen.has(row.id))continue;
+      // Human reviews bind one specific title and video ID to an exact match.
+      // Keep the same URL, live status and set checks used for automatic links.
+      if(reviewed.has(row.id)){
+        const review=reviewed.get(row.id);
+        if(!review?.match || review.title!==row.title)continue;
+        const replay=replayCandidate(row,true);
+        if(!replay)continue;
+        const set=replay.set||replay.clipSet, sets=review.match[3];
+        if(set && (!sets || set>sets[0]+sets[1]))continue;
+        seen.add(row.id);
+        if(!matches.has(review.match))matches.set(review.match,[]);
+        matches.get(review.match).push(replay);
+        continue;
+      }
       if(!keys.has(row.event))keys.set(row.event,index.get(resultKey(row.event)));
       const groups=keys.get(row.event);
-      if(!groups || seen.has(row.id))continue;
+      if(!groups)continue;
       const replay=replayCandidate(row);
       if(!replay)continue;
       const found=new Set();

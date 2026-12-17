@@ -1,5 +1,6 @@
 """Build small per-competition result files from BQU's public event records."""
 import json
+from functools import lru_cache
 from hashlib import sha256
 import re
 import time
@@ -148,6 +149,24 @@ def file_id(e):
     return key
 
 
+@lru_cache(maxsize=1)
+def reviewed_replays():
+    return read_json(Path(__file__).with_name("reviewed_replays.json"))
+
+
+def attach_review(links, review, index, result):
+    # Original match IDs survive reordering. Suppress a review if the draw changed.
+    if not review:
+        return
+    stage_key, names, videos = review
+    if stage_key != result[:3] or names != [p[0] for p in result[4]]:
+        return
+    for video, title in videos:
+        if video in links:
+            raise ValueError("Duplicate reviewed video")
+        links[video] = [index, title]
+
+
 def store(e, rows):
     if not rows or len({m["id"] for m in rows}) != len(rows):
         raise ValueError("Incomplete or repeated page")
@@ -168,11 +187,14 @@ def store(e, rows):
         return ids
 
     league = {}
+    reviews = reviewed_replays().get(e["id"], {})
+    links = {}
     for m in rows:
         result = compact(e, m)
         if not result:
             continue
         matches.append(result)
+        attach_review(links, reviews.get(m["id"]), len(matches)-1, result)
         if result[0] == "리그" and e["organization"] in ("PBA", "UMB"):
             league[len(matches)-1] = m
         if result[0] != "토너먼트":
@@ -195,6 +217,7 @@ def store(e, rows):
     save(path, dict(id=e["id"], title=e["display_title"], start=e["start_date"],
                     division=e["division"], org=e["organization"], total=len(rows),
                     aliases=sorted(set(aliases(e))), matches=matches, draw=draw,
+                    **({"reviewedReplays": links} if links else {}),
                     **({"leagueEntrants": league_ids} if league_ids else {}),
                     playerNames={k: sorted(v) for k, v in player_names.items()}))
 

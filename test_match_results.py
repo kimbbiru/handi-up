@@ -76,6 +76,30 @@ class MatchResultsTest(unittest.TestCase):
             self.assertNotEqual(*draw["entrants"])
             self.assertEqual(draw["winner"], 1)
 
+    def test_reviewed_links_follow_the_match(self):
+        review = [["토너먼트", "16강", ""], ["A", "B"], [["soop:12", "A vs B"]]]
+        result = ["토너먼트", "16강", "", None, [["A"], ["B"]]]
+        links = {}
+        mr.attach_review(links, review, 1, [*result[:4], [["A"], ["C"]]])
+        mr.attach_review(links, review, 2, ["토너먼트", "8강", *result[2:]])
+        self.assertFalse(links)
+        mr.attach_review(links, review, 7, result)
+        self.assertEqual(links, {"soop:12": [7, "A vs B"]})
+        with self.assertRaises(ValueError):
+            mr.attach_review(links, review, 8, result)
+
+    def test_reviewed_video_ids_are_unique(self):
+        seen = set()
+        for reviews in mr.reviewed_replays().values():
+            for stage, players, videos in reviews.values():
+                self.assertEqual(len(players), 2)
+                self.assertIn(stage[0], ("토너먼트", "리그"))
+                for video, title in videos:
+                    self.assertNotIn(video, seen)
+                    self.assertRegex(video, r"^(?:yt:[\w-]{11}|soop:\d+)$")
+                    self.assertTrue(title.strip())
+                    seen.add(video)
+
     def test_incomplete_fetch_preserves_file(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(mr, "ROOT", mr.Path(tmp)):
             event = dict(id="test", organization="UMB", year=2026, display_title="양구 월드컵",
