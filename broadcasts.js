@@ -467,7 +467,8 @@ const tournamentFeed = (() => {
     for(const event of events){
       for(const [video,[i,title]] of Object.entries(event.reviewedReplays||{})){
         // @ marks a published chapter. @~ uses the official game clock and stream start.
-        const chapter=video.match(/^(yt:[\w-]{11})@(?:(\d+)|~(\d+)\+(\d{10}))$/);
+        const chapter=video.match(/^(yt:[\w-]{11})@(?:(\d+)|~(\d+)\+(\d{10}))$/) ||
+          video.match(/^(soop:\d+)@([1-9]\d*)$/);
         if(chapter){
           const id=chapter[1];
           if(!chapters.has(id))chapters.set(id,new Map());
@@ -514,8 +515,10 @@ const tournamentFeed = (() => {
     for(const row of rows){
       if(seen.has(row.id))continue;
       if(chapters.has(row.id)){
-        if(!row.publishedAt || (row.airedAt && !row.endedAt) ||
-           row.url!=="https://www.youtube.com/watch?v="+row.id.slice(3))continue;
+        const soop=row.id.startsWith("soop:");
+        const canonical=soop ? "https://vod.sooplive.com/player/"+row.id.slice(5) :
+          "https://www.youtube.com/watch?v="+row.id.slice(3);
+        if(!row.publishedAt || (row.airedAt && !row.endedAt) || row.url!==canonical)continue;
         seen.add(row.id);
         for(const [start,entry] of chapters.get(row.id)){
           if(!entry?.match || entry.title!==row.title || !(start>0 && start<row.seconds))continue;
@@ -524,7 +527,8 @@ const tournamentFeed = (() => {
             if(!(Math.abs(game-stream-start*1000)<1500 && game<Date.parse(row.endedAt)))continue;
           }
           if(!matches.has(entry.match))matches.set(entry.match,[]);
-          matches.get(entry.match).push({row,url:row.url+"&t="+start+"s",start,estimated:!!entry.gameTime,kind:"경기 시작",set:0});
+          const url=soop ? canonical+"?change_second="+start : canonical+"&t="+start+"s";
+          matches.get(entry.match).push({row,url,start,estimated:!!entry.gameTime,kind:"경기 시작",set:0});
         }
         // Some long streams also have a separate match identified by the title.
         if(!reviewed.has(row.id) && ![...chapters.get(row.id).values()].some(v=>v?.gameTime))continue;

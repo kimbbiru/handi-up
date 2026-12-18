@@ -131,7 +131,7 @@ class MatchResultsTest(unittest.TestCase):
                 self.assertEqual(len(players), 2)
                 self.assertIn(stage[0], ("토너먼트", "리그"))
                 for video, title in videos:
-                    self.assertRegex(video, r"^(?:yt:[\w-]{11}(?:@(?:[1-9]\d*|~[1-9]\d*\+\d{10}))?|soop:\d+)$")
+                    self.assertRegex(video, r"^(?:yt:[\w-]{11}(?:@(?:[1-9]\d*|~[1-9]\d*\+\d{10}))?|soop:\d+(?:@[1-9]\d*)?)$")
                     key = re.sub(r"@~(\d+)\+\d+$", r"@\1", video)
                     self.assertNotIn(key, seen)
                     self.assertTrue(title.strip())
