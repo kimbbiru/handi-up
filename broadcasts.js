@@ -439,7 +439,9 @@ const tournamentFeed = (() => {
     if(row.url!==url)return;
     const title=row.title.normalize("NFKC");
     if(/명장면|모음|인터뷰|시상식|예고|미리보기|퍼펙트\s*큐|shorts/i.test(title))return;
-    const parts=title.split(/\s*(?:vs\.?|(?<!\d):|대결|⚔)\s*/i);
+    // Some manually verified SOOP titles separate the letters in "vs".
+    const matchup=reviewed && vod ? title.replace(/\bv\s+s\b/gi,"vs") : title;
+    const parts=matchup.split(/\s*(?:vs\.?|(?<!\d):|대결|⚔)\s*/i);
     if(parts.length!==2)return;
     const fromTitle=/512\s*강/.test(title)?{rank:9488}:stageOf(title,false) ||
       (/\d차\s*리그/.test(title)?{rank:500}:null);

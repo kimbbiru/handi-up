@@ -8,14 +8,22 @@ import match_results as mr
 
 class MatchResultsTest(unittest.TestCase):
     def test_extra_replays_are_unique_and_reviewed(self):
-        reviews = {video: title for matches in mr.reviewed_replays().values()
-                   for _, _, videos in matches.values() for video, title in videos}
+        reviews = {}
+        for matches in mr.reviewed_replays().values():
+            for _, _, videos in matches.values():
+                for ref, title in videos:
+                    video, _, chapter = ref.partition("@")
+                    reviews.setdefault(video, []).append((chapter, title))
         seen = set()
         for row in mr.read_json(mr.ROOT / "extra" / "replays.json"):
             video = row["id"]
             self.assertNotIn(video, seen)
             seen.add(video)
-            self.assertEqual(reviews[video], row["title"])
+            for chapter, title in reviews[video]:
+                self.assertEqual(title, row["title"])
+                if chapter:
+                    start = int(chapter.lstrip("~").split("+")[0])
+                    self.assertTrue(0 < start < row["seconds"])
             platform, key = video.split(":")
             prefix = {"yt": "https://www.youtube.com/watch?v=",
                       "soop": "https://vod.sooplive.com/player/"}[platform]
