@@ -272,11 +272,11 @@ const tournamentFeed = (() => {
     return link;
   }
 
-  function resultTable(matches, caption, replays) {
+  function resultTable(matches, caption, replays, winners, team=false) {
     const table = element("table","resultTable");
     table.append(element("caption","",caption));
     const header = table.createTHead().insertRow();
-    for (const title of ["선수명","이닝","득점","에버리지"]) {
+    for (const title of team ? ["팀명","승수"] : ["선수명","이닝","득점","에버리지"]) {
       const th = element("th","",title);
       th.scope = "col";
       header.append(th);
@@ -293,14 +293,18 @@ const tournamentFeed = (() => {
         cell.className = "scoreContext";
         cell.textContent = context.join(" · ");
       }
-      sides.forEach(([name,innings,score,average])=>{
+      sides.forEach(([name,innings,score,average],i)=>{
         const line = body.insertRow();
         const player = element("th","",name);
+        if (winners?.get(match)===i) {
+          line.className="drawWin";
+          player.append(" · 승");
+        }
         player.scope = "row";
         line.append(player);
-        line.insertCell().textContent = innings ?? "—";
+        if (!team) line.insertCell().textContent = innings ?? "—";
         line.insertCell().textContent = score;
-        line.insertCell().textContent = average == null ? "—" : average.toFixed(3);
+        if (!team) line.insertCell().textContent = average == null ? "—" : average.toFixed(3);
       });
       const videos=replays?.get(match);
       if(videos?.length){
@@ -566,6 +570,11 @@ const tournamentFeed = (() => {
         if(replay.division && event.org==="PBA" && replay.division!==event.division)continue;
         if(row.date && Date.parse(row.date)<Date.parse(event.start)-86400000)continue;
         if(event.org==="KBF"){
+          if(event.id.startsWith("kbf:club:")){
+            if(!/생활체육|동호인|동호회/.test(row.title) || /단체전/.test(row.title)!==(event.division==="TEAM"))continue;
+            const group=row.title.match(/\b([A-Z])조/);
+            if(group && !event.title.endsWith(group[1]+"조"))continue;
+          }else if(/생활체육|동호인|동호회/.test(row.title) && !/생활체육|동호인|동호회/.test(event.title))continue;
           if(/복식/.test(row.title) && !/복식/.test(event.title))continue;
           if(/개인전/.test(row.title) && /복식/.test(event.title))continue;
           if(event.division==="MEN" && /여자|일반부\(여\)/.test(row.title))continue;
@@ -699,7 +708,7 @@ const tournamentFeed = (() => {
     scroll.replaceChildren(board);
     scroll.scrollTop=0;
     function describe(game) {
-      return [game.label,game.number && "No. "+game.number,game.match[3]?"세트":"점수"].filter(Boolean).join(" · ");
+      return [game.label,game.number && "No. "+game.number,event.rubbers?"승수":game.match[3]?"세트":"점수"].filter(Boolean).join(" · ");
     }
 
     function inspect(game,origin,offset) {
@@ -714,9 +723,11 @@ const tournamentFeed = (() => {
       pane.append(heading,replayPanel(replays.get(game.match)||[]));
       if(game.match[5]) pane.append(setCard(event,game.match));
       else {
-        const table=resultTable([game.match],"경기 기록");
-        table.tHead.rows[0].append(element("th","","HR"));
-        game.high.forEach((value,i)=>table.tBodies[0].rows[i].insertCell().textContent=value??"—");
+        const table=resultTable([game.match],"경기 기록",null,null,!!event.rubbers);
+        if(!event.rubbers){
+          table.tHead.rows[0].append(element("th","","HR"));
+          game.high.forEach((value,i)=>table.tBodies[0].rows[i].insertCell().textContent=value??"—");
+        }
         if(game.winner!=null) table.tBodies[0].rows[game.winner].className="drawWin";
         const link=resultLink(event.id,game.kbf && event.kbfResult);
         if (!game.kbf) {
@@ -724,6 +735,13 @@ const tournamentFeed = (() => {
           link.textContent="경기 기록지 ↗";
         }
         pane.append(table,link);
+        if(event.rubbers){
+          const wins=new Map();
+          for(const [i,r] of Object.entries(event.rubbers)){
+            if(r.tie===game.matchId)wins.set(event.matches[i],r.winner);
+          }
+          if(wins.size)pane.append(resultTable([...wins.keys()],"세부 경기",replays,wins));
+        }
       }
       const steps=element("div","drawSteps");
       for (const [i,previous] of game.prior.entries()) {
@@ -742,7 +760,7 @@ const tournamentFeed = (() => {
       node.dataset.round=game.label;
       const primary=replays.get(game.match)?.[0];
       const direct=primary && !primary.set && primary.kind!=="하이라이트";
-      const header=element("span","drawMeta",direct ? game.label+" · "+(sets?"세트":"점수") : describe(game));
+      const header=element("span","drawMeta",direct ? game.label+" · "+(event.rubbers?"승수":sets?"세트":"점수") : describe(game));
       node.title=describe(game)+" 경기 기록";
       node.append(header);
       players.forEach(([name,,score],i)=>{
@@ -831,7 +849,9 @@ const tournamentFeed = (() => {
     const division = element("select");
     division.setAttribute("aria-label","세부 종목");
     const priority = {PBA:0,LPBA:1,MEN:2,WOMEN:3};
-    events.sort((a,b)=>(priority[a.division]??4)-(priority[b.division]??4) || b.start.localeCompare(a.start));
+    const club=e=>e.id.startsWith("kbf:club:");
+    events.sort((a,b)=>club(a)-club(b) || (priority[a.division]??4)-(priority[b.division]??4)
+      || b.start.localeCompare(a.start) || (club(a)?a.title.localeCompare(b.title,"ko"):0));
     events.forEach((e,i)=>{
       const label = e.org==="KBF" ? e.title.split(" · ").pop() : e.division;
       division.add(new Option(label+" · "+e.start,i));
@@ -874,6 +894,8 @@ const tournamentFeed = (() => {
     function selectDivision() {
       const event = events[division.selectedIndex];
       const model=event.draw?.length ? bracketModel(event) : null;
+      const winners=new Map((event.draw||[]).map(r=>[event.matches[r.index],r.winner]));
+      for(const [i,r] of Object.entries(event.rubbers||{})) winners.set(event.matches[i],r.winner);
       const phases = [...new Set(event.matches.map(m=>m[0]))];
       let selected = phases.includes("토너먼트") ? "토너먼트" : phases[0];
       filter.value = "";
@@ -885,7 +907,7 @@ const tournamentFeed = (() => {
           return;
         }
         const labels = [...new Set(event.matches.filter(row=>row[0]===selected).map(row=>row[1]))];
-        if (selected==="토너먼트") labels.sort((a,b)=>roundSize(a)-roundSize(b));
+        if (selected==="토너먼트" || selected==="세부 경기") labels.sort((a,b)=>roundSize(a)-roundSize(b));
         roundChoice.replaceChildren(new Option("전체 라운드",""));
         for (const label of labels) roundChoice.add(new Option(label,label));
         roundChoice.hidden=labels.length<2;
@@ -912,7 +934,7 @@ const tournamentFeed = (() => {
           if(replays.has(match))withVideo++;
           count++;
         }
-        const status = event.matches.length<event.total ? " · 일부 미확인" : "";
+        const status = event.matches.length<event.total ? " · "+(event.note||"일부 미확인") : "";
         const videoCount=withVideo ? " · 영상 "+withVideo+"경기" : "";
         summary.replaceChildren(element("span","",selected+" "+count+"경기"+videoCount+status),resultLink(event.id,event.kbfResult));
         const nodes = [];
@@ -924,13 +946,13 @@ const tournamentFeed = (() => {
           if (rows.some(row=>row[5])) {
             nodes.push(element("h3","setRound",title));
             for (const row of rows) nodes.push(row[5] ? setCard(event,row,replays.get(row)) : resultTable([row],label,replays));
-          } else nodes.push(resultTable(rows,title,replays));
+          } else nodes.push(resultTable(rows,title,replays,winners,!!event.rubbers && selected==="토너먼트"));
         }
         scroll.replaceChildren(...(count ? nodes : [element("p","subtle","이 단계에 검색한 선수의 경기가 없습니다.")]));
         scroll.scrollTop = 0;
       }
       tabs.replaceChildren();
-      const views=["리그","토너먼트","기타"].filter(p=>phases.includes(p));
+      const views=["리그","토너먼트","세부 경기","기타"].filter(p=>phases.includes(p));
       if(model) views.push("대진표");
       for (const stage of views) {
         const label=stage==="대진표"?stage:stage+" 결과";

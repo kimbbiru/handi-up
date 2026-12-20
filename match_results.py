@@ -264,9 +264,9 @@ def get(path):
         return json.load(response)
 
 
-def refresh():
+def refresh(since=None):
     ROOT.mkdir(exist_ok=True)
-    cutoff = (date.today() - timedelta(days=14)).isoformat()
+    cutoff = (since or date.today() - timedelta(days=14)).isoformat()
     events = get("events?organization=&compact=true")
     for e in events:
         if (not e.get("end_date") or e["end_date"] < cutoff or not e["match_count"]
@@ -282,8 +282,25 @@ def refresh():
         if len(rows) == batch["total"] and len(rows) >= e["match_count"]:
             store(e, rows)
 
-if __name__ == "__main__":
+def run(fast=False, at=None):
+    from broadcasts import calendar, replay_window, KST
+    import kbf_clubs
+    now = (at or datetime.now(KST)).astimezone(KST)
+    if fast and not replay_window(now):
+        print("Outside tournament window")
+        return
+    # During the three-hour grace period include events ending yesterday.
+    since = (now - timedelta(hours=3)).date() if fast else None
     try:
-        refresh()
+        kbf_clubs.refresh(calendar(), now, late=not fast)
+        try:
+            refresh(since)
+        except (OSError, ValueError) as error:
+            print(f"::warning::BQU refresh incomplete: {error}")
     finally:
         manifest()
+
+
+if __name__ == "__main__":
+    import sys
+    run(fast="--active" in sys.argv)

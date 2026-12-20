@@ -1,0 +1,37 @@
+name: Refresh tournament results
+on:
+  schedule:
+    - cron: '4,19,34,49 * * * *'
+  workflow_dispatch:
+concurrency:
+  group: handi-tournament-results
+  cancel-in-progress: false
+permissions:
+  contents: write
+  actions: write
+jobs:
+  results:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+      - name: Check active tournaments and collect results
+        run: python3 match_results.py --active
+      - name: Verify and publish only changed results
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git add -- match-results/*.json
+          if git diff --cached --quiet; then
+            echo "No result changes"
+            exit 0
+          fi
+          python3 -m unittest test_match_results test_kbf_clubs
+          git config user.name "Tournament results"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Refresh active tournament results"
+          git pull --rebase origin main
+          git push origin HEAD:main
+          gh workflow run publish-catalogue.yml --ref main
