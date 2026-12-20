@@ -220,6 +220,14 @@ def store(e, rows):
     if not matches:
         return
     path = ROOT / (file_id(e) + ".json")
+    # A complete API page set can still omit entire rounds present in the official draw.
+    if path.exists() and e["organization"] == "KBF":
+        previous = read_json(path)
+        if previous.get("kbfResult"):
+            missing = {g["match"] for g in previous["draw"]} - {g["match"] for g in draw}
+            if missing:
+                print(f"Keeping official {e['id']} draw: source lacks {len(missing)} verified results")
+                return
     # Allocate additional qualifiers after the draw so existing entrant IDs stay stable.
     league_ids = {i: identify(m) for i, m in league.items()}
     save(path, dict(id=e["id"], title=e["display_title"], start=e["start_date"],

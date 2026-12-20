@@ -257,7 +257,14 @@ const tournamentFeed = (() => {
     return response.json();
   }
 
-  function resultLink(id) {
+  function resultLink(id, official) {
+    if (official && /^https:\/\/kbfapp\.cuesco\.net\/competitions\/result\?gx=\d+&sx=\d+&mx=\d+$/.test(official)) {
+      const link = element("a","resultSource","KBF 공식 결과 ↗");
+      link.href = official;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      return link;
+    }
     const link = element("a","resultSource",id ? "비쿠 레코드 ↗" : "비쿠 레코드 대회 목록 ↗");
     link.href = "https://records.bqu.kr/events" + (id ? "/" + encodeURIComponent(id) : "");
     link.target = "_blank";
@@ -636,13 +643,18 @@ const tournamentFeed = (() => {
     return panel;
   }
 
+  function roundSize(label) {
+    if (label==="결승") return 2;
+    if (label==="준결승") return 4;
+    return /^\d+강$/.test(label) ? parseInt(label,10) : Infinity;
+  }
+
   // Only join adjacent knockout rounds through an unambiguous entrant ID.
   function bracketModel(event) {
-    const sizes = {"결승":2, "준결승":4};
     const rounds = new Map(), appearances = new Map();
     const games = event.draw.map(record=>{
       const match=event.matches[record.index], label=match[1];
-      const size=sizes[label] || parseInt(label,10);
+      const size=roundSize(label);
       const game={...record,matchId:record.match,match,label,size,prior:[null,null],next:null};
       if (!rounds.has(size)) rounds.set(size,[]);
       rounds.get(size).push(game);
@@ -675,7 +687,7 @@ const tournamentFeed = (() => {
     const board=element("div","drawBoard");
     const title=element("div","drawTitle");
     const move=(step)=>{
-      choice.selectedIndex+=step;
+      choice.value=String(sizes[end+step]);
       choice.onchange();
     };
     const arrow=(step,text,label)=>{
@@ -706,9 +718,11 @@ const tournamentFeed = (() => {
         table.tHead.rows[0].append(element("th","","HR"));
         game.high.forEach((value,i)=>table.tBodies[0].rows[i].insertCell().textContent=value??"—");
         if(game.winner!=null) table.tBodies[0].rows[game.winner].className="drawWin";
-        const link=resultLink(event.id);
-        link.href+="?match="+encodeURIComponent(game.matchId);
-        link.textContent="경기 기록지 ↗";
+        const link=resultLink(event.id,game.kbf && event.kbfResult);
+        if (!game.kbf) {
+          link.href+="?match="+encodeURIComponent(game.matchId);
+          link.textContent="경기 기록지 ↗";
+        }
         pane.append(table,link);
       }
       const steps=element("div","drawSteps");
@@ -755,7 +769,7 @@ const tournamentFeed = (() => {
         if(!paths.has(key))paths.set(key,{name,games:[]});
         paths.get(key).games.push(game);
       });
-      summary.replaceChildren(element("span","","전체 라운드 · "+paths.size+"명/팀"),resultLink(event.id));
+      summary.replaceChildren(element("span","","전체 라운드 · "+paths.size+"명/팀"),resultLink(event.id,event.kbfResult));
       if(!paths.size) board.append(element("p","subtle","일치하는 선수가 없습니다."));
       for(const path of paths.values()) {
         path.games.sort((a,b)=>b.size-a.size);
@@ -771,7 +785,7 @@ const tournamentFeed = (() => {
       return;
     }
     const labels=columns.map(n=>rounds.get(n)[0].label);
-    summary.replaceChildren(element("span","","경기를 누르면 상세 기록이 열립니다."),resultLink(event.id));
+      summary.replaceChildren(element("span","","경기를 누르면 상세 기록이 열립니다."),resultLink(event.id,event.kbfResult));
     title.append(arrow(-1,"‹","이전 라운드"),element("strong","",labels.join("  →  ")),arrow(1,"›","다음 라운드"));
     board.append(title);
     const shown=new Set();
@@ -865,15 +879,16 @@ const tournamentFeed = (() => {
       filter.value = "";
       function updateRounds() {
         if(selected==="대진표"){
-          roundChoice.replaceChildren(...model.sizes.map(n=>new Option(model.rounds.get(n)[0].label,String(n))));
-          roundChoice.selectedIndex=model.sizes.length-1;
+          roundChoice.replaceChildren(...[...model.sizes].reverse().map(n=>new Option(model.rounds.get(n)[0].label,String(n))));
+          roundChoice.selectedIndex=0;
           roundChoice.hidden=model.sizes.length<2;
           return;
         }
-        const labels = new Set(event.matches.filter(row=>row[0]===selected).map(row=>row[1]));
+        const labels = [...new Set(event.matches.filter(row=>row[0]===selected).map(row=>row[1]))];
+        if (selected==="토너먼트") labels.sort((a,b)=>roundSize(a)-roundSize(b));
         roundChoice.replaceChildren(new Option("전체 라운드",""));
         for (const label of labels) roundChoice.add(new Option(label,label));
-        roundChoice.hidden=labels.size<2;
+        roundChoice.hidden=labels.length<2;
       }
       updateRounds();
       function render() {
@@ -899,9 +914,11 @@ const tournamentFeed = (() => {
         }
         const status = event.matches.length<event.total ? " · 일부 미확인" : "";
         const videoCount=withVideo ? " · 영상 "+withVideo+"경기" : "";
-        summary.replaceChildren(element("span","",selected+" "+count+"경기"+videoCount+status),resultLink(event.id));
+        summary.replaceChildren(element("span","",selected+" "+count+"경기"+videoCount+status),resultLink(event.id,event.kbfResult));
         const nodes = [];
-        for (const [label,rows] of rounds) {
+        for (const option of roundChoice.options) {
+          const label=option.value, rows=rounds.get(label);
+          if (!rows) continue;
           rows.sort((a,b)=>a[2].localeCompare(b[2],"ko",{numeric:true}));
           const title=label+" · "+rows.length+"경기";
           if (rows.some(row=>row[5])) {

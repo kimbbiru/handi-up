@@ -7,6 +7,20 @@ import match_results as mr
 
 
 class MatchResultsTest(unittest.TestCase):
+    def test_official_draw_survives_partial_refresh(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(mr, "ROOT", mr.Path(tmp)):
+            e = dict(id="kbf:event:1", organization="KBF", division="MEN",
+                     display_title="2026 테스트", year=2026, start_date="2026-12-16")
+            path = mr.ROOT / (mr.file_id(e) + ".json")
+            before = {"kbfResult":"official", "draw":[{"match":"early"},{"match":"final"}]}
+            mr.save(path, before)
+            early = dict(id="early", event_id=e["id"], status="finished", round="R128",
+                         format="points", sides=[dict(name="A", score=40),dict(name="B", score=20)])
+            mr.store(e, [early])
+            self.assertEqual(mr.read_json(path), before)
+            mr.store(e, [early, dict(early, id="final", round="F")])
+            self.assertEqual(mr.read_json(path)["matches"][-1][1], "결승")
+
     def test_extra_replays_are_unique_and_reviewed(self):
         reviews = {}
         for matches in mr.reviewed_replays().values():
