@@ -87,11 +87,17 @@ def parse(html):
                 rows.append(game)
     games = {}
     for key, rows in candidates.items():
-        if len(rows) > 1:
+        # Handicap matches can finish with the winner behind on raw points.
+        # Confirm these against the individual score sheet before publishing.
+        if len(rows) > 1 or (rows and lower_score_win(rows[0][4], rows[0][3])):
             rows = [r for r in rows if detail_matches(r)]
         if len(rows) == 1:
             games[key] = rows[0]
     return games, len(candidates)
+
+
+def lower_score_win(players, winner):
+    return players[winner][2] < players[1-winner][2]
 
 
 def label(size):
@@ -101,6 +107,8 @@ def label(size):
 def add_draw(event, key, size, winner, players, ids, high):
     event["draw"].append(dict(match=key, index=len(event["matches"]), number=None,
                               winner=winner, entrants=ids, high=high, kbf=True))
+    if lower_score_win(players, winner):
+        event["draw"][-1]["scoreSheetVerified"] = True
     event["matches"].append(["토너먼트", label(size), "", None, players])
 
 
@@ -121,11 +129,14 @@ def team_results(event, mx, games):
             if (game[2] != size or game[3] != int(win[1])-1 or
                     [name(p) for p, _, _ in sides] != [p[0] for p in game[4]]):
                 continue
-            teams = [clean(c) for _, c, _ in sides]
+            # In a doubles rubber the team name may occupy the player field.
+            teams = [name(p) if clean(c) == "-" else clean(c) for p, c, _ in sides]
             if not all(teams) or teams[0] == teams[1]:
                 continue
             number = int(num[1])
-            tie = ties[(number-1)//3]
+            # Goseong used odd numbers only after R64. Within a knockout
+            # round the same two teams must play exactly three rubbers.
+            tie = ties[tuple(sorted(teams))]
             entry = (teams, game)
             tie[number] = entry if tie.get(number, entry) == entry else None
         for tie in ties.values():
@@ -200,6 +211,8 @@ def collect(tour, mx, part, url, candidates=None):
         if old["start"] != event["start"] or keys(old) - keys(event):
             print("Keeping previously verified results", mx)
             return
+        if old.get("soopReviewedThrough"):
+            event["soopReviewedThrough"] = old["soopReviewedThrough"]
     if event["total"] > len(event["matches"]):
         event["note"] = "양측 0점 또는 기록 미확인 경기 제외"
     attach_replays(event)

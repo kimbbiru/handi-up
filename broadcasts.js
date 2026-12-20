@@ -576,6 +576,10 @@ const tournamentFeed = (() => {
         if(row.date && Date.parse(row.date)<Date.parse(event.start)-86400000)continue;
         if(event.org==="KBF"){
           if(event.id.startsWith("kbf:club:")){
+            // During a backfill, some full-table videos and later re-uploads
+            // carry the last pair's names. Reviewed links were handled above.
+            if(row.id.startsWith("soop:") && event.soopReviewedThrough &&
+               row.date && row.date<=event.soopReviewedThrough)continue;
             if(!/생활체육|동호인|동호회/.test(row.title) || /단체전/.test(row.title)!==(event.division==="TEAM"))continue;
             // "캐롬 A,B,C조" names a section, "남자 개인전 A조" is the actual draw.
             const group=row.title.match(/개인전\s*([A-Z])\s*조/);
@@ -994,11 +998,12 @@ const tournamentFeed = (() => {
     selectDivision();
   }
 
-  async function openResults(name) {
+  const clubDirectory = "KBF 생활체육 결과";
+  async function openResults(name, clubOnly=false) {
     const dialog = element("dialog","resultDialog");
     dialog.setAttribute("aria-labelledby","resultTitle");
     const header = element("div","resultHeader");
-    const title = element("h2","",name);
+    const title = element("h2","",clubOnly ? name.split(" · ").slice(2).join(" · ") : name);
     title.id = "resultTitle";
     const close = button("닫기","chip",()=>dialog.close());
     header.append(title,close);
@@ -1009,6 +1014,19 @@ const tournamentFeed = (() => {
     document.body.append(dialog);
     dialog.showModal();
     try {
+      if (name===clubDirectory) {
+        const manifest = await resultFile("index");
+        const names=Object.keys(manifest).filter(k=>k.startsWith("KBF 생활체육 · ")).sort().reverse();
+        const list=element("div","chips");
+        for(const key of names) {
+          list.append(button(key.slice("KBF 생활체육 · ".length),"chip",()=>{
+            dialog.close();
+            openResults(key,true);
+          }));
+        }
+        content.replaceChildren(names.length ? list : element("p","subtle","아직 등록된 생활체육 결과가 없습니다."));
+        return;
+      }
       if (!resultIndex) {
         const manifest = await resultFile("index");
         const index = new Map();
@@ -1032,7 +1050,7 @@ const tournamentFeed = (() => {
     } catch {
       resultIndex = null;
       content.replaceChildren(element("p","subtle","경기 기록을 불러오지 못했습니다."),
-        button("다시 시도","chip",()=>{dialog.close();openResults(name);}));
+        button("다시 시도","chip",()=>{dialog.close();openResults(name,clubOnly);}));
     }
   }
 
@@ -1302,6 +1320,11 @@ const tournamentFeed = (() => {
       $("broadcastFilters").replaceChildren(...formats.map((label,i)=>button(label,"chip",()=>{
         league=i ? label : "";filters();draw();
       },i ? league===label : !league)));
+      if (mode!=="live") {
+        const clubs=button(clubDirectory,"chip",()=>openResults(clubDirectory));
+        clubs.setAttribute("aria-haspopup","dialog");
+        $("broadcastFilters").append(clubs);
+      }
     }
     filters();draw();refresh();
   }

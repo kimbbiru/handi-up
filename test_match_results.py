@@ -69,7 +69,11 @@ class MatchResultsTest(unittest.TestCase):
                 self.assertEqual(len(row["high"]), 2)
                 match = event["matches"][row["index"]]
                 scores = match[3] or [p[2] for p in match[4]]
-                if row["winner"] is not None:
+                if row.get("scoreSheetVerified"):
+                    self.assertTrue(event["id"].startswith("kbf:club:") and row["kbf"])
+                    self.assertIn(row["winner"], (0, 1))
+                    self.assertLess(scores[row["winner"]], max(scores))
+                elif row["winner"] is not None:
                     self.assertEqual(scores[row["winner"]], max(scores))
                 if match[3]:
                     self.assertEqual(row["match"],match[5]["match"])

@@ -247,6 +247,10 @@ def manifest():
         event = read_json(file)
         for name in event["aliases"]:
             index.setdefault(name, []).append(file.stem)
+        # Provide an entry point even when the competition has no replay cards.
+        if event["id"].startswith("kbf:club:"):
+            title = event["title"].split(" · 생활체육 ", 1)[0]
+            index.setdefault(f'KBF 생활체육 · {event["start"]} · {title}', []).append(file.stem)
         for match in event["matches"]:
             if len(match) < 6 or not match[5]["pair"]:
                 continue

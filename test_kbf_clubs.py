@@ -8,6 +8,33 @@ import match_results as mr
 
 
 class ClubTest(unittest.TestCase):
+    def test_club_archive(self):
+        index = mr.read_json(mr.ROOT / "index.json")
+        directory = {k: v for k, v in index.items() if k.startswith("KBF 생활체육 · ")}
+        self.assertGreaterEqual(len(directory), 9)
+        for title, files in directory.items():
+            for key in files:
+                e = mr.read_json(mr.ROOT / (key + ".json"))
+                self.assertIn(e["start"], title)
+                self.assertEqual(e["title"].split(" · 생활체육 ")[0], title.split(" · ", 2)[2])
+                if not e.get("soopReviewedThrough"):
+                    continue
+                refs = e.pop("reviewedReplays", {})
+                clubs.attach_replays(e)
+                self.assertEqual(refs, e.get("reviewedReplays", {}))
+                if "rubbers" in e:
+                    self.assertTrue(all(str(i) in e["rubbers"] for i, _ in refs.values()))
+                    self.assertEqual(len(e["draw"]), 63)
+
+    def test_goseong_final_and_handicap(self):
+        e = mr.read_json(mr.ROOT / "kbf_club_6199.json")
+        final = e["draw"][0]
+        self.assertEqual(e["matches"][final["index"]][1], "결승")
+        self.assertEqual([e["matches"][int(i)][2] for i, r in e["rubbers"].items()
+                          if r["tie"] == final["match"]], ["경기 277", "경기 279", "경기 281"])
+        self.assertEqual(final["entrants"][final["winner"]], "B3 billiardsA")
+        self.assertTrue(clubs.lower_score_win([["A", 17, 19], ["B", 17, 14]], 1))
+
     def test_club_replays_follow_official_game_ids(self):
         refs = set()
         for mx in (6287,6288,6289,6291,6292,6293,6295,6296,6310):
