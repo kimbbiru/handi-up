@@ -169,7 +169,7 @@ def attach_replays(event):
         event["reviewedReplays"] = links
 
 
-def collect(tour, mx, part, url):
+def collect(tour, mx, part, url, candidates=None):
     games, total = parse(fetch("resultAjax", mstIdx=mx, teamFg=""))
     team = "단체" in part
     division = "TEAM" if team else "WOMEN" if "여자" in part else "MEN" if "남자" in part else "OPEN"
@@ -192,6 +192,7 @@ def collect(tour, mx, part, url):
     if not event["matches"]:
         return
     path = mr.ROOT / (mr.file_id(event) + ".json")
+    old = {}
     if path.exists():
         old = mr.read_json(path)
         def keys(e):
@@ -202,6 +203,9 @@ def collect(tour, mx, part, url):
     if event["total"] > len(event["matches"]):
         event["note"] = "양측 0점 또는 기록 미확인 경기 제외"
     attach_replays(event)
+    if candidates or old.get("clubReplays"):
+        import club_replays
+        club_replays.attach(event, old, candidates or {})
     mr.save(path, event)
     print(title, len(event["matches"]), "/", event["total"])
 
@@ -219,9 +223,15 @@ def refresh(calendar, now, late=False):
             continue
         seen.add(source[1])
         try:
+            candidates = None
             for mx, part, url in divisions(source[1]):
+                # Only the regular catch-up job searches for late recordings.
+                # Share one pass across all divisions, never the 15-minute loop.
+                if late and candidates is None:
+                    import club_replays
+                    candidates = club_replays.discover(tour, now)
                 try:
-                    collect(tour, mx, part, url)
+                    collect(tour, mx, part, url, candidates)
                 except (OSError, ValueError) as error:
                     print(f"::warning::KBF {mx} kept prior results: {error}")
         except (OSError, ValueError) as error:

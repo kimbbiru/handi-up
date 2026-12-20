@@ -907,7 +907,9 @@ const tournamentFeed = (() => {
         backfill=cached.backfill;
         archive=cached.archive;
         recent=cached.recent;
-        linked=matchReplays(events,replayRows(archive,recent));
+        const rows=replayRows(archive,recent);
+        const late=events.flatMap(e=>e.clubReplays||[]);
+        linked=matchReplays(events,late.length ? [...rows,...late] : rows);
       }
       return linked;
     }
