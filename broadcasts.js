@@ -309,7 +309,7 @@ const tournamentFeed = (() => {
       const videos=replays?.get(match);
       if(videos?.length){
         const cell=body.insertRow().insertCell();
-        cell.colSpan=4;
+        cell.colSpan=team ? 2 : 4;
         cell.className="resultVideoCell";
         cell.append(resultVideos(videos));
       }
@@ -497,14 +497,19 @@ const tournamentFeed = (() => {
       const hasQ=event.matches.some(m=>m[0]==="리그" && m[1]==="Q");
       for(const [index,match] of event.matches.entries()){
         const [phase,label]=match;
-        if(phase!=="리그" && phase!=="토너먼트")continue;
+        const rubber=phase==="세부 경기" && event.rubbers?.[index];
+        if(phase!=="리그" && phase!=="토너먼트" && !rubber)continue;
+        // A recording headed by team names can be a single doubles rubber.
+        // Aggregate links only from the individual games listed on the team sheet.
+        if(event.rubbers && !rubber)continue;
         const ids=entrants.get(index)||event.leagueEntrants?.[index]||[];
         const names=match[4].map((player,i)=>{
           const aliases=event.playerNames?.[ids[i]]||[];
-          return [player[0],...aliases].flatMap(name=>replayNames(name,event.org));
+          const name=rubber ? player[0].split(" · ")[0] : player[0];
+          return [name,...aliases].flatMap(name=>replayNames(name,event.org));
         });
         const ranks=[];
-        if(phase==="토너먼트"){
+        if(phase==="토너먼트" || rubber){
           const size=({"결승":2,"준결승":4})[label]||parseInt(label,10);
           ranks.push(10000-size);
         } else if(/^(?:P{0,3}Q)$/.test(label)){
@@ -572,7 +577,8 @@ const tournamentFeed = (() => {
         if(event.org==="KBF"){
           if(event.id.startsWith("kbf:club:")){
             if(!/생활체육|동호인|동호회/.test(row.title) || /단체전/.test(row.title)!==(event.division==="TEAM"))continue;
-            const group=row.title.match(/\b([A-Z])조/);
+            // "캐롬 A,B,C조" names a section, "남자 개인전 A조" is the actual draw.
+            const group=row.title.match(/개인전\s*([A-Z])\s*조/);
             if(group && !event.title.endsWith(group[1]+"조"))continue;
           }else if(/생활체육|동호인|동호회/.test(row.title) && !/생활체육|동호인|동호회/.test(event.title))continue;
           if(/복식/.test(row.title) && !/복식/.test(event.title))continue;
@@ -603,6 +609,21 @@ const tournamentFeed = (() => {
       recordings.sort((a,b)=>order.indexOf(a.kind)-order.indexOf(b.kind) || a.set-b.set ||
         (b.row.seconds||0)-(a.row.seconds||0));
     }
+    for(const event of events){
+      if(!event.rubbers)continue;
+      const ties=new Map(event.draw.map(g=>[g.match,event.matches[g.index]]));
+      for(const [i,r] of Object.entries(event.rubbers)){
+        const tie=ties.get(r.tie), game=event.matches[i];
+        const videos=matches.get(game);
+        if(!tie || !videos?.length)continue;
+        if(!matches.has(tie))matches.set(tie,[]);
+        const players=game[4].map(p=>p[0].split(" · ")[0]).join(" vs ");
+        for(const video of videos){
+          video.players=players;
+          matches.get(tie).push({...video,rubber:game[2]});
+        }
+      }
+    }
     return matches;
   }
 
@@ -613,7 +634,7 @@ const tournamentFeed = (() => {
     link.rel="noopener noreferrer";
     const offset=replay.estimated ? " · 경기 기록과 송출 시각으로 추정한 시작점입니다. 실제 시작과 차이가 있을 수 있습니다." :
       replay.start ? " · 전체 영상 "+duration(replay.start)+"부터" : "";
-    link.title=replay.row.title+offset;
+    link.title=(replay.players ? replay.players+" · "+replay.row.event : replay.row.title)+offset;
     link.setAttribute("aria-label",label+" · "+link.title+" (새 탭)");
     return link;
   }
@@ -625,7 +646,8 @@ const tournamentFeed = (() => {
       const label=replay.start ? source+(replay.estimated?" 약 ":" ")+duration(replay.start)+"부터" :
         replay.set ? replay.set+"세트" : replay.clipSet ?
         replay.clipSet+"세트 하이라이트" : source+" "+replay.kind;
-      links.append(replayLink(replay,(links.childElementCount?"":"▶ ")+label));
+      const prefix=replay.rubber ? replay.rubber+" · " : "";
+      links.append(replayLink(replay,(links.childElementCount?"":"▶ ")+prefix+label));
     }
     return links;
   }
@@ -720,7 +742,8 @@ const tournamentFeed = (() => {
       });
       const heading=element("div","drawTitle");
       heading.append(back,element("strong","",describe(game)));
-      pane.append(heading,replayPanel(replays.get(game.match)||[]));
+      pane.append(heading);
+      if(!event.rubbers)pane.append(replayPanel(replays.get(game.match)||[]));
       if(game.match[5]) pane.append(setCard(event,game.match));
       else {
         const table=resultTable([game.match],"경기 기록",null,null,!!event.rubbers);
@@ -775,7 +798,7 @@ const tournamentFeed = (() => {
       });
       if(!direct)return node;
       const tile=element("div","drawTile");
-      tile.append(node,replayLink(primary,"▶ 영상"));
+      tile.append(node,replayLink(primary,primary.rubber?"▶ "+primary.rubber:"▶ 영상"));
       return tile;
     }
 
@@ -878,9 +901,10 @@ const tournamentFeed = (() => {
     container.append(controls,scroll);
 
     const dialog=container.closest("dialog");
-    let linked, archive, recent;
+    let linked, archive, recent, backfill;
     function recordings(){
-      if(!linked || archive!==cached.archive || recent!==cached.recent){
+      if(!linked || archive!==cached.archive || recent!==cached.recent || backfill!==cached.backfill){
+        backfill=cached.backfill;
         archive=cached.archive;
         recent=cached.recent;
         linked=matchReplays(events,replayRows(archive,recent));

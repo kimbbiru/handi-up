@@ -8,6 +8,29 @@ import match_results as mr
 
 
 class ClubTest(unittest.TestCase):
+    def test_club_replays_follow_official_game_ids(self):
+        refs = set()
+        for mx in (6287,6288,6289,6291,6292,6293,6295,6296,6310):
+            event = mr.read_json(mr.ROOT / f"kbf_club_{mx}.json")
+            expected = event.pop("reviewedReplays")
+            clubs.attach_replays(event)
+            self.assertEqual(event["reviewedReplays"], expected)
+            for ref, (i, title) in expected.items():
+                self.assertNotIn(ref, refs)
+                self.assertIn("생활체육", title)
+                refs.add(ref)
+                if mx == 6310:
+                    self.assertIn(str(i), event["rubbers"])
+                    self.assertTrue(event["rubbers"][str(i)]["tie"])
+            # The same position may now hold a different match.
+            event.pop("reviewedReplays")
+            i = next(iter(expected.values()))[0]
+            event["matches"][i][4][0][0] = "changed"
+            clubs.attach_replays(event)
+            self.assertFalse(any(idx == i for idx, _ in event.get("reviewedReplays", {}).values()))
+        self.assertGreaterEqual(len(refs),189)
+        self.assertEqual(sum(ref.startswith("soop:215822299@") for ref in refs),5)
+
     def test_window(self):
         tour = {"start":"2026-12-16", "end":"2026-12-20"}
         for org in ["KBF", "PBA", "LPBA", "UMB"]:

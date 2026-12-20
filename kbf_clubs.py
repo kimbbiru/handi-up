@@ -154,6 +154,21 @@ def team_results(event, mx, games):
     event["total"] += len(event["draw"])
 
 
+def attach_replays(event):
+    # The list can be reordered on refresh. Bind each review to the KBF game
+    # number and verify the round and both names before writing the new index.
+    reviews = mr.reviewed_replays().get(event["id"], {})
+    links = {}
+    for game in event["draw"]:
+        i = game["index"]
+        mr.attach_review(links, reviews.get(game["match"]), i, event["matches"][i])
+    for index, game in event.get("rubbers", {}).items():
+        i = int(index)
+        mr.attach_review(links, reviews.get(game["match"]), i, event["matches"][i])
+    if links:
+        event["reviewedReplays"] = links
+
+
 def collect(tour, mx, part, url):
     games, total = parse(fetch("resultAjax", mstIdx=mx, teamFg=""))
     team = "단체" in part
@@ -186,6 +201,7 @@ def collect(tour, mx, part, url):
             return
     if event["total"] > len(event["matches"]):
         event["note"] = "양측 0점 또는 기록 미확인 경기 제외"
+    attach_replays(event)
     mr.save(path, event)
     print(title, len(event["matches"]), "/", event["total"])
 

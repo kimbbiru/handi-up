@@ -151,7 +151,7 @@ class MatchResultsTest(unittest.TestCase):
         for reviews in mr.reviewed_replays().values():
             for stage, players, videos in reviews.values():
                 self.assertEqual(len(players), 2)
-                self.assertIn(stage[0], ("토너먼트", "리그"))
+                self.assertIn(stage[0], ("토너먼트", "리그", "세부 경기"))
                 for video, title in videos:
                     self.assertRegex(video, r"^(?:yt:[\w-]{11}(?:@(?:[1-9]\d*|~[1-9]\d*\+\d{10}))?|soop:\d+(?:@[1-9]\d*)?)$")
                     key = re.sub(r"@~(\d+)\+\d+$", r"@\1", video)
