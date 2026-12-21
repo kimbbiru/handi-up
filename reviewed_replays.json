@@ -948,7 +948,8 @@
     "346821c206237c5767237305": [["리그","PPQ","M"],["PINARD Patrice","양승모"],[["soop:198228105","[AKR2026_PPQ] P. PINARD vs S. M. YANG"]]],
     "af96041bc3a46d4234a5deea": [["리그","PPQ","M"],["JETTEN Karina","양승모"],[["soop:198187953","[AKR2026_PPQ] K. JETTEN vs S.M. YANG"]]],
     "de4e388e3ceb74f6fde09014": [["리그","PPPQ","O"],["양승모","URHAN Gokhan"],[["soop:198139717","[AKR2026_PPPQ] S.M. YANG. vs G. URHAN"]]],
-    "0e696acc0b113bcc0a80ae93": [["리그","PPQ","F"],["KORKMAZ Fatih","권미르"],[["soop:198220465","[AKR2026_PPQ] F. KORKMAZ vs M. R. KIM"]]]
+    "0e696acc0b113bcc0a80ae93": [["리그","PPQ","F"],["KORKMAZ Fatih","권미르"],[["soop:198220465","[AKR2026_PPQ] F. KORKMAZ vs M. R. KIM"]]],
+    "ff94944d074dc55d2d45f0d3": [["리그","PQ","H"],["YAVUZ Tarik","KRISTIANSEN Daniel"],[["soop:198287671@980","[AKR2026_PQ] T. YAVUZ vs T. BOUERDICK"]]]
   },
   "1e348d53891d10c07042da4d": {
     "06a1fb254033b27a7a1abff5": [["토너먼트","16강",""],["ZANETTI Marco","POLYCHRONOPOULOS Nikos"],[["soop:196539129","[HCMC2026_L16] M. ZANETTI vs N. POLY."]]],
@@ -7251,7 +7252,8 @@
     "7580e31234ec82a436063c42": [["리그","PPPQ","C"],["EIJI Ihara","은호표"],[["soop:102402054","[PPPQ] HO CHI MINH CITY World Cup 3-Cushion T4 EIJI Ihara vs PYO Eun Ho"]]],
     "774c379d3c07cfb17a73cb6b": [["리그","PPPQ","B"],["김회승","DOGANOGLU Adem"],[["soop:102401489","[PPPQ] HO CHI MINH CITY World Cup 3-Cushion T3 KIM Hoe Seung vs Adem DOGANOGLU"]]],
     "09fc067ccbb739149fe8d5ea": [["토너먼트","16강",""],["차명종","TRAN Quyet Chien"],[["soop:102621600","[L16] HO CHI MINH CITY World Cup 3-Cushion T5 CHA Myeong Jong vs TRAN Duc Minh"]]],
-    "47ba2e5df196b4c5fffacb16": [["리그","조별 리그","H"],["KARAKURT Omer","BURY Jeremy"],[["soop:102576969","[L32] HO CHI MINH CITY World Cup 3-Cushion T7 Omer KARAKURT vs Omer KARAKURT"]]]
+    "47ba2e5df196b4c5fffacb16": [["리그","조별 리그","H"],["KARAKURT Omer","BURY Jeremy"],[["soop:102576969","[L32] HO CHI MINH CITY World Cup 3-Cushion T7 Omer KARAKURT vs Omer KARAKURT"]]],
+    "1a5f8643ba068d24a7dd77b1": [["리그","PPPQ","A"],["김갑세","KIYOTA Atsushi"],[["soop:102397244@980","[PPPQ] HO CHI MINH CITY World Cup 3-Cushion T1 KIM Kap Se vs CHOI Oanho"]]]
   },
   "pba:tour:143": {
     "pba:match:74914": [["토너먼트","결승",""],["다비드 마르티네스","조재호"],[["soop:99442194","[3월 11일] SK렌터카 PBA 월드 챔피언십 2023 결승 다비드 마르티네스 vs 조재호 경기 다시보기"]]],

@@ -546,7 +546,9 @@ const tournamentFeed = (() => {
           }
           if(!matches.has(entry.match))matches.set(entry.match,[]);
           const url=soop ? canonical+"?change_second="+start : canonical+"&t="+start+"s";
-          matches.get(entry.match).push({row,url,start,estimated:!!entry.gameTime,kind:"경기 시작",set:0});
+          // A SOOP recording can retain the previous table pairing in its title.
+          const players=soop ? entry.match[4].map(p=>p[0]).join(" vs ") : "";
+          matches.get(entry.match).push({row,url,start,players,estimated:!!entry.gameTime,kind:"경기 시작",set:0});
         }
         // Some long streams also have a separate match identified by the title.
         if(!reviewed.has(row.id) && ![...chapters.get(row.id).values()].some(v=>v?.gameTime))continue;
