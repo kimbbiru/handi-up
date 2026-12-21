@@ -1404,7 +1404,8 @@
     "bdf8a399d9f79917b470b3ba": [["리그","조별 리그","D"],["CEULEMANS Peter","최완영"],[["soop:192377329","[BOWC2026_L32] P. CEULEMANS vs W.Y. CHOI"]]],
     "7867777221baf88bc1f1a195": [["리그","Q","G"],["POLYCHRONOPOULOS Nikos","UYMAZ Birol"],[["soop:192299773","[BOWC2026_Q] N. POLYCHRO. vs B. UYMAZ"]]],
     "3c8f4117c29c8bd1d17b4c20": [["리그","PQ","F"],["DEVOGELAERE Mikael","PEKER Muharrem"],[["soop:192204039","[BOWC2026_PQ] M. DEVOGELA. vs M. PEKER"]]],
-    "f5cd0a258f2be73eee3c051b": [["리그","PQ","J"],["KOSTISTANSKY Gerhard","GONZALEZ Pedro"],[["soop:192207897","[BOWC2026_PQ] G. KOSTISTNAS. vs P. GONZALEZ"]]]
+    "f5cd0a258f2be73eee3c051b": [["리그","PQ","J"],["KOSTISTANSKY Gerhard","GONZALEZ Pedro"],[["soop:192207897","[BOWC2026_PQ] G. KOSTISTNAS. vs P. GONZALEZ"]]],
+    "074f8ab7d0e3ee6e2ff2729a": [["리그","조별 리그","E"],["TASDEMIR Tayfun","BURY Jeremy"],[["soop:192396321@1800","[BOWC2026_L32] T. TASDEMIR vs A. PIZA"]]]
   },
   "kbf:event:5811": {
     "kbf:match:5811:114049:412891773341050": [["리그","조별 리그",""],["김아리","손선미"],[["soop:189475201","김아리 vs 손선미 [캐롬_제14회 국토정중앙배 2026 전국당구대회_오디오X]"]]],
@@ -4557,7 +4558,8 @@
     "f6169a181a1a8642f485ada6": [["리그","조별 리그","G"],["SIDHOM Sameh","KARAKURT Berkay"],[["soop:104107618","[L32] PORTO World Cup 3-Cushion T5 Sameh SIDHOM vs Berkay KARAKURT"]]],
     "1ebac80ae559eb947425bd28": [["토너먼트","8강",""],["HORN Martin","THAI Hong Chiem"],[["soop:105854840@3310","[L8] PORTO World Cup 3-Cushion T1 Martin HORN vs THAI Hong Chiem_7"]]],
     "467c8c4e97224d0ffdd1d540": [["토너먼트","8강",""],["김준태","SIDHOM Sameh"],[["soop:105854841@1480","[L8] PORTO World Cup 3-Cushion T1 KIM Jun Tae vs Sameh SIDHOM_6"]]],
-    "b29bc51d5904b21ec7814057": [["리그","PPPQ","E"],["REFASSI Badreddine","SANTOS OLIVEIRA Manuel"],[["soop:103938408@1840","[PPPQ] PORTO World Cup 3-Cushion T5 Badreddine REFASSI vs Joaquim TORRES"]]]
+    "b29bc51d5904b21ec7814057": [["리그","PPPQ","E"],["REFASSI Badreddine","SANTOS OLIVEIRA Manuel"],[["soop:103938408@1840","[PPPQ] PORTO World Cup 3-Cushion T5 Badreddine REFASSI vs Joaquim TORRES"]]],
+    "b696d1f14860df00e43ccee3": [["토너먼트","16강",""],["TRAN Thanh Luc","ZANETTI Marco"],[["soop:104155198@51501","[L16] PORTO World Cup 3-Cushion T1 TRAN Thanh Luc vs Marco ZANETTI"]]]
   },
   "pba:tour:253": {
     "pba:match:95294": [["리그","32강 조별 리그",""],["무라트 나지 초클루","김현우1"],[["yt:zywlTRzB5hc","#초클루 vs #김현우 32강 3세트[하나카드 하나캐피탈 #PBA 월드챔피언십 2026]"],["yt:RqNdMxFIPr8","#초클루 vs #김현우 32강 1세트[하나카드 하나캐피탈 #PBA 월드챔피언십 2026]"],["yt:kcCfwNyEA6c","#초클루 vs #김현우 32강 5세트[하나카드 하나캐피탈 PBA 월드챔피언십 2026]"],["yt:CzpPxh-0cu8","#초클루 vs #김현우 32강 4세트[하나카드 하나캐피탈 #PBA 월드챔피언십 2026]"],["yt:7RjAAM-mB88","#초클루 vs #김현우 32강 2세트[하나카드 하나캐피탈 #PBA 월드챔피언십 2026]"]]],
@@ -7253,7 +7255,8 @@
     "774c379d3c07cfb17a73cb6b": [["리그","PPPQ","B"],["김회승","DOGANOGLU Adem"],[["soop:102401489","[PPPQ] HO CHI MINH CITY World Cup 3-Cushion T3 KIM Hoe Seung vs Adem DOGANOGLU"]]],
     "09fc067ccbb739149fe8d5ea": [["토너먼트","16강",""],["차명종","TRAN Quyet Chien"],[["soop:102621600","[L16] HO CHI MINH CITY World Cup 3-Cushion T5 CHA Myeong Jong vs TRAN Duc Minh"]]],
     "47ba2e5df196b4c5fffacb16": [["리그","조별 리그","H"],["KARAKURT Omer","BURY Jeremy"],[["soop:102576969","[L32] HO CHI MINH CITY World Cup 3-Cushion T7 Omer KARAKURT vs Omer KARAKURT"]]],
-    "1a5f8643ba068d24a7dd77b1": [["리그","PPPQ","A"],["김갑세","KIYOTA Atsushi"],[["soop:102397244@980","[PPPQ] HO CHI MINH CITY World Cup 3-Cushion T1 KIM Kap Se vs CHOI Oanho"]]]
+    "1a5f8643ba068d24a7dd77b1": [["리그","PPPQ","A"],["김갑세","KIYOTA Atsushi"],[["soop:102397244@980","[PPPQ] HO CHI MINH CITY World Cup 3-Cushion T1 KIM Kap Se vs CHOI Oanho"]]],
+    "bbe1a29890dffdeaad006e16": [["리그","PPPQ","E"],["DUSON Thierry","TRAN Duc Minh"],[["soop:102406414@990","[PPPQ] HO CHI MINH CITY World Cup 3-Cushion T7 Jetty BEERSMA vs TRAN Duc Minh"]]]
   },
   "pba:tour:143": {
     "pba:match:74914": [["토너먼트","결승",""],["다비드 마르티네스","조재호"],[["soop:99442194","[3월 11일] SK렌터카 PBA 월드 챔피언십 2023 결승 다비드 마르티네스 vs 조재호 경기 다시보기"]]],
