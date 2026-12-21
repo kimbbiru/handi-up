@@ -150,6 +150,16 @@ class MatchResultsTest(unittest.TestCase):
         mr.attach_review(links, review, 0, result, "2025-10-14T13:32:51.720000+09:00")
         self.assertIn(video, links)
 
+    def test_trimmed_replay_still_requires_original_game_clock(self):
+        match = ["토너먼트", "512강", "", None, [["A"], ["B"]]]
+        key = "yt:63LIfBH7jME@~3540+8598+1722657896"
+        review = [match[:3], ["A", "B"], [[key, "T3"]]]
+        links = {}
+        mr.attach_review(links, review, 0, match, "2024-08-03T13:00:00+09:00")
+        self.assertFalse(links)
+        mr.attach_review(links, review, 0, match, "2024-08-03T13:04:56+09:00")
+        self.assertIn(key, links)
+
     def test_reviewed_video_ids_are_unique(self):
         seen = set()
         for reviews in mr.reviewed_replays().values():
@@ -157,8 +167,8 @@ class MatchResultsTest(unittest.TestCase):
                 self.assertEqual(len(players), 2)
                 self.assertIn(stage[0], ("토너먼트", "리그", "세부 경기"))
                 for video, title in videos:
-                    self.assertRegex(video, r"^(?:yt:[\w-]{11}(?:@(?:[1-9]\d*|~[1-9]\d*\+\d{10}))?|soop:\d+(?:@[1-9]\d*)?)$")
-                    key = re.sub(r"@~(\d+)\+\d+$", r"@\1", video)
+                    self.assertRegex(video, r"^(?:yt:[\w-]{11}(?:@(?:[1-9]\d*|~[1-9]\d*\+(?:[1-9]\d*\+)?\d{10}))?|soop:\d+(?:@[1-9]\d*)?)$")
+                    key = re.sub(r"@~(\d+)\+(?:\d+\+)?\d+$", r"@\1", video)
                     self.assertNotIn(key, seen)
                     self.assertTrue(title.strip())
                     seen.add(key)

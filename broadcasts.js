@@ -479,14 +479,15 @@ const tournamentFeed = (() => {
     const chapters=new Map();
     for(const event of events){
       for(const [video,[i,title]] of Object.entries(event.reviewedReplays||{})){
-        // @ marks a published chapter. @~ uses the official game clock and stream start.
-        const chapter=video.match(/^(yt:[\w-]{11})@(?:(\d+)|~(\d+)\+(\d{10}))$/) ||
+        // @ is a chapter. @~ records an estimated start from the official game clock.
+        // Only manually checked recordings can specify missing seconds before a segment.
+        const chapter=video.match(/^(yt:[\w-]{11})@(?:(\d+)|~(\d+)\+(?:([1-9]\d*)\+)?(\d{10}))$/) ||
           video.match(/^(soop:\d+)@([1-9]\d*)$/);
         if(chapter){
           const id=chapter[1];
           if(!chapters.has(id))chapters.set(id,new Map());
           const times=chapters.get(id), start=Number(chapter[2]||chapter[3]);
-          times.set(start,times.has(start)?null:{match:event.matches[i],title,gameTime:Number(chapter[4]||0)});
+          times.set(start,times.has(start)?null:{match:event.matches[i],title,gameTime:Number(chapter[5]||0),missing:Number(chapter[4]||0)});
           continue;
         }
         reviewed.set(video,reviewed.has(video)?null:{match:event.matches[i],title});
@@ -542,7 +543,10 @@ const tournamentFeed = (() => {
           if(!entry?.match || entry.title!==row.title || !(start>0 && start<row.seconds))continue;
           if(entry.gameTime){
             const game=entry.gameTime*1000, stream=Date.parse(row.airedAt);
-            if(!(Math.abs(game-stream-start*1000)<1500 && game<Date.parse(row.endedAt)))continue;
+            const end=Date.parse(row.endedAt);
+            // Never infer a cut from duration alone. Reject an edited or replaced recording.
+            if(entry.missing && !(Math.abs(end-stream-(Number(row.seconds)+entry.missing)*1000)<1500))continue;
+            if(!(Math.abs(game-stream-(start+entry.missing)*1000)<1500 && game<end))continue;
           }
           if(!matches.has(entry.match))matches.set(entry.match,[]);
           const url=soop ? canonical+"?change_second="+start : canonical+"&t="+start+"s";
