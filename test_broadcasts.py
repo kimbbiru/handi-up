@@ -4,6 +4,49 @@ import broadcasts as b
 
 
 class BroadcastTest(unittest.TestCase):
+    def test_keyless_live_survives_outage_and_requires_table_evidence(self):
+        cid, owner = next(iter(b.CHANNELS.values()))
+        vid = "a"*11
+        clip = b.youtube_row(vid, "[PBA 챔피언십 2026] 32강 가 vs 나", owner, "2026-12-21")
+        clip["publishedAt"] = b.now()
+        table = dict(channelNumber=4, liveYN="Y", liveUrl=clip["url"], player1="가", player2="나")
+        def run(prior, tables):
+            source = b.json.dumps({"result":"success", "channel": tables})
+            with patch.object(b, "read", return_value=source):
+                return b.keyless_live(prior)
+        with patch.object(b,"CHANNELS",{"example":(cid,owner)}), patch.object(b,"soop_live",return_value=[]), \
+             patch.object(b,"recent_channel_matches",return_value=[clip,clip]) as read, \
+             patch.object(b,"with_checkpoint", side_effect=AssertionError("Data API used")):
+            start = run({}, [])
+            self.assertFalse(start["items"])
+            self.assertEqual(len(start["candidates"]), 1)
+            live = run(start, [table])
+            self.assertFalse(live["candidates"])
+            self.assertEqual([r["id"] for r in live["items"]],[clip["id"]])
+            with patch.object(b, "read", side_effect=OSError):
+                failed = b.keyless_live(live)
+            self.assertEqual(failed["tableLastSuccess"], live["tableLastSuccess"])
+            self.assertIn("빌리보드", failed["errors"])
+            self.assertFalse(failed["billiboard"]["stopped"])
+            self.assertFalse(run(failed, [])["billiboard"]["stopped"])
+            ended = run(failed, [{**table, "liveYN":"N"}])
+            self.assertIn(clip["id"], ended["billiboard"]["stopped"])
+            self.assertFalse(ended["items"])
+            read.assert_called_once()
+
+    def test_recent_looks_up_only_replay_candidates(self):
+        import broadcast_feed as feed
+        ended, other, active = ["yt:"+v*11 for v in "abc"]
+        live = {"checked": b.now(), "candidates":[{"id":other},{"id":active}],
+                "billiboard":{"tables":{"4":active},"retired":{ended:1}}}
+        with patch.object(b, "match_ids", side_effect=AssertionError("No search")), \
+             patch.dict(b.os.environ, {"YOUTUBE_API_KEY":"unit-test"}), \
+             patch.object(b, "with_checkpoint") as factory, patch.object(feed, "previous", return_value={}), patch.object(feed, "publish_recent") as publish:
+            factory.return_value.return_value = {"items":[]}
+            feed.refresh_replays(live, None)
+            self.assertEqual(factory.return_value.call_args.kwargs["id"], ended[3:]+","+other[3:])
+            self.assertIsNone(publish.call_args.args[0][active])
+
     def test_billiboard_replaces_finished_tables_without_channel_feed_or_key(self):
         event = "2026 하림 The미식 장인라면 PBA·LPBA 챔피언십"
         def table(n, vid, flag):

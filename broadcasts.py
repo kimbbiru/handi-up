@@ -70,6 +70,7 @@ def apply_billiboard(data, previous):
     previous_rows = {row["id"]: row for row in previous.get("items", []) if row.get("table")}
     ended = set(data["youtubeState"].get("endedStreams", []))
     tables = {}
+    stopped = {}
     roster_ids = set(prior.get("tables", {}).values())
     for table in listing["channel"]:
         if not isinstance(table, dict):
@@ -79,9 +80,12 @@ def apply_billiboard(data, previous):
             continue
         vid = match[1]
         key = "yt:" + vid
-        roster_ids.add(key)
+        if key in rows or key in metadata and table.get("liveYN") == "N":
+            roster_ids.add(key)
         number = str(table.get("channelNumber", ""))
         players = [(table.get(field) or "").strip() for field in ("player1", "player2")]
+        if table.get("liveYN") == "N" and key in prior.get("tables", {}).values():
+            stopped[key] = data["checked"]
         if table.get("liveYN") != "Y" or not number.isdecimal() or not all(players) or vid in ended:
             continue
         row = metadata.get(key) or previous_rows.get(key)
@@ -114,7 +118,10 @@ def apply_billiboard(data, previous):
         retired[key] = epoch + 3 * 3600
     for key in retired:
         rows.pop(key, None)
-    data["billiboard"] = {"checked": now(), "tables": tables, "retired": retired}
+    # A missing URL is no longer eligible for LIVE, but is not evidence of an end.
+    stops = {**prior.get("stopped", {}), **stopped}
+    data["billiboard"] = {"checked": now(), "tables": tables, "retired": retired,
+                          "stopped": {k: v for k, v in stops.items() if k in retired}}
     data["items"] = sorted(rows.values(), key=lambda row: (row["date"], row["event"], row["id"]), reverse=True)
 
 
@@ -270,7 +277,8 @@ def live_fallback(data, previous):
     """Publish discovery links separately from confirmed live and replay records."""
     errors = set(data["errors"])
     delayed = bool(errors & (set(CHANNELS) | {"YouTube 방송 상태", "YouTube API 키 미설정", "대회 생중계 검색", "장애인 대회 검색"}))
-    if not delayed:
+    keyless = data.get("discovery") == "atom"
+    if not delayed and not keyless:
         data["youtubeLastSuccess"] = data["checked"]
         return
     last = previous.get("youtubeLastSuccess") or previous.get("health", {}).get("success")
@@ -279,7 +287,7 @@ def live_fallback(data, previous):
     checked = datetime.fromisoformat(data["checked"])
     epoch = int(checked.timestamp())
     state = data["youtubeState"]
-    cache = dict(previous.get("channelFeedCache", {}))
+    cache = {k: v for k, v in previous.get("channelFeedCache", {}).items() if not keyless or v.get("checked") or v.get("failed")}
     def refresh(channel):
         cid, owner = channel
         prior = cache.get(cid, {})
@@ -287,18 +295,23 @@ def live_fallback(data, previous):
             return cid, prior
         try:
             rows = recent_channel_matches(cid, owner, checked)
-            return cid, {"next": epoch + 300, "rows": rows}
+            return cid, {"next": epoch + 300, "rows": rows, "checked": data["checked"]}
         except (OSError, ValueError, ElementTree.ParseError, subprocess.SubprocessError) as exc:
             print("Channel feed", owner, type(exc).__name__, flush=True)
-            return cid, {"next": epoch + 120, "rows": prior.get("rows", [])}
+            return cid, {**prior, "next": epoch + 120, "rows": prior.get("rows", []), "failed": True}
     with ThreadPoolExecutor(max_workers=3) as pool:
         data["channelFeedCache"] = dict(pool.map(refresh, CHANNELS.values()))
+    if keyless:
+        if any(feed.get("failed") for feed in data["channelFeedCache"].values()):
+            data["errors"].append("YouTube 채널 피드")
+        else:
+            data["youtubeLastSuccess"] = min(channel["checked"] for channel in data["channelFeedCache"].values())
     excluded = {row["id"] for row in data["items"]} | {"yt:" + vid for vid in state.get("endedStreams", [])}
     candidates = {}
     for channel in data["channelFeedCache"].values():
         for row in channel["rows"]:
             age = (checked - datetime.fromisoformat(row["publishedAt"].replace("Z", "+00:00"))).total_seconds()
-            if age < 86400 and row["id"] not in excluded:
+            if 0 <= age < 86400 and row["id"] not in excluded:
                 candidates[row["id"]] = row
     pending = set(state.get("pendingLive", []))
     last_live = {r["id"]: {**r, "lastLiveAt": previous["checked"]} for r in previous.get("items", []) if r["id"].startswith("yt:")}
@@ -310,6 +323,23 @@ def live_fallback(data, previous):
         if confirmed and (checked - datetime.fromisoformat(confirmed)).total_seconds() < 86400:
             candidates[vid] = {**row, "lastLiveAt": confirmed}
     data["candidates"] = sorted(candidates.values(), key=lambda row: row.get("lastLiveAt") or row["publishedAt"], reverse=True)
+
+
+def keyless_live(previous):
+    """No Data API calls, even when an unrelated key is present."""
+    data = {"checked": now(), "discovery": "atom", "items": [], "errors": [], "youtubeState": {}}
+    try:
+        data["items"] = list(soop_live())
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+        print("SOOP:", type(exc).__name__, flush=True)
+        data["errors"].append("SOOP")
+    live_fallback(data, previous)
+    apply_billiboard(data, previous)
+    board = data["billiboard"]
+    active = set(board.get("tables", {}).values())
+    data["candidates"] = [r for r in data["candidates"] if r["id"] not in active and r["id"] not in board["retired"]]
+    data["tableLastSuccess"] = board.get("checked") or previous.get("tableLastSuccess") or previous.get("billiboard", {}).get("checked")
+    return data
 
 
 def soop_live():
@@ -452,8 +482,10 @@ def next_upcoming_check(stream, now_seconds):
     return now_seconds + max(30, min(300, start - now_seconds - 120))
 
 
-def collect(mode, previous=None, live_feed=None, *, recent=None):
-    live = mode == "live"
+def collect(mode, previous=None, live_feed=None, *, recent=None, replay_ids=None):
+    live = mode in ("live", "recent")
+    if mode == "recent" and (replay_ids is None or recent is None):
+        raise ValueError("Missing replay candidates")
     previous = previous or {}
     rows = {} if live else {r["id"]:r for r in previous.get("items",[])}
     active_ids = {r["id"] for r in (live_feed or {}).get("items", []) if r["id"].startswith("yt:")}
@@ -475,7 +507,7 @@ def collect(mode, previous=None, live_feed=None, *, recent=None):
             return None
 
     if live:
-        for r in attempt("SOOP", soop_live) or []:
+        for r in (() if mode == "recent" else attempt("SOOP", soop_live) or []):
             rows[r["id"]] = r
     else:
         games = attempt("SOOP", soop, "games/titles") or {}
@@ -515,7 +547,7 @@ def collect(mode, previous=None, live_feed=None, *, recent=None):
         errors.append("YouTube API 키 미설정")
     else:
         request = with_checkpoint(key, state)
-        ids = match_ids(request, live, state, attempt)
+        ids = set(replay_ids) if mode == "recent" else match_ids(request, live, state, attempt)
         if live:
             now_seconds = int(time.time())
             upcoming = state["upcomingChecks"] = dict(state.get("upcomingChecks", {}))
@@ -537,6 +569,7 @@ def collect(mode, previous=None, live_feed=None, *, recent=None):
             if live_feed:
                 ids.update(vid[3:] for vid in active_ids)
                 ids.update(awaiting_ids)
+                ids.update(k[3:] for k in live_feed.get("billiboard", {}).get("retired", {}) if k.startswith("yt:") and not rows.get(k, {}).get("endedAt"))
                 ids.update(v for v in live_feed.get("youtubeState",{}).get("endedStreams",[])
                            if not rows.get("yt:"+v,{}).get("endedAt"))
             ids.update(state.get("pendingDetails", []))

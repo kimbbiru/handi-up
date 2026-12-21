@@ -1065,6 +1065,7 @@ const tournamentFeed = (() => {
         +(error ? (live?" · 최신 목록을 불러오지 못했습니다.":" · 저장된 다시보기 목록 표시") : warnings.length ? " · 일부 출처 확인 지연" : "")
         +" · "+(live ? liveHealth(data) : collectionHealth(data.health,1))
       : error ? "영상 목록을 불러오지 못했습니다." : "영상 목록을 확인하고 있습니다.";
+    if(live && data?.discovery==="atom") $("broadcastStatus").textContent+=" · SOOP 및 빌리보드 확인 기준";
     if(!live && replayWindow()){
       const delayed=readFailed.recent || missingReplayTick();
       $("broadcastStatus").textContent+=(recent ? " · 최신 경기 확인 "+time(recent.checked) : "")
@@ -1120,7 +1121,7 @@ const tournamentFeed = (() => {
         head.append(pair);
       } else head.append(heading);
       head.append(star,element("span","",rows.length+"개 경기 영상"));
-      const grid=element("div","matchGrid"), key=active+"/"+name, limit=expanded.get(key)||4;
+      const grid=element("div","matchGrid"), key=active+"/"+name, limit=live ? rows.length : expanded.get(key)||4;
       if (live) {
         grid.append(...rows.slice(0,limit).map(r=>matchCard(r,true)));
       } else {
@@ -1147,15 +1148,16 @@ const tournamentFeed = (() => {
       const youtubeDelayed = warnings.some(name=>name!=="SOOP" && name!=="빌리보드");
       const delayed = [youtubeDelayed && "YouTube", ...["SOOP","빌리보드"].filter(name=>warnings.includes(name))].filter(Boolean);
       const message = expired || error ? "최신 중계 목록을 확인하지 못했습니다." : delayed.join("·")+" 중계 상태 확인이 지연되고 있습니다.";
-      const last = youtubeDelayed && data?.youtubeLastSuccess;
+      const boardDelayed = warnings.includes("빌리보드") && data?.tableLastSuccess;
+      const last = boardDelayed || (youtubeDelayed && data?.youtubeLastSuccess);
       const previous = last || data?.health?.success;
-      sections.push(element("p","subtle",message+(previous ? " · "+(last?"YouTube":"전체 출처")+" 마지막 정상 확인 "+time(previous)+" (한국시간)" : "")));
+      sections.push(element("p","subtle",message+(previous ? " · "+(boardDelayed?"빌리보드":last?"YouTube":"전체 출처")+" 마지막 정상 확인 "+time(previous)+" (한국시간)" : "")));
     }
     if (!sections.length && data) sections.push(element("p","matchEmpty",expired ? "최근 중계 상태를 확인하고 있습니다."
       : onlyFavorites && !favorites.player.size && !favorites.event.size ? "선수나 대회를 찜하면 여기에 경기가 표시됩니다."
       : query && rows.length ? "이 분류에는 검색어와 일치하는 경기가 없습니다."
       : onlyFavorites ? (live ? "현재 목록에 찜한 선수나 대회의 생중계가 없습니다." : "현재 분류에 찜한 선수나 대회의 영상이 없습니다.")
-      : live ? "현재 진행 중인 대회 중계가 없습니다."
+      : live ? (data.discovery==="atom" ? "SOOP과 빌리보드에서 현재 확인된 생중계가 없습니다." : "현재 진행 중인 대회 중계가 없습니다.")
       : "이 분류에 등록된 대회 영상이 없습니다."));
     $("broadcastGroups").replaceChildren(...sections);
   }

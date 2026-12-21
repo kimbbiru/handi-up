@@ -154,7 +154,7 @@ def origin_history(repo, last_checked):
         raise ValueError("Latest public snapshot absent from history")
 
 
-def publish_recent(updates, until, errors):
+def publish_recent(updates, until, errors, *, cooldowns=None):
     """Small rolling feed. The hourly archive remains the source of older matches."""
     prior = previous(RECENT)
     rows = {r["id"]: r for r in prior.get("items", [])}
@@ -178,7 +178,7 @@ def publish_recent(updates, until, errors):
     items = sorted((r for r in rows.values() if r and r["date"] >= cutoff),
                    key=lambda r: (r["date"], r["event"], r["id"]), reverse=True)
     publish(RECENT, {"checked":checked.isoformat(timespec="seconds"), "until":until.isoformat(),
-                     "errors":sorted(set(errors)), "items":items})
+                     "errors":sorted(set(errors)), "items":items, "cooldowns":cooldowns or {}})
     print("Recent replays:", len(items), "warnings:", sorted(set(errors)), flush=True)
 
 
@@ -193,8 +193,37 @@ def include_recent(archive, recent):
     return {**archive, "items":list(rows.values())}
 
 
+def refresh_replays(feed, until):
+    # Only this archive task can request VOD details. No new search requests.
+    board = feed.get("billiboard", {})
+    active = set(board.get("tables", {}).values())
+    retired = set(board.get("retired", {})) - active
+    candidates = {r["id"] for r in feed.get("candidates", [])}
+    ids = {k[3:] for k in (candidates | retired) - active
+           if k.startswith("yt:") and broadcasts.ID.fullmatch(k[3:])}
+    updates = {key: None for key in active}
+    errors = [e for e in feed.get("errors", []) if e != "SOOP"]
+    cooldowns = dict(previous(RECENT).get("cooldowns", {}))
+    if not fresh_live(feed):
+        errors.append("중계 목록")
+    elif ids:
+        day = datetime.now(timezone.utc).date().isoformat()
+        state = {"cooldowns": cooldowns, "awaitingEnd": {k[3:]: day for k in retired if k[3:] in ids}}
+        result = broadcasts.collect("recent", {"youtubeState": state}, recent=updates, replay_ids=ids)
+        errors.extend(result["errors"])
+    publish_recent(updates, until, errors, cooldowns=cooldowns)
+
+
+def queue_replays(until):
+    github("actions/workflows/broadcasts.yml/dispatches",
+           {"ref": "main", "inputs": {"recent_until": until.isoformat()}}, "POST")
+
+
 def main(mode):
     ensure_branch()
+    if mode == "recent":
+        until = datetime.fromisoformat(os.environ["RECENT_UNTIL"])
+        return refresh_replays(previous("broadcast-live.json"), until)
     filename = "broadcast-"+mode+".json"
     old = previous(filename)
     if mode == "live" and os.environ.get("GITHUB_EVENT_NAME") == "workflow_run" and fresh_live(old):
@@ -207,13 +236,10 @@ def main(mode):
         except (OSError, ValueError, KeyError, TypeError) as exc:
             print("Recent feed unavailable; continuing full scan:", type(exc).__name__, flush=True)
     started = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    recent = {}
     until = None
     def collect():
-        data = broadcasts.collect(mode,old,live_feed,recent=recent if until else None)
+        data = broadcasts.keyless_live(old) if mode == "live" else broadcasts.collect(mode,old,live_feed)
         if mode == "live":
-            broadcasts.live_fallback(data, old)
-            broadcasts.apply_billiboard(data, old)
             if until:
                 data["replayUntil"] = until.isoformat()
         if mode == "archive":
@@ -262,8 +288,7 @@ def main(mode):
     enabled = os.environ.get("LIVE_HANDOFF") == "on"
     checkpoint = old.get("checked")
     recent_task = None
-    next_recent = 0
-    last_recent = False
+    next_recent = old.get("nextReplayCheck", 0)
     with ThreadPoolExecutor(max_workers=3) as control:
         audit_task = None
         if checkpoint and os.environ.get("GITHUB_REPOSITORY"):
@@ -294,8 +319,9 @@ def main(mode):
                 until = None
             try:
                 data = collect()
-                handoff_changed = any(data["youtubeState"].get(k) != old.get("youtubeState", {}).get(k)
-                                      for k in ("awaitingEnd", "endedStreams"))
+                if next_recent:
+                    data["nextReplayCheck"] = next_recent
+                handoff_changed = data["billiboard"]["tables"] != old.get("billiboard", {}).get("tables")
                 if handoff_changed or data["items"] != old.get("items") or data["errors"] != old.get("errors") or start >= heartbeat or deadline-start < 60:
                     data["health"]["runner"] = os.environ.get("GITHUB_RUN_ID")
                     data["freshness"] = freshness_window(published, data["checked"], int(time.time()))
@@ -306,19 +332,10 @@ def main(mode):
                     heartbeat = time.monotonic() + 55
                 old = data
                 failures = 0
-                # Keep slow VOD requests off the LIVE polling path. The LIVE job
-                # concurrency lock also serializes writers during runner handoff.
-                if until:
-                    for key in data.get("billiboard", {}).get("tables", {}).values():
-                        recent[key] = None
-                    tick = time.time()
-                    # Flush before handoff: ended streams can be quiet for an hour.
-                    ending = deadline-start < 60 or until.timestamp()-tick < 60
-                    if recent_task is None and (tick >= next_recent or ending and not last_recent):
-                        warnings = [e for e in data["errors"] if e in broadcasts.CHANNELS or e.startswith("YouTube")]
-                        recent_task = control.submit(publish_recent, recent.copy(), until, warnings)
-                        next_recent = (int(tick) // REPLAY_INTERVAL + 1) * REPLAY_INTERVAL
-                        last_recent = ending
+                # VOD verification runs under its own concurrency lock and credentials.
+                if until and recent_task is None and time.time() >= next_recent:
+                    recent_task = control.submit(queue_replays, until)
+                    next_recent = (int(time.time()) // REPLAY_INTERVAL + 1) * REPLAY_INTERVAL
             except (OSError, ValueError, KeyError) as exc:
                 failures += 1
                 print("Live check failed:", type(exc).__name__, flush=True)
