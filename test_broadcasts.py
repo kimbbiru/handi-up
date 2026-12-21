@@ -4,6 +4,21 @@ import broadcasts as b
 
 
 class BroadcastTest(unittest.TestCase):
+    def test_table_reuses_watch_url_without_reusing_opponents_or_upload_day(self):
+        row = b.youtube_row("a"*11, "[PBA 챔피언십 2026] 김선수 vs 이선수", "PBA LIVE", "2026-12-20")
+        row["table"] = "4"
+        table = dict(channelNumber=4, liveYN="Y", liveUrl=row["url"], player1="박선수", player2="최선수")
+        def source(url):
+            if "billiboard" in url:
+                return b.json.dumps({"result":"success", "channel":[table]})
+            return b.json.dumps({"title":"[PBA 챔피언십 2026] 박선수 vs 최선수", "author_name":"PBA LIVE"})
+        data = {"items":[], "youtubeState":{}, "errors":[], "checked":"2026-12-20T23:00:00+00:00", "candidates":[row]}
+        with patch.object(b, "read", side_effect=source):
+            b.apply_billiboard(data, {"items":[row]})
+        self.assertEqual(data["items"][0]["date"], "2026-12-21")
+        self.assertIn("최선수", data["items"][0]["title"])
+        self.assertNotIn("김선수", data["items"][0]["title"])
+
     def test_keyless_live_survives_outage_and_requires_table_evidence(self):
         cid, owner = next(iter(b.CHANNELS.values()))
         vid = "a"*11

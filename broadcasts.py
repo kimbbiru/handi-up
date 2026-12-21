@@ -88,7 +88,14 @@ def apply_billiboard(data, previous):
             stopped[key] = data["checked"]
         if table.get("liveYN") != "Y" or not number.isdecimal() or not all(players) or vid in ended:
             continue
-        row = metadata.get(key) or previous_rows.get(key)
+        # The same watch URL can cover successive matches on one table.
+        def current_players(item):
+            if not item:
+                return False
+            title = re.sub(r"\s+", "", item.get("title", "")).casefold()
+            return all(re.sub(r"\s+", "", player).casefold() in title for player in players)
+
+        row = next((r for r in (metadata.get(key), previous_rows.get(key)) if current_players(r)), None)
         if row is None:
             # A new broadcast can reach the official tables before the channel's Atom feed.
             try:
@@ -97,19 +104,22 @@ def apply_billiboard(data, previous):
                 row = youtube_row(vid, embed.get("title", ""), embed.get("author_name", ""), day, confirmed_stream=True)
             except (OSError, ValueError, subprocess.SubprocessError):
                 pass
-        if row is None:
+        if not current_players(row):
             stage = str(table.get("round", ""))
             title = f"{number}번 테이블 · " + (f"{stage}강 · " if stage.isdecimal() and int(stage) > 1 else "") + " vs ".join(players)
-            row = youtube_row(vid, title, "PBA LIVE", day)
-            if row is None:
-                continue
-            row["source"] = "빌리보드"
+            # Do not show a cached opponent if oEmbed has not caught up.
+            fallback = youtube_row(vid, title, "PBA LIVE", day)
+            if fallback is None:
+                if not row:
+                    continue
+                fallback = {**row, "title": title}
+            row = {**fallback, "source": "빌리보드"}
         tables[number] = key
         if any(other["id"].startswith("soop") and other["event"] == row["event"] and
                all(name.casefold() in other["title"].casefold() for name in players) for other in rows.values()):
             rows.pop(key, None)
         else:
-            rows[key] = {**row, "table": number, "thumb": row.get("thumb") or f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg"}
+            rows[key] = {**row, "date": day, "table": number, "thumb": row.get("thumb") or f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg"}
     active = set(tables.values())
     for key in active:
         retired.pop(key, None)
