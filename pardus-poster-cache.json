@@ -163,6 +163,13 @@
   },
   "version": 4
  },
+ "945c8c59c8b60bc5997d56d5e739d2a3b7feff9a4724fb4ab47effea87690b83|2026-12-21": {
+  "facts": {
+   "start": "2026-12-27",
+   "teamMax": 46
+  },
+  "version": 4
+ },
  "9bff4b0235249ddba4535f2ed3f1ece421b87acb237480f36db57efd9042f3bf|2026-12-19": {
   "facts": {},
   "version": 4
