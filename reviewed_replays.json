@@ -278,7 +278,9 @@
     "584ba80138148d303a8c6d08": [["리그","PQ","M"],["BOUERDICK Tobias","양승모"],[["soop:214756443","[HUWC2026_PQ] T. BOUERDICK vs S.M. YANG"]]],
     "77d1d075778a6f355cc85404": [["리그","PPQ","K"],["SALAZAR Alexander","양승모"],[["soop:214709875","[HUWC2026_PPQ] A. SALAZAR vs S.M. YANG"]]],
     "7940619c71874a2aa123ece2": [["리그","PPQ","K"],["양승모","SIMPERLER Andreas"],[["soop:214672681","[HUWC2026_PPQ] S.M. YANG vs A. SIMPERLER"]]],
-    "f63ad9d7fa7f5a8d4f6f52f2": [["리그","PPPQ","E"],["김수아","OZSOMER Murat"],[["soop:214601047","[HUWC2026_PPPQ] S.A. KIM vs M. OZSOMER"]]]
+    "f63ad9d7fa7f5a8d4f6f52f2": [["리그","PPPQ","E"],["김수아","OZSOMER Murat"],[["soop:214601047","[HUWC2026_PPPQ] S.A. KIM vs M. OZSOMER"]]],
+    "3877bb99af9d508f0c6e331a": [["리그","Q","D"],["PHAM Quoc Thuan","KIYOTA Atsushi"],[["soop:214847377@760","[HUWC2026_QUAL] H. CATANO vs M. PANAIA"]]],
+    "57d705d0936c5eb0d7861336": [["리그","Q","J"],["CATANO Huberney","PANAIA Maxime"],[["soop:214847377@6800","[HUWC2026_QUAL] H. CATANO vs M. PANAIA"]]]
   },
   "umb-event:395": {
     "64524f024a33d10a9b591464": [["리그","조별 리그","G"],["DEVOGELAERE Mikael","TRAN Quyet Chien"],[["soop:211909243","[YAWC2026_L32] M. DEVOGELA. vs Q.C. TRAN"]]],
@@ -580,7 +582,9 @@
     "9b94f9c3c146287125aa8a7b": [["리그","PPPQ","A"],["FRAZAO Vitor","CHRISTOFORIDIS Nikolaos"],[["soop:205841409","[LIWC2026_PPPQ] V. FRAZAO vs N. CHRISTOFO."]]],
     "2e99fcc5da0658534b8e8214": [["리그","PPQ","M"],["PHAM Quoc Thuan","양승모"],[["soop:205963327","[LIWC2026_PPQ] Q.T. PHAM vs S.M. YANG"]]],
     "370040ef2013e2febc5b8f50": [["리그","PPQ","M"],["양승모","DE BACKER Peter"],[["soop:205940559","[LIWC2026_PPQ] S.M. YANG vs P. DE BACKER"]]],
-    "8e6bf4d3ddbd8d19a4429659": [["리그","PPPQ","J"],["정예성","CAVUSOGLU Muhammed"],[["soop:205885557","[LIWC2026_PPPQ] S.Y. JEONG vs M. CAVUSO."]]]
+    "8e6bf4d3ddbd8d19a4429659": [["리그","PPPQ","J"],["정예성","CAVUSOGLU Muhammed"],[["soop:205885557","[LIWC2026_PPPQ] S.Y. JEONG vs M. CAVUSO."]]],
+    "17ebcc5b6777e7d1bcfe486a": [["리그","PQ","K"],["박수영","ALP Ahmet"],[["soop:206072591@1030","[LIWC2026_PQ] S.Y. PARK vs A. ALP / V. CETIN vs J.M. MAS"]]],
+    "7ab8ef13195039e6f984d8dd": [["리그","PQ","O"],["CETIN Volkan","MAS Jose Maria"],[["soop:206072591@6310","[LIWC2026_PQ] S.Y. PARK vs A. ALP / V. CETIN vs J.M. MAS"]]]
   },
   "kbf:event:6117": {
     "kbf:match:6117:127705:413301786034892": [["토너먼트","128강",""],["박정우(강원)","김회승"],[["soop:203545821","박정우(강원) : 김회승 [[전문선수_캐롬] SOOP과 함께 하는 2026 대한당구연맹회장배 전국당구대회 일반부(남) 개인전 .."]]],
@@ -4548,7 +4552,8 @@
     "f7450f7231d70df34da0db20": [["리그","조별 리그","G"],["KARAKURT Berkay","CATANO Huberney"],[["soop:104120424","[L32] PORTO World Cup 3-Cushion T7 Berkay KARAKURT vs Huberney CATANO"]]],
     "f6169a181a1a8642f485ada6": [["리그","조별 리그","G"],["SIDHOM Sameh","KARAKURT Berkay"],[["soop:104107618","[L32] PORTO World Cup 3-Cushion T5 Sameh SIDHOM vs Berkay KARAKURT"]]],
     "1ebac80ae559eb947425bd28": [["토너먼트","8강",""],["HORN Martin","THAI Hong Chiem"],[["soop:105854840@3310","[L8] PORTO World Cup 3-Cushion T1 Martin HORN vs THAI Hong Chiem_7"]]],
-    "467c8c4e97224d0ffdd1d540": [["토너먼트","8강",""],["김준태","SIDHOM Sameh"],[["soop:105854841@1480","[L8] PORTO World Cup 3-Cushion T1 KIM Jun Tae vs Sameh SIDHOM_6"]]]
+    "467c8c4e97224d0ffdd1d540": [["토너먼트","8강",""],["김준태","SIDHOM Sameh"],[["soop:105854841@1480","[L8] PORTO World Cup 3-Cushion T1 KIM Jun Tae vs Sameh SIDHOM_6"]]],
+    "b29bc51d5904b21ec7814057": [["리그","PPPQ","E"],["REFASSI Badreddine","SANTOS OLIVEIRA Manuel"],[["soop:103938408@1840","[PPPQ] PORTO World Cup 3-Cushion T5 Badreddine REFASSI vs Joaquim TORRES"]]]
   },
   "pba:tour:253": {
     "pba:match:95294": [["리그","32강 조별 리그",""],["무라트 나지 초클루","김현우1"],[["yt:zywlTRzB5hc","#초클루 vs #김현우 32강 3세트[하나카드 하나캐피탈 #PBA 월드챔피언십 2026]"],["yt:RqNdMxFIPr8","#초클루 vs #김현우 32강 1세트[하나카드 하나캐피탈 #PBA 월드챔피언십 2026]"],["yt:kcCfwNyEA6c","#초클루 vs #김현우 32강 5세트[하나카드 하나캐피탈 PBA 월드챔피언십 2026]"],["yt:CzpPxh-0cu8","#초클루 vs #김현우 32강 4세트[하나카드 하나캐피탈 #PBA 월드챔피언십 2026]"],["yt:7RjAAM-mB88","#초클루 vs #김현우 32강 2세트[하나카드 하나캐피탈 #PBA 월드챔피언십 2026]"]]],
