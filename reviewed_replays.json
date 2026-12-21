@@ -405,7 +405,9 @@
     "3571a118740e9450233fb16f": [["리그","PPQ","B"],["김건윤","DO NGUYEN Trung Hau"],[["soop:211612511","[YAWC2026_PPQ] G.Y. KIM vs T.H. DO NGUYEN"]]],
     "3a5e05d07ac4717f302e25ff": [["리그","조별 리그","B"],["JIMENEZ Sergio","정성일"],[["soop:211898965","[YAWC2026_L32] S. JIMENEZ vs .I. JEONG"]]],
     "5e7fea271994123c16450a26": [["리그","PQ","O"],["BOUERDICK Tobias","LE Nguyen Nhu"],[["soop:211723429","[YAWC2026_PQ] T. BOUERDICK vs N.L. Nguyen"]]],
-    "f44c7d9d75017e17f5c1c55f": [["리그","Q","J"],["KARAKURT Omer","LE Nguyen Nhu"],[["soop:211788973","[YAWC2026_Q] O. KARAKURT vs N.L. Nguyen"]]]
+    "f44c7d9d75017e17f5c1c55f": [["리그","Q","J"],["KARAKURT Omer","LE Nguyen Nhu"],[["soop:211788973","[YAWC2026_Q] O. KARAKURT vs N.L. Nguyen"]]],
+    "edbc7eee6ab6552f23d0b61f": [["리그","PPPQ","F"],["허진우","김동룡"],[["soop:211510125","[YAWC2026_PPPQ] J.W. HEO vs R. CARRANCO"]]],
+    "0e73e70c9926df4e75419ab2": [["리그","PPPQ","D"],["김진율","DO PHAM Thi Ngoc"],[["soop:211510453","[YAWC2026_PPPQ] J.Y. KIM vs M. CAVUSO."]]]
   },
   "umb-event:371": {
     "4968ae39c5aeeaf14928dfea": [["토너먼트","32강",""],["LOWE Tom","DEVOGELAERE Mikael"],[["soop:208103881","[WC2026_L32] T. LOWE vs M. DEVOGELA."]]],
@@ -2686,7 +2688,8 @@
     "fcb40fc440f3713936a227a3": [["리그","PPPQ","J"],["CRESPO Carlos","MIGUEL Angel Ruiz"],[["soop:152355091","[BOWC2025_PPPQ] C. CRESPO vs R. M. ANGEL"]]],
     "40a8107bf899f5c5601b6bc4": [["리그","Q","F"],["HOFMAN Glenn","DE BRUIJN Jean Paul"],[["soop:152645463","[BOWC2025_Q] G. HOFMAN vs J.P.DE BUIJN"]]],
     "1bf0ab62ff4fc31347965025": [["리그","PPPQ","M"],["HILAIRE Jimmy","SALVADOR Mauro"],[["soop:152363359@6671","[BOWC2025_PPPQ] C. SANCHEZ vs E. GOMEZ / M. SALVADOR vs J. HILAIRE"]]],
-    "9bbe2598905e67287c1d0fc3": [["리그","PPPQ","E"],["SANCHEZ Cristian","GOMEZ Edward"],[["soop:152363359@929","[BOWC2025_PPPQ] C. SANCHEZ vs E. GOMEZ / M. SALVADOR vs J. HILAIRE"]]]
+    "9bbe2598905e67287c1d0fc3": [["리그","PPPQ","E"],["SANCHEZ Cristian","GOMEZ Edward"],[["soop:152363359@929","[BOWC2025_PPPQ] C. SANCHEZ vs E. GOMEZ / M. SALVADOR vs J. HILAIRE"]]],
+    "0e61d3f44f40432a0f48dba8": [["리그","PPPQ","P"],["BLANDON Ivan","GOMARIZ Javier"],[["soop:152365861","[BOWC2025_PPPQ] I. BLANDON vs E. RAMIREZ"]]]
   },
   "16a6be3ad5e23cbfd2d9df3b": {
     "ed19c24e7725691bb30cc4ae": [["리그","Q","D"],["POLYCHRONOPOULOS Nikos","UYMAZ Birol"],[["soop:144174453","[SHWC2024_Q] N. POLYCHRO. vs B. UYMAZ"]]],
@@ -3778,7 +3781,8 @@
     "f82ca30b3b07471a9c93916a": [["리그","Q","B"],["서창훈","VERA Javier"],[["soop:117741959","[BOWC2024_Q] S.C. HOON vs J. VERA"]]],
     "c374160274c1c3e49fe87c4c": [["리그","Q","L"],["정예성","JORISSEN Jeffrey"],[["soop:117739015","[BOWC2024_Q] J.Y. SUNG vs J. JORISSEN"]]],
     "a5fadaf8e3879db459aade6a": [["리그","PPPQ","B"],["PARK John","DUARTE Jose Domingo"],[["soop:117448989","[BOWC2024_PPPQ] J. PARK vs D.D. JOSE"]]],
-    "3dd1e6f331afdeacaf526bbe": [["리그","PPPQ","B"],["HERNANDEZ Sergio","DUARTE Jose Domingo"],[["soop:117441297","[BOWC2024_PPPQ] S. HERNANDEZ vs D.D. JOSE"]]]
+    "3dd1e6f331afdeacaf526bbe": [["리그","PPPQ","B"],["HERNANDEZ Sergio","DUARTE Jose Domingo"],[["soop:117441297","[BOWC2024_PPPQ] S. HERNANDEZ vs D.D. JOSE"]]],
+    "91ab1ed5fd1c9798707d8580": [["리그","PPPQ","H"],["CAN Cengiz","JHON Jorge"],[["soop:117441217","[BOWC2024_PPPQ] Z. SECER vs C. CAN"]]]
   },
   "e2509be775ce24c7de0b6a52": {
     "0ce57d2f6bd58673fda1697c": [["리그","Q","K"],["TRAN Thanh Luc","KOSTISTANSKY Gerhard"],[["soop:110418423","[SHWC2023_Q] T.L. TRAN vs G. KOSTISTANS"]]],
@@ -4563,7 +4567,8 @@
     "1ebac80ae559eb947425bd28": [["토너먼트","8강",""],["HORN Martin","THAI Hong Chiem"],[["soop:105854840@3310","[L8] PORTO World Cup 3-Cushion T1 Martin HORN vs THAI Hong Chiem_7"]]],
     "467c8c4e97224d0ffdd1d540": [["토너먼트","8강",""],["김준태","SIDHOM Sameh"],[["soop:105854841@1480","[L8] PORTO World Cup 3-Cushion T1 KIM Jun Tae vs Sameh SIDHOM_6"]]],
     "b29bc51d5904b21ec7814057": [["리그","PPPQ","E"],["REFASSI Badreddine","SANTOS OLIVEIRA Manuel"],[["soop:103938408@1840","[PPPQ] PORTO World Cup 3-Cushion T5 Badreddine REFASSI vs Joaquim TORRES"]]],
-    "b696d1f14860df00e43ccee3": [["토너먼트","16강",""],["TRAN Thanh Luc","ZANETTI Marco"],[["soop:104155198@51501","[L16] PORTO World Cup 3-Cushion T1 TRAN Thanh Luc vs Marco ZANETTI"]]]
+    "b696d1f14860df00e43ccee3": [["토너먼트","16강",""],["TRAN Thanh Luc","ZANETTI Marco"],[["soop:104155198@51501","[L16] PORTO World Cup 3-Cushion T1 TRAN Thanh Luc vs Marco ZANETTI"]]],
+    "038f0667d076938ad920c019": [["리그","PPQ","H"],["ESEN Ismet","KNUDSEN Thomas Thorhauge"],[["soop:103980214","[PPQ] PORTO World Cup 3-Cushion T8 Ramazan DURDU vs Thomas Thorhauge KNUDSEN"]]]
   },
   "pba:tour:253": {
     "pba:match:95294": [["리그","32강 조별 리그",""],["무라트 나지 초클루","김현우1"],[["yt:zywlTRzB5hc","#초클루 vs #김현우 32강 3세트[하나카드 하나캐피탈 #PBA 월드챔피언십 2026]"],["yt:RqNdMxFIPr8","#초클루 vs #김현우 32강 1세트[하나카드 하나캐피탈 #PBA 월드챔피언십 2026]"],["yt:kcCfwNyEA6c","#초클루 vs #김현우 32강 5세트[하나카드 하나캐피탈 PBA 월드챔피언십 2026]"],["yt:CzpPxh-0cu8","#초클루 vs #김현우 32강 4세트[하나카드 하나캐피탈 #PBA 월드챔피언십 2026]"],["yt:7RjAAM-mB88","#초클루 vs #김현우 32강 2세트[하나카드 하나캐피탈 #PBA 월드챔피언십 2026]"]]],
