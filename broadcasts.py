@@ -53,6 +53,12 @@ def apply_billiboard(data, previous):
     prior = previous.get("billiboard") or {}
     epoch = int(datetime.fromisoformat(data["checked"]).timestamp())
     retired = {key: until for key, until in prior.get("retired", {}).items() if until > epoch}
+    last = prior.get("checked") or previous.get("checked") or previous.get("tableLastSuccess")
+    # A missing table and an explicit N are different observations. Keep the last
+    # good observation per ID across partial responses and runner handoffs.
+    pending = dict(prior.get("pending", {}))
+    for number, key in prior.get("tables", {}).items():
+        pending.setdefault(key, {"table": number, "lastLiveAt": last})
     try:
         listing = json.loads(read("https://code.billiboard.co.kr/gni/youtube/"))
         if not isinstance(listing, dict) or listing.get("result") != "success" or not isinstance(listing.get("channel"), list):
@@ -60,7 +66,7 @@ def apply_billiboard(data, previous):
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         print("Billiboard:", type(exc).__name__, flush=True)
         data["errors"].append("빌리보드")
-        data["billiboard"] = {**prior, "checked": None, "retired": retired}
+        data["billiboard"] = {**prior, "checked": None, "retired": retired, "pending": pending}
         data["items"] = [row for row in data["items"] if row["id"] not in retired]
         return
 
@@ -72,48 +78,75 @@ def apply_billiboard(data, previous):
     tables = {}
     stopped = {}
     roster_ids = set(prior.get("tables", {}).values())
+    observed = {}
+    incomplete = not listing["channel"]
+    conflicts = set()
+    owners = {}
     for table in listing["channel"]:
         if not isinstance(table, dict):
+            incomplete = True
             continue
-        match = re.fullmatch(r"https://www\.youtube\.com/watch\?v=([\w-]{11})(?:&[^\s]*)?", table.get("liveUrl") or "", re.ASCII)
-        if not match:
-            continue
-        vid = match[1]
-        key = "yt:" + vid
-        if key in rows or key in metadata and table.get("liveYN") == "N":
-            roster_ids.add(key)
         number = str(table.get("channelNumber", ""))
-        players = [(table.get(field) or "").strip() for field in ("player1", "player2")]
-        if table.get("liveYN") == "N" and key in prior.get("tables", {}).values():
-            stopped[key] = data["checked"]
-        if table.get("liveYN") != "Y" or not number.isdecimal() or not all(players) or vid in ended:
+        flag = table.get("liveYN")
+        match = re.fullmatch(r"https://(?:(?:www\.|m\.)?youtube\.com/(?:watch\?v=|live/|embed/)|youtu\.be/)([\w-]{11})(?:[?&][^\s]*)?",
+                             str(table.get("liveUrl") or "").strip(), re.ASCII)
+        if not number.isdecimal() or flag not in ("Y", "N") or not match:
+            incomplete |= flag != "N"
+            continue
+        key = "yt:" + match[1]
+        if number in observed or key in owners:
+            conflicts.update((number, owners.get(key, number)))
+        owners[key] = number
+        observed[number] = (key, table)
+    incomplete |= bool(conflicts)
+    for number, (key, table) in observed.items():
+        if number in conflicts:
+            continue
+        vid = key[3:]
+        if key in rows or key in metadata and table["liveYN"] == "N":
+            roster_ids.add(key)
+        if table["liveYN"] == "N":
+            if key in pending:
+                stopped[key] = data["checked"]
+                pending.pop(key)
+                roster_ids.add(key)
+            continue
+        players = [str(table.get(field) or "").strip() for field in ("player1", "player2")]
+        if not all(players) or vid in ended:
+            incomplete = True
             continue
         # The same watch URL can cover successive matches on one table.
         def current_players(item):
-            if not item:
+            if not item or item.get("retryTitleAt"):
                 return False
             title = re.sub(r"\s+", "", item.get("title", "")).casefold()
             return all(re.sub(r"\s+", "", player).casefold() in title for player in players)
 
         row = next((r for r in (metadata.get(key), previous_rows.get(key)) if current_players(r)), None)
-        if row is None:
+        old = previous_rows.get(key) or {}
+        retry = old.get("retryTitleAt", 0)
+        if row is None and retry <= epoch:
             # A new broadcast can reach the official tables before the channel's Atom feed.
             try:
                 embed = json.loads(read("https://www.youtube.com/oembed?" + urlencode({
                     "url": "https://www.youtube.com/watch?v=" + vid, "format": "json"})))
-                row = youtube_row(vid, embed.get("title", ""), embed.get("author_name", ""), day, confirmed_stream=True)
+                if isinstance(embed, dict) and isinstance(embed.get("title"), str) and isinstance(embed.get("author_name"), str):
+                    row = youtube_row(vid, embed["title"], embed["author_name"], day, confirmed_stream=True)
             except (OSError, ValueError, subprocess.SubprocessError):
                 pass
         if not current_players(row):
             stage = str(table.get("round", ""))
             title = f"{number}번 테이블 · " + (f"{stage}강 · " if stage.isdecimal() and int(stage) > 1 else "") + " vs ".join(players)
             # Do not show a cached opponent if oEmbed has not caught up.
+            # A confirmed game must survive a missing calendar or delayed oEmbed.
+            # Do not copy stale players or infer a tournament from another table.
+            context = row or metadata.get(key) or old
             fallback = youtube_row(vid, title, "PBA LIVE", day)
-            if fallback is None:
-                if not row:
-                    continue
-                fallback = {**row, "title": title}
-            row = {**fallback, "source": "빌리보드"}
+            if context.get("date") == day and context.get("event") and context.get("event") != "빌리보드 · 대회명 확인 중":
+                fallback = {"event": context["event"], "leagues": context["leagues"]}
+            row = {**(fallback or {"event": "빌리보드 · 대회명 확인 중", "leagues": ["기타"]}),
+                   "id": key, "url": "https://www.youtube.com/watch?v=" + vid,
+                   "title": title, "source": "빌리보드", "retryTitleAt": retry if retry > epoch else epoch + 120}
         tables[number] = key
         if any(other["id"].startswith("soop") and other["event"] == row["event"] and
                all(name.casefold() in other["title"].casefold() for name in players) for other in rows.values()):
@@ -123,14 +156,20 @@ def apply_billiboard(data, previous):
     active = set(tables.values())
     for key in active:
         retired.pop(key, None)
+        pending.pop(key, None)
+    # A replacement URL supersedes the slot without proving the old stream ended.
+    pending = {k: v for k, v in pending.items() if v["table"] not in tables}
+    if pending or incomplete:
+        data["errors"].append("빌리보드")
     # The video API can continue returning the old ID after a table switches URLs.
-    for key in roster_ids - active:
+    for key in roster_ids - active - pending.keys():
         retired[key] = epoch + 3 * 3600
-    for key in retired:
+    for key in retired.keys() | pending.keys():
         rows.pop(key, None)
     # A missing URL is no longer eligible for LIVE, but is not evidence of an end.
     stops = {**prior.get("stopped", {}), **stopped}
-    data["billiboard"] = {"checked": now(), "tables": tables, "retired": retired,
+    data["billiboard"] = {"checked": now() if not (pending or incomplete) else None,
+                          "tables": tables, "pending": pending, "retired": retired,
                           "stopped": {k: v for k, v in stops.items() if k in retired}}
     data["items"] = sorted(rows.values(), key=lambda row: (row["date"], row["event"], row["id"]), reverse=True)
 
@@ -346,7 +385,7 @@ def keyless_live(previous):
     live_fallback(data, previous)
     apply_billiboard(data, previous)
     board = data["billiboard"]
-    active = set(board.get("tables", {}).values())
+    active = set(board.get("tables", {}).values()) | set(board["pending"])
     data["candidates"] = [r for r in data["candidates"] if r["id"] not in active and r["id"] not in board["retired"]]
     data["tableLastSuccess"] = board.get("checked") or previous.get("tableLastSuccess") or previous.get("billiboard", {}).get("checked")
     return data

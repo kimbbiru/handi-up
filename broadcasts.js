@@ -177,7 +177,7 @@ const tournamentFeed = (() => {
       image.onerror = () => { image.hidden = true; };
       cover.append(image);
     }
-    if (live) cover.append(element("strong","onAir","LIVE"));
+    if (live) cover.append(element("strong","onAir",row.id.startsWith("yt:") ? "YouTube LIVE" : "SOOP LIVE"));
     else if (row.endedAt) cover.append(element("strong","replayBadge","다시보기"));
     if (info?.stage) cover.append(element("strong","matchStage",info.stage.label));
     const when = row.endedAt && !live ? "중계 종료 "+matchClock.format(Date.parse(row.endedAt)) : info ? info.caption : row.date;
@@ -1151,6 +1151,16 @@ const tournamentFeed = (() => {
       const boardDelayed = warnings.includes("빌리보드") && data?.tableLastSuccess;
       const last = boardDelayed || (youtubeDelayed && data?.youtubeLastSuccess);
       const previous = last || data?.health?.success;
+      const pending = Object.values(data?.billiboard?.pending || {}).sort((a,b)=>Number(a.table)-Number(b.table));
+      const byTime = new Map();
+      for (const {table,lastLiveAt} of pending) {
+        if (!byTime.has(lastLiveAt)) byTime.set(lastLiveAt,[]);
+        byTime.get(lastLiveAt).push(table);
+      }
+      for (const [lastLiveAt,tables] of byTime) {
+        sections.push(element("p","subtle",tables.join("·")+"번 테이블 · 상태 확인 지연"+
+          (lastLiveAt ? " · 마지막 송출 확인 "+time(lastLiveAt)+" (한국시간)" : "")));
+      }
       sections.push(element("p","subtle",message+(previous ? " · "+(boardDelayed?"빌리보드":last?"YouTube":"전체 출처")+" 마지막 정상 확인 "+time(previous)+" (한국시간)" : "")));
     }
     if (!sections.length && data) sections.push(element("p","matchEmpty",expired ? "최근 중계 상태를 확인하고 있습니다."

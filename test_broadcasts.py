@@ -4,6 +4,66 @@ import broadcasts as b
 
 
 class BroadcastTest(unittest.TestCase):
+    def test_keyless_partial_roster_recovery_and_late_stop(self):
+        table = dict(channelNumber=4, liveYN="Y", liveUrl="https://youtu.be/abcdefghijk", player1="가", player2="나")
+        other = dict(table, channelNumber=6, liveUrl="https://www.youtube.com/watch?v=12345678901")
+        def run(previous, rows):
+            def source(url):
+                if "billiboard" in url:
+                    return b.json.dumps({"result":"success", "channel":rows})
+                raise OSError("title unavailable")
+            with patch.object(b, "read", side_effect=source):
+                return b.keyless_live(previous)
+        with patch.object(b, "CHANNELS", {"test":("cid","test")}), patch.object(b, "recent_channel_matches", return_value=[]), \
+             patch.object(b, "calendar", return_value={}), patch.object(b, "soop_live", return_value=[]), \
+             patch.object(b, "with_checkpoint", side_effect=AssertionError("Data API used")):
+            live = run({}, [table, other])
+            key = "yt:abcdefghijk"
+            self.assertEqual(len(live["items"]), 2)
+            partial = run(live, [other])
+            self.assertEqual([r["table"] for r in partial["items"]], ["6"])
+            self.assertIn("빌리보드", partial["errors"])
+            self.assertEqual(partial["billiboard"]["pending"][key]["lastLiveAt"], live["billiboard"]["checked"])
+            for rows in ([], [dict(table, player1="")], [table, dict(table, liveYN="N")]):
+                partial = run(partial, rows)
+                self.assertNotIn(key, partial["billiboard"]["retired"])
+                self.assertNotIn(key, partial["billiboard"]["stopped"])
+                self.assertIn(key, partial["billiboard"]["pending"])
+                self.assertFalse(partial["items"])
+            restored = run(partial, [dict(table, player1="새선수"), other])
+            self.assertFalse(restored["errors"])
+            self.assertFalse(restored["billiboard"]["pending"])
+            self.assertIn("새선수", next(r["title"] for r in restored["items"] if r["id"] == key))
+            ended = run(partial, [dict(table, liveYN="N"), other])
+            self.assertIn(key, ended["billiboard"]["stopped"])
+            self.assertFalse(ended["billiboard"]["pending"])
+            switched = run(partial, [dict(table, liveUrl="https://www.youtube.com/live/12345123456"), other])
+            self.assertFalse(switched["billiboard"]["pending"])
+            self.assertNotIn(key, switched["billiboard"]["stopped"])
+
+    def test_billiboard_delayed_title_recovers_without_stale_opponents(self):
+        url = "https://www.youtube.com/watch?v=abcdefghijk"
+        table = dict(channelNumber=4, liveYN="Y", liveUrl=url, player1="가", player2="나")
+        def run(old, stamp, title):
+            def source(u):
+                if "billiboard" in u:
+                    return b.json.dumps({"result":"success", "channel":[table]})
+                return b.json.dumps({"title":title, "author_name":"PBA LIVE"})
+            data = {"items":[], "youtubeState":{}, "errors":[], "checked":stamp}
+            with patch.object(b, "read", side_effect=source), patch.object(b,"calendar",return_value={}):
+                b.apply_billiboard(data,old)
+            return data
+        live = run({}, "2026-12-21T01:00:00+00:00", "")
+        self.assertEqual(live["items"][0]["url"], url)
+        self.assertIn("확인 중", live["items"][0]["event"])
+        title = "[PBA 드림투어 6차전] 가 vs 나"
+        result = run(live, "2026-12-21T01:03:00+00:00", title)
+        self.assertEqual(result["items"][0]["title"], title)
+        table.update(player1="다",player2="라")
+        changed = run(result, "2026-12-21T01:04:00+00:00", title)
+        self.assertIn("다 vs 라", changed["items"][0]["title"])
+        self.assertEqual(changed["items"][0]["event"], result["items"][0]["event"])
+
     def test_table_reuses_watch_url_without_reusing_opponents_or_upload_day(self):
         row = b.youtube_row("a"*11, "[PBA 챔피언십 2026] 김선수 vs 이선수", "PBA LIVE", "2026-12-20")
         row["table"] = "4"
