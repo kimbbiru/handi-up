@@ -720,6 +720,7 @@ function syncDisplay() {
     : "YouTube 공개 피드 수집 전환 중 · 이전 기록을 표시합니다.";
   if (feed?.oauth?.status === "ok") {
     const o=feed.oauth;
+    if (o.pendingChannels) $("retryStatus").textContent+=" · 업로드 목록 재확인 대기 "+o.pendingChannels+"곳";
     $("retryStatus").textContent+=" · 공개 업로드 목록 순회 완료 "+o.completed+"/"+o.channels+"곳 · 과거 검색 "+o.searches+"페이지 · 영상 정보 갱신 "+o.refreshed+"편";
   } else if (feed?.oauth?.status && feed.oauth.status!=="off") {
     $("retryStatus").textContent+=" · YouTube 읽기 전용 조회 지연";

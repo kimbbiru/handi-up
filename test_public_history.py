@@ -90,6 +90,48 @@ class History(unittest.TestCase):
                 reader("videos",id=VID)
             self.assertEqual(r.call_count,1)
 
+    def test_empty_channel_response_does_not_block_other_uploads(self):
+        other = "UC"+"c"*22
+        saved_state = saved()
+        saved_state["official"]["channels"][other] = "Missing channel"
+        uploads = {CID: {"id":"UU"+CID[2:], "cursor":"next"}}
+        saved_state["atom"]["officialRead"] = {"uploads":uploads}
+        stats = {CID:{"checked":NOW.date().isoformat()}, other:{"count":38,"checked":"2026-12-20"}}
+        def fake(endpoint,**params):
+            if endpoint == "channels":
+                self.assertIn(other, params["id"])
+                raise ValueError("Incomplete list")
+            if endpoint == "playlistItems":
+                self.assertEqual(params["pageToken"], "next")
+            return response(endpoint,**params)
+        with patch("pathlib.Path.read_text", return_value="{}"):
+            report = yt.sync(fake,saved_state,{},[],set(),set(),stats,NOW)
+        self.assertEqual(report["completed"],1)
+        self.assertEqual(report["searches"],4)
+        self.assertEqual(report["pendingChannels"],1)
+        self.assertEqual(stats[other]["count"],38)
+        self.assertNotIn(other,uploads)
+        def recovered(endpoint,**params):
+            self.assertIn(other,params["id"])
+            return {"items":[dict(id=other,statistics=dict(subscriberCount="40"),
+                                  contentDetails=dict(relatedPlaylists=dict(uploads="UU"+other[2:])))]}
+        yt.channels(recovered,{other:"Missing channel"},stats,saved_state["atom"]["officialRead"],NOW)
+        self.assertIn(other,uploads)
+        self.assertEqual(stats[other]["count"],40)
+
+    def test_empty_list_requires_evidence(self):
+        reader = yt.Reader({}, {}, NOW)
+        reader.access = "test"
+        with patch.object(yt,"read_json",return_value={"kind":"youtube#channelListResponse","pageInfo":{"totalResults":0}}):
+            self.assertEqual(reader("channels",id=CID)["items"],[])
+        with patch.object(yt,"read_json",return_value={"pageInfo":{"totalResults":1}}):
+            with self.assertRaises(ValueError):
+                reader("channels",id=CID)
+        def limited(*args,**kwargs):
+            raise yt.ApiError("quotaExceeded")
+        with self.assertRaises(yt.ApiError):
+            yt.channels(limited,{CID:"당구교실"},{},{},NOW)
+
     def test_old_video_refresh_and_stats(self):
         s = saved()
         stats = {}

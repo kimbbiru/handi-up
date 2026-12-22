@@ -71,7 +71,13 @@ class Reader:
         query = urlencode({k:v for k,v in params.items() if v})
         data = read_json(Request("https://www.googleapis.com/youtube/v3/"+endpoint+"?"+query,
                                  headers={"Authorization":"Bearer "+self.access}))
-        if not isinstance(data.get("items"),list):
+        # Some empty list responses omit items. Never advance on a truncated page.
+        empty_kind = {"channels":"youtube#channelListResponse", "videos":"youtube#videoListResponse"}
+        if (endpoint in empty_kind and isinstance(data,dict) and "items" not in data
+                and data.get("kind") == empty_kind[endpoint] and not data.get("nextPageToken")
+                and isinstance(data.get("pageInfo"),dict) and data["pageInfo"].get("totalResults") == 0):
+            return dict(data,items=[])
+        if not isinstance(data,dict) or not isinstance(data.get("items"),list):
             raise ValueError("Incomplete list")
         return data
 
@@ -96,7 +102,17 @@ def channels(request, names, stats, state, now):
            and (stats.get(cid,{}).get("checked") != today or cid not in uploads)]
     for i in range(0,len(ids),50):
         batch = ids[i:i+50]
-        for row in request("channels",part="statistics,contentDetails",id=",".join(batch))["items"]:
+        try:
+            rows = request("channels",part="statistics,contentDetails",id=",".join(batch))["items"]
+        except ApiError as exc:
+            if str(exc) not in {"channelNotFound","channelForbidden"}:
+                raise
+            continue
+        except (ValueError,KeyError):
+            # Keep existing stats and cursors. Missing channels are retried on the next run.
+            print("Incomplete channel list, retrying later:",len(batch))
+            continue
+        for row in rows:
             cid = row["id"]
             if cid not in batch:
                 continue
@@ -220,7 +236,8 @@ def sync(request, saved, candidates, existing, known, blocked, stats, now):
         cursor = result.get("nextPageToken")
         entry.update(cursor=cursor,done=not cursor,next=0 if cursor else int(now.timestamp())+7*86400)
         report["pages"] += 1
-    report.update(completed=sum(bool(x.get("done")) for x in uploads.values()),channels=len(names))
+    report.update(completed=sum(bool(uploads.get(cid,{}).get("done")) for cid in names),
+                  channels=len(names),pendingChannels=sum(cid not in uploads for cid in names))
 
     pages = old.setdefault("pages",{})
     touched = old.setdefault("historyPageReadAt",{})
