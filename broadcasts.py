@@ -531,7 +531,64 @@ def next_upcoming_check(stream, now_seconds):
     return now_seconds + max(30, min(300, start - now_seconds - 120))
 
 
-def collect(mode, previous=None, live_feed=None, *, recent=None, replay_ids=None):
+# An Atom upload, a missed poll or a Billiboard stop is not proof of an archived stream.
+# Only accept publisher-labelled recordings. Require a new, distinct upload for table streams.
+RECORDED = re.compile(r"다시\s*보기|하이라이트|풀\s*(?:영상|경기|매치)|경기\s*영상|승부치기\s*(?:영상|모음)|\b(?:replay|highlights?|full\s+match)\b", re.I)
+RESERVED = re.compile(r"생중계|예정|생방송|실시간|예고|공개\s*예정|예약|#(?:shorts?|쇼츠)|\b(?:live|upcoming|premiere|streaming)\b",re.I)
+
+
+def protected_ids(feed):
+    board = feed.get("billiboard", {})
+    return (set(board.get("tables", {}).values()) | set(board.get("pending", {})) |
+            set(board.get("stopped", {})) | set(board.get("retired", {})) |
+            {x["id"] for x in feed.get("items", []) if x["id"].startswith("yt:")})
+
+
+def recorded_uploads(candidates, feed):
+    protected = protected_ids(feed)
+    for row in candidates:
+        key = row.get("id","")
+        title = row.get("title","")
+        if (not key.startswith("yt:") or not ID.fullmatch(key[3:]) or key in protected or
+                row.get("url") != "https://www.youtube.com/watch?v="+key[3:] or
+                not row.get("publishedAt") or row.get("table") or row.get("lastLiveAt") or
+                not RECORDED.search(title) or RESERVED.search(title) or EXCLUDE.search(title)):
+            continue
+        yield {**row, "replayEvidence":"publisher-labelled-upload"}
+
+
+def public_replays(feed, checked, *, full=False):
+    # Reuse the existing LIVE feed for the quarter-hour job. A full scan also
+    # checks entries older than the LIVE discovery horizon, independently of LIVE.
+    candidates = list(feed.get("candidates", []))
+    errors = []
+    if full:
+        from public_lessons import fetch
+        for cid, owner in CHANNELS.values():
+            try:
+                entries = fetch(cid,checked)
+            except (OSError, ValueError, ElementTree.ParseError) as exc:
+                errors.append("YouTube 채널 피드")
+                if getattr(exc, "code", None) in (403,429) or len(errors) >= 3:
+                    break
+                continue
+            for e in entries:
+                if "short" in e["forms"]:
+                    continue
+                row = youtube_row(e["id"],e["title"],owner,e["published"])
+                if row:
+                    row.update(publishedAt=e["publishedAt"], thumb=f"https://i.ytimg.com/vi/{e['id']}/hqdefault.jpg")
+                    if e["views"] is not None:
+                        row.update(views=e["views"],metricsChecked=now())
+                    candidates.append(row)
+            time.sleep(1)
+    else:
+        errors.extend(e for e in feed.get("errors",[]) if e!="SOOP")
+    found = {r["id"]:r for r in recorded_uploads(candidates, feed)}
+    return found, sorted(set(errors))
+
+
+def collect(mode, previous=None, live_feed=None, *, recent=None, replay_ids=None, public_only=False):
     live = mode in ("live", "recent")
     if mode == "recent" and (replay_ids is None or recent is None):
         raise ValueError("Missing replay candidates")
@@ -578,6 +635,16 @@ def collect(mode, previous=None, live_feed=None, *, recent=None, replay_ids=None
                 for r in group or []:
                     rows[r["id"]] = {**rows.get(r["id"], {}), **r}
     state = previous.get("youtubeState", {})
+    if public_only:
+        if mode != "archive":
+            raise ValueError("Use keyless_live or public_replays for other modes")
+        feed = live_feed or {}
+        current, warnings = public_replays(feed, datetime.now(timezone.utc), full=True)
+        for key, row in current.items():
+            rows.setdefault(key, row)
+        return dict(checked=now(), soopPlaylists=checked_playlists, youtubeState=state,
+                    discovery="atom", errors=sorted(set(errors + warnings)),
+                    items=sorted(rows.values(),key=lambda r:(r["date"],r["event"],r["id"]),reverse=True))
     if live:
         previous_live = {r["id"][3:] for r in previous.get("items", []) if r["id"].startswith("yt:")}
         # YouTube can clear the live flag before it supplies actualEndTime.

@@ -158,7 +158,11 @@ def publish_recent(updates, until, errors, *, cooldowns=None):
     """Small rolling feed. The hourly archive remains the source of older matches."""
     prior = previous(RECENT)
     rows = {r["id"]: r for r in prior.get("items", [])}
-    rows.update(updates)
+    for key, row in updates.items():
+        if row is None:
+            rows.pop(key, None)
+        else:
+            rows.setdefault(key, row)
     try:
         listing = broadcasts.soop("games/titles")
         games = [g for g in listing["title_list"] if g.get("playlist_idx")
@@ -194,24 +198,14 @@ def include_recent(archive, recent):
 
 
 def refresh_replays(feed, until):
-    # Only this archive task can request VOD details. No new search requests.
-    board = feed.get("billiboard", {})
-    active = set(board.get("tables", {}).values())
-    retired = set(board.get("retired", {})) - active
-    candidates = {r["id"] for r in feed.get("candidates", [])}
-    ids = {k[3:] for k in (candidates | retired) - active
-           if k.startswith("yt:") and broadcasts.ID.fullmatch(k[3:])}
+    active = broadcasts.protected_ids(feed)
     updates = {key: None for key in active}
-    errors = [e for e in feed.get("errors", []) if e != "SOOP"]
-    cooldowns = dict(previous(RECENT).get("cooldowns", {}))
-    if not fresh_live(feed):
-        errors.append("중계 목록")
-    elif ids:
-        day = datetime.now(timezone.utc).date().isoformat()
-        state = {"cooldowns": cooldowns, "awaitingEnd": {k[3:]: day for k in retired if k[3:] in ids}}
-        result = broadcasts.collect("recent", {"youtubeState": state}, recent=updates, replay_ids=ids)
-        errors.extend(result["errors"])
-    publish_recent(updates, until, errors, cooldowns=cooldowns)
+    if fresh_live(feed):
+        verified, errors = broadcasts.public_replays(feed, datetime.now(timezone.utc))
+        updates.update(verified)
+    else:
+        errors = ["중계 목록"]
+    publish_recent(updates, until, errors)
 
 
 def queue_replays(until):
@@ -238,7 +232,7 @@ def main(mode):
     started = datetime.now(timezone.utc).isoformat(timespec="seconds")
     until = None
     def collect():
-        data = broadcasts.keyless_live(old) if mode == "live" else broadcasts.collect(mode,old,live_feed)
+        data = broadcasts.keyless_live(old) if mode == "live" else broadcasts.collect(mode,old,live_feed,public_only=True)
         if mode == "live":
             if until:
                 data["replayUntil"] = until.isoformat()
@@ -259,22 +253,16 @@ def main(mode):
         return data
     if mode == "archive":
         deadline = time.monotonic() + 55 * 60
-        def cursors(snapshot):
-            return {name: snapshot.get(name, {}).get("history", {}).get("token")
-                    for name in broadcasts.CHANNELS if not snapshot.get(name, {}).get("history", {}).get("done")}
         while True:
-            before = cursors(old.get("youtubeState", {}))
             soop_before = old.get("soopChannels", {})
             data = collect()
             publish(filename, data)
             print("Replay archive:", len(data["items"]), "source warnings:", data["errors"], flush=True)
-            state = data["youtubeState"]
-            remaining = cursors(state)
             soop = data.get("soopChannels", {})
             soop_pending = any(not channel.get("done") for channel in soop.values())
-            if (not remaining and not soop_pending) or data["errors"] or state.get("pendingDetails") or time.monotonic() >= deadline:
+            if not soop_pending or data["errors"] or time.monotonic() >= deadline:
                 return
-            if remaining == before and soop == soop_before:
+            if soop == soop_before:
                 return
             old = data
             live_feed = previous("broadcast-live.json")

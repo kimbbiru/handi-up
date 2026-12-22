@@ -103,6 +103,8 @@ def load_state():
 
 
 def pauses(state, now):
+    if "atom" in state:
+        return []  # Keep historical API checkpoints offline, out of the public queue.
     waits = [{"scope": scope, "until": info["until"], "reason": info["reason"]}
              for scope, info in state.get("official", {}).get("cooldowns", {}).items()]
     return sorted(waits, key=lambda w: datetime.fromisoformat(w["until"]))
@@ -113,6 +115,13 @@ def choose_mode(event, state, report, now):
         return "regular"
     retry_due = any(datetime.fromisoformat(p["until"]) <= now
                     for p in state.get("official", {}).get("cooldowns", {}).values())
+    if "atom" in state:
+        retry_due = False
+        atom = state["atom"]
+        last = atom.get("last", {})
+        if last.get("errors") and last.get("checked"):
+            due = datetime.fromisoformat(last["checked"]) + timedelta(hours=1)
+            retry_due = now >= due and now.timestamp() >= atom.get("retryAfter", 0)
     if event in ("schedule", "push") and report.get("lastRegularWindow") != window_start(now, report):
         return "regular"
     if retry_due:
@@ -191,7 +200,7 @@ def record_health(report, event, mode, started):
         return checked and datetime.fromisoformat(checked) >= started
 
     if mode in ("regular","resume"):
-        record("lessons",os.getenv("HISTORY")=="success" and not report.get("pauses"))
+        record("lessons",os.getenv("HISTORY")=="success" and not report.get("pauses") and not report.get("atom", {}).get("errors") and report.get("atom", {}).get("success", 1) > 0)
     if mode == "regular" or os.getenv("BRIEFING_MODE") == "retry":
         data = js_value((ROOT/"briefing-data.js").read_text("utf8"))
         for name, key in (("news","news"),("ranking","ranks"),("schedule","calendar")):
@@ -232,6 +241,8 @@ def main():
     else:
         baseline = json.loads(args.snapshot.read_text("utf8"))
         state = load_state()
+        if "atom" in state:
+            report["atom"] = state["atom"].get("last", {})
         report["pauses"] = pauses(state, now)
         report["coverage"] = history_coverage(state, now.date())
         from history_thumbnails import needs_evidence, review_url, second_pass
@@ -251,7 +262,7 @@ def main():
             "retry": sum(bool(second_pass(row)) for row in reviewable),
         }
         if args.mode != "publish":
-            status = "partial" if args.partial else ("limited" if report["pauses"] else "checked")
+            status = "partial" if args.partial or report.get("atom", {}).get("errors") or not report.get("atom", {}).get("success", 1) else ("limited" if report["pauses"] else "checked")
             from lesson_history import STATE, atomic, packed
             seen = set(state.get("countedLessonIds", []))
             add_window(report, baseline["start"], set(baseline["ids"]), catalogue(), now.isoformat(timespec="minutes"), status, seen=seen,

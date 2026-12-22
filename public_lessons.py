@@ -1,0 +1,203 @@
+"""Bounded YouTube Atom collection. Only the public feed supplies video metadata."""
+from datetime import datetime, timedelta
+import gzip
+import json
+import re
+import time
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError
+from xml.etree import ElementTree as ET
+
+import collect as c
+
+CHANNEL = re.compile(r"UC[A-Za-z0-9_-]{22}")
+LIST = re.compile(r"(?:PL[A-Za-z0-9_-]{10,80}|UU(?:SH|LF)[A-Za-z0-9_-]{22})")
+BROADCAST = re.compile(r"\b(?:live|premiere|upcoming|streaming)\b|생중계|실시간|생방송|공개\s*예정|방송\s*예정", re.I)
+FORM = {"UUSH": "short", "UULF": "long"}
+ATOM = "{http://www.w3.org/2005/Atom}"
+YT = "{http://www.youtube.com/xml/schemas/2015}"
+MEDIA = "{http://search.yahoo.com/mrss/}"
+
+
+def parse(raw, source, now):
+    root = ET.fromstring(raw)
+    channel = bool(CHANNEL.fullmatch(source))
+    if root.tag != ATOM + "feed" or not (channel or LIST.fullmatch(source)):
+        raise ValueError("Invalid Atom feed")
+    if channel:
+        if root.findtext(YT+"channelId") not in (source, source[2:]):
+            raise ValueError("Channel mismatch")
+    else:
+        pid = root.findtext(YT+"playlistId") or root.findtext(ATOM+"id", "").removeprefix("yt:playlist:")
+        if pid != source and not (source.startswith("PL") and pid == source[2:]):
+            raise ValueError("Playlist mismatch")
+    result = []
+    for entry in root.findall(ATOM+"entry"):
+        vid = entry.findtext(YT+"videoId", "")
+        cid = entry.findtext(YT+"channelId", "")
+        if not c.ID.fullmatch(vid) or not CHANNEL.fullmatch(cid):
+            continue
+        if channel and cid != source or source[:4] in FORM and cid[2:] != source[4:]:
+            continue
+        try:
+            stamp = datetime.fromisoformat(entry.findtext(ATOM+"published", "").replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if not stamp.tzinfo or stamp > now:
+            continue
+        title = entry.findtext(ATOM+"title", "").strip()
+        author = entry.findtext(ATOM+"author/"+ATOM+"name", "").strip()
+        if not title or not author or title in ("Deleted video", "Private video"):
+            continue
+        links = {x.get("href") for x in entry.findall(ATOM+"link")}
+        direct = "https://www.youtube.com/shorts/" + vid in links
+        forms = {FORM[source[:4]]} if source[:4] in FORM else set()
+        if direct:
+            forms.add("short")
+        stats = entry.find(".//"+MEDIA+"statistics")
+        views = stats.get("views","") if stats is not None else ""
+        result.append(dict(id=vid, channelId=cid, channel=author, title=title,
+                           published=stamp.astimezone(c.KST).date().isoformat(),
+                           publishedAt=stamp.isoformat(), forms=sorted(forms),
+                           views=int(views) if re.fullmatch(r"\d{1,15}", views) else None))
+    if not result and root.findall(ATOM+"entry"):
+        raise ValueError("No usable video entries")
+    return result
+
+
+def fetch(source, now):
+    field = "channel_id" if CHANNEL.fullmatch(source) else "playlist_id"
+    if field == "playlist_id" and not LIST.fullmatch(source):
+        raise ValueError("Bad feed ID")
+    url = "https://www.youtube.com/feeds/videos.xml?" + field + "=" + source
+    with urlopen(Request(url, headers={"User-Agent":"HandiUp/1.0 (public channel feeds)"}),timeout=10) as response:
+        raw = response.read(2_000_001)
+    if len(raw) > 2_000_000:
+        raise ValueError("Oversized feed")
+    return parse(raw, source, now)
+
+
+def select(sources, checks, count, epoch):
+    # Attempt timestamps, including failures, prevent an inaccessible channel blocking the queue.
+    ready = [k for k in sources if checks.get(k, {}).get("next", 0) <= epoch]
+    return sorted(ready, key=lambda k: checks.get(k, {}).get("at", 0))[:count]
+
+
+def scan(sources, state, now, fetcher=fetch, sleep=time.sleep):
+    epoch = int(now.timestamp())
+    checks = state.setdefault("checks", {})
+    successful = failed = consecutive = 0
+    rows = []
+    for key in dict.fromkeys(sources):
+        if state.get("retryAfter", 0) > epoch or consecutive >= 4:
+            break
+        if successful + failed:
+            sleep(1.1)
+        try:
+            batch = fetcher(key, now)
+        except (OSError, ValueError, ET.ParseError) as exc:
+            code = getattr(exc, "code", None)
+            attempts = checks.get(key, {}).get("attempts", 0)+1
+            delay = 86400*7 if code in (404,410) else min(86400,1800*2**min(attempts,6))
+            checks[key] = dict(at=epoch, error=code or type(exc).__name__, attempts=attempts, next=epoch+delay)
+            failed += 1
+            if code not in (404,410):
+                consecutive += 1
+            if code in (403,429) or isinstance(exc, HTTPError) and exc.headers and exc.headers.get("Retry-After"):
+                retry = exc.headers.get("Retry-After","") if exc.headers else ""
+                if retry and not retry.isdigit():
+                    from email.utils import parsedate_to_datetime
+                    try:
+                        retry = str(int(parsedate_to_datetime(retry).timestamp())-epoch)
+                    except (TypeError,ValueError,OverflowError):
+                        retry = ""
+                state["retryAfter"] = epoch + max(21600,int(retry) if retry.isdigit() else 0)
+                break
+            continue
+        checks[key] = dict(at=epoch, size=len(batch))
+        successful += 1
+        consecutive = 0
+        rows.extend(batch)
+    return rows, successful, failed
+
+
+def merge(rows, pending, known, blocked, now):
+    from lesson_history import relevant
+    merged = {}
+    for item in rows:
+        k = item["id"]
+        if k in known or k in blocked or item["published"] < (now.date()-timedelta(days=3652)).isoformat():
+            continue
+        if BROADCAST.search(item["title"]) or not relevant(item["title"],item["channel"]):
+            continue
+        prior = merged.get(k) or pending.get(k, {})
+        if prior and prior["channelId"] != item["channelId"]:
+            continue
+        merged[k] = {**item, "forms":sorted(set(prior.get("forms",[])) | set(item["forms"]))}
+    additions = {}
+    for k,row in merged.items():
+        if len(row["forms"]) != 1:
+            pending[k] = row
+            continue
+        pending.pop(k,None)
+        shots = c.tags(row["title"], c.SHOTS)
+        topics = c.tags(row["title"], c.TOPICS)
+        card = {key:row[key] for key in ("channel","channelId","title","published","id")}
+        card.update(format=row["forms"][0], topics=topics or ([] if shots else ["종합 레슨"]),
+                    shots=shots, caption="", remoteThumb=True, tagReview="title",
+                    thumbnailUrl=f"https://i.ytimg.com/vi/{k}/hqdefault.jpg")
+        if row.get("views") is not None:
+            card.update(views=row["views"],viewsChecked=now.date().isoformat())
+        additions[k] = card
+    return additions
+
+
+def main():
+    from lesson_history import STATE, LIBRARY, PREFIX, atomic, packed
+    from collection_updates import js_value, catalogue
+    now = datetime.now(c.KST)
+    epoch = int(now.timestamp())
+    saved = json.loads(gzip.decompress(STATE.read_bytes()))
+    old = saved.get("official", {})
+    state = saved.setdefault("atom", {})
+    pending = state.setdefault("pending", {})
+    checks = state.setdefault("checks", {})
+    known = set(catalogue())
+    blocked = set(saved.get("rejected", [])) | set(saved.get("heldLessonRecords", {})) | set(saved.get("teamLeagueClips", {}))
+    for vid in list(pending):
+        if vid in known or vid in blocked:
+            del pending[vid]
+    primary = json.loads((c.ROOT/"lesson-sources.json").read_text("utf8"))
+    def choose(keys, n):
+        return select([k for k in keys if CHANNEL.fullmatch(k) or LIST.fullmatch(k)], checks, n, epoch)
+    primary_ids = choose(primary, 48)
+    secondary = choose([k for k in old.get("channels", {}) if k not in primary], 20)
+    lists = choose(old.get("curatedDiscovery",{}).get("lists",{}), 12)
+    # Interleave sources so a failure streak never starves the secondary queues.
+    from itertools import zip_longest
+    queue = [key for group in zip_longest(primary_ids, secondary, lists) for key in group if key]
+    rows, ok, errors = scan(queue, state, now)
+    additions = merge(rows, pending, known, blocked, now)
+    # Public format-specific playlist membership is evidence, a watch URL or hashtag alone is not.
+    if ok and errors < 4 and pending:
+        feeds = list(dict.fromkeys(prefix+v["channelId"][2:] for v in pending.values() for prefix in FORM))
+        formats, more, failed = scan(choose(feeds,24), state, now)
+        additions.update(merge(formats, pending, known | additions.keys(), blocked, now))
+        ok += more
+        errors += failed
+    if not ok and not errors and state.get("retryAfter",0)>epoch:
+        errors = 1
+    if additions:
+        existing = js_value(LIBRARY.read_text("utf8"))
+        # Preserve prior metadata, manual tags and the relative order of existing cards.
+        combined = existing + list(additions.values())
+        combined.sort(key=lambda row: row.get("published") or "", reverse=True)
+        atomic(LIBRARY, PREFIX.encode()+packed(combined)+b";\n")
+    state["last"] = dict(checked=now.isoformat(timespec="seconds"), success=ok, errors=errors,
+                         pending=len(pending), added=len(additions), feeds=len(checks))
+    atomic(STATE, gzip.compress(packed(saved), mtime=0))
+    print("Public YouTube Atom:", state["last"],flush=True)
+
+
+if __name__ == "__main__":
+    main()

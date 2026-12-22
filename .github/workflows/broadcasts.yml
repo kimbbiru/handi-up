@@ -21,8 +21,7 @@ on:
     paths:
       - broadcasts.py
       - collect.py
-      - youtube_history_api.py
-      - search_budget.py
+      - public_lessons.py
       - broadcast_feed.py
       - soop_replay_history.py
       - soop_station.py
@@ -69,12 +68,10 @@ jobs:
       queue: max
     steps:
       - uses: actions/checkout@v6
-      - run: python3 -m unittest test_broadcasts test_soop_replay_history
+      - run: python3 -m unittest test_broadcasts test_soop_replay_history test_public_feeds
       - name: Check sources and publish feed
         env:
           GH_TOKEN: ${{ github.token }}
           LIVE_HANDOFF: ${{ vars.LIVE_HANDOFF != 'off' && 'on' || 'off' }}
-          SHARED_YOUTUBE_SEARCH: '1'
           RECENT_UNTIL: ${{ inputs.recent_until }}
-          YOUTUBE_API_KEY: ${{ matrix.mode != 'live' && secrets.YOUTUBE_API_KEY || '' }}
         run: python3 broadcast_feed.py "${{ matrix.mode }}"

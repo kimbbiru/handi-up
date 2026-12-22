@@ -109,7 +109,7 @@ class BroadcastTest(unittest.TestCase):
             self.assertFalse(ended["items"])
             read.assert_called_once()
 
-    def test_recent_looks_up_only_replay_candidates(self):
+    def test_recent_never_uses_api_even_with_inherited_key(self):
         import broadcast_feed as feed
         ended, other, active = ["yt:"+v*11 for v in "abc"]
         live = {"checked": b.now(), "candidates":[{"id":other},{"id":active}],
@@ -119,7 +119,8 @@ class BroadcastTest(unittest.TestCase):
              patch.object(b, "with_checkpoint") as factory, patch.object(feed, "previous", return_value={}), patch.object(feed, "publish_recent") as publish:
             factory.return_value.return_value = {"items":[]}
             feed.refresh_replays(live, None)
-            self.assertEqual(factory.return_value.call_args.kwargs["id"], ended[3:]+","+other[3:])
+            factory.assert_not_called()
+            self.assertNotIn(other, publish.call_args.args[0])
             self.assertIsNone(publish.call_args.args[0][active])
 
     def test_billiboard_replaces_finished_tables_without_channel_feed_or_key(self):

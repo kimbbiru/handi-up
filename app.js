@@ -87,7 +87,7 @@ function subscriberRecord(videos) {
 function subscriberLabel(record) {
   if (record === null) return "";
   if (record?.hidden) return "YouTube 구독자 비공개";
-  return Number.isSafeInteger(record?.count) ? "YouTube 구독자 " + record.count.toLocaleString("ko-KR") + "명" : "YouTube 구독자 수 미확인";
+  return Number.isSafeInteger(record?.count) ? "YouTube 구독자 " + record.count.toLocaleString("ko-KR") + "명" + (record.checked ? " · "+record.checked+" 기준" : " · 이전 확인값") : "YouTube 구독자 수 미확인";
 }
 
 function topLessons(items) {
@@ -599,7 +599,7 @@ async function checkSchedule(){
           const {jobs}=await read("/actions/runs/"+run.id+"/jobs?per_page=100");
           const build=jobs.find(job=>job.name==="build");
           const steps=build?.steps || [];
-          const targets=[["레슨","Collect recent lessons and resume history via YouTube Data API"],
+          const targets=[["레슨","Collect lessons from public YouTube feeds"],
             ["뉴스·랭킹·대회","Collect news, rankings and tournaments"],["SNS","Collect public billiards social posts"]];
           const state=item=>item ? (labels[item.conclusion || item.status] || item.conclusion || item.status) : "기록 대기";
           let details;
@@ -675,10 +675,10 @@ function syncDisplay() {
     scheduledLink.href="https://github.com/kimbbiru/handi-up/actions/"+(exact?"runs/"+health.scheduledRun:"workflows/refresh.yml?query=event%3Aschedule");
     scheduledLink.textContent=exact?"마지막 레슨 예약 실행 상세 ↗":"GitHub 예약 실행 기록 ↗";
   }
-  const scope = {historySearch:"과거 영상 검색", search:"영상 검색", data:"영상·채널 정보", html:"원본 페이지"};
-  $("retryStatus").textContent = (report?.pauses || []).map(p=>
-    (scope[p.scope]||p.scope)+" 대기 ("+(p.reason==="searchBudget"?"수집기 일일 검색 예산":p.reason)+") · "+stamp(p.until)+" 이후 수집 실행에서 재시도"
-  ).join(" / ");
+  const feed=report?.atom;
+  $("retryStatus").textContent = feed
+    ? "YouTube 공개 피드 · 최근 확인 "+stamp(feed.checked)+" · 정상 "+feed.success+"개 · 지연 "+feed.errors+"개 · 형식 확인 대기 "+feed.pending+"편"
+    : "YouTube 공개 피드 수집 전환 중 · 이전 기록을 표시합니다.";
   const coverage=report?.coverage;
   const panel=$("coveragePanel");
   if(panel){
@@ -713,7 +713,7 @@ function syncDisplay() {
       }
       if(coverage.resumeQueue?.length){
         const queue=element("details"), list=element("ol");
-        queue.append(element("summary","","저장 지점에서 재개할 검색 "+coverage.resumeQueue.length+"건"));
+        queue.append(element("summary","","이전 검색 보류 "+coverage.resumeQueue.length+"건"));
         for(const job of coverage.resumeQueue)list.append(element("li","",job.start+" ~ "+job.end+" · "+job.query));
         queue.append(list);messages.push(queue);
       }
@@ -725,7 +725,7 @@ function syncDisplay() {
       }
       if(Number.isInteger(coverage.awaitingFormat)){
         const last=coverage.formatReview;
-        messages.push(element("p","","숏폼·롱폼 판정 대기 "+coverage.awaitingFormat+"편"+(last?" · 최근 재조회 "+last.checked+" · "+last.examined+"편 중 형식 확인 "+last.resolved+"편":"")));
+        messages.push(element("p","","이전 검색의 숏폼·롱폼 판정 보류 "+coverage.awaitingFormat+"편"+(last?" · 최근 재조회 "+last.checked+" · "+last.examined+"편 중 형식 확인 "+last.resolved+"편":"")));
       }
       if(coverage.membership){
         const probe=coverage.membership;
@@ -733,7 +733,7 @@ function syncDisplay() {
       }
       if(coverage.curated){
         const c=coverage.curated;
-        messages.push(element("p","","공개 레슨 재생목록 · 발견 "+c.known+"개 · 조회 시도 "+c.checked+"개 · 다음 페이지 대기 "+c.continuing+"개"));
+        messages.push(element("p","","공개 레슨 재생목록 · 발견 "+c.known+"개 · 조회 시도 "+c.checked+"개 · 이전 검색 미완료 "+c.continuing+"개"));
       }
       const metrics=report.historyMetrics;
       if(metrics)messages.push(element("p","","과거 레슨 "+metrics.total.toLocaleString("ko-KR")+"편 · 조회수 미확인 "+metrics.noViews+"편 · 길이 미확인 "+metrics.noDuration+"편 · 이전 조회수 표시 "+metrics.previousViews+"편"));
@@ -744,7 +744,7 @@ function syncDisplay() {
         const describe=p=>p.year+"년 ‘"+p.query+"’ · "+stamp(p.checked)+" · "+(p.finished?"마지막 페이지":"다음 페이지 저장");
         messages.push(element("p","","기록 시작 후 읽은 과거 검색 페이지 "+progress.pagesRead+"개 · 최근 "+describe(progress.lastRead)));
         if(progress.lastResume)messages.push(element("p","","저장 지점에서 재개한 검색 · "+describe(progress.lastResume)));
-      }else messages.push(element("p","","과거 검색의 다음 페이지를 읽으면 검색어와 확인 시각이 표시됩니다."));
+      }else messages.push(element("p","","과거 검색 기록이 없습니다."));
       $("historyCoverage").replaceChildren(...messages,list,channels);
     }
   }
