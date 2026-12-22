@@ -8,6 +8,7 @@ on:
       - 'system-tags.js'
       - 'briefing.js'
       - 'index.html'
+      - 'privacy.html'
       - 'sw.js'
       - 'lesson-tools.js'
       - 'channel-stats.js'

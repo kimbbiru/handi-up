@@ -679,6 +679,15 @@ function syncDisplay() {
   $("retryStatus").textContent = feed
     ? "YouTube 공개 피드 · 최근 확인 "+stamp(feed.checked)+" · 정상 "+feed.success+"개 · 지연 "+feed.errors+"개 · 형식 확인 대기 "+feed.pending+"편"
     : "YouTube 공개 피드 수집 전환 중 · 이전 기록을 표시합니다.";
+  if (feed?.oauth?.status === "ok") {
+    const o=feed.oauth;
+    $("retryStatus").textContent+=" · 공개 업로드 목록 순회 완료 "+o.completed+"/"+o.channels+"곳 · 과거 검색 "+o.searches+"페이지 · 영상 정보 갱신 "+o.refreshed+"편";
+  } else if (feed?.oauth?.status && feed.oauth.status!=="off") {
+    $("retryStatus").textContent+=" · YouTube 읽기 전용 조회 지연";
+  } else if (feed?.history?.total) {
+    const h=feed.history;
+    $("retryStatus").textContent+=" · 보관한 영상 ID 중 확인 대기 "+h.remaining.toLocaleString("ko-KR")+"개 · 지난 과거 영상 확인에서 "+h.added+"편 추가"+(h.errors ? " · 조회 지연 "+h.errors+"개" : "");
+  }
   const coverage=report?.coverage;
   const panel=$("coveragePanel");
   if(panel){

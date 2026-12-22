@@ -1,0 +1,354 @@
+"""Optional, public-only YouTube reads. Credentials never enter checkpoints or URLs."""
+import json
+import os
+import re
+from datetime import datetime, timedelta
+from urllib.parse import urlencode
+from urllib.request import Request, build_opener, HTTPRedirectHandler
+from urllib.error import HTTPError
+from zoneinfo import ZoneInfo
+
+import collect as c
+from lesson_history import QUERIES, relevant
+from youtube_history_api import (duration, historical_search_jobs, lesson_format, resume_queue,
+                                 ApiError, playlist_form, resume_time)
+
+SCOPE = "https://www.googleapis.com/auth/youtube.readonly"
+PACIFIC = ZoneInfo("America/Los_Angeles")
+SECRET = "HANDI_YT_READONLY"
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
+def read_json(req):
+    try:
+        with build_opener(NoRedirect).open(req, timeout=12) as response:
+            return json.load(response)
+    except HTTPError as exc:
+        try:
+            reason = json.load(exc)["error"]["errors"][0]["reason"]
+        except (KeyError, IndexError, ValueError, TypeError):
+            reason = str(exc.code)
+        raise ApiError(reason, exc.headers.get("Retry-After")) from None
+
+
+def token(config):
+    form = {k:config[k] for k in ("client_id","client_secret","refresh_token")}
+    form["grant_type"] = "refresh_token"
+    result = read_json(Request("https://oauth2.googleapis.com/token", data=urlencode(form).encode()))
+    if set(result.get("scope","").split()) != {SCOPE}:
+        raise ApiError("scope")
+    return result["access_token"]
+
+
+class Reader:
+    def __init__(self, config, budget, now, limit=180):
+        self.budget = budget
+        self.limit = limit
+        self.used = 0
+        self.config = config
+        self.access = None
+        today = now.astimezone(PACIFIC).date().isoformat()
+        if today != budget.get("day"):
+            budget.update(day=today, data=0, search=0)
+
+    def __call__(self, endpoint, **params):
+        required = {"channels":"id","videos":"id","playlistItems":"playlistId","search":"q"}
+        if (endpoint not in required or not params.get(required[endpoint])
+                or set(params) - {"id","part","playlistId","pageToken","videoId","maxResults",
+                                  "q","order","publishedAfter","publishedBefore","type"}):
+            raise ValueError("Unsupported request")
+        group = "search" if endpoint == "search" else "data"
+        if self.used >= self.limit or self.budget[group] >= (20 if group == "search" else (2200 if self.limit==8 else 1100)):
+            raise ApiError("localLimit")
+        if not self.access:
+            self.access = token(self.config)
+        self.used += 1
+        self.budget[group] += 1
+        query = urlencode({k:v for k,v in params.items() if v})
+        data = read_json(Request("https://www.googleapis.com/youtube/v3/"+endpoint+"?"+query,
+                                 headers={"Authorization":"Bearer "+self.access}))
+        if not isinstance(data.get("items"),list):
+            raise ValueError("Incomplete list")
+        return data
+
+
+def public_video(item):
+    return (item.get("status",{}).get("privacyStatus") == "public"
+            and item.get("snippet",{}).get("liveBroadcastContent") == "none"
+            and not item.get("liveStreamingDetails"))
+
+
+def video_batch(request, ids):
+    if not ids:
+        return []
+    return request("videos",part="snippet,contentDetails,statistics,status,liveStreamingDetails",
+                   id=",".join(ids))["items"]
+
+
+def channels(request, names, stats, state, now):
+    uploads = state.setdefault("uploads", {})
+    today = now.date().isoformat()
+    ids = [cid for cid in names if re.fullmatch(r"UC[\w-]{22}",cid,re.ASCII)
+           and (stats.get(cid,{}).get("checked") != today or cid not in uploads)]
+    for i in range(0,len(ids),50):
+        batch = ids[i:i+50]
+        for row in request("channels",part="statistics,contentDetails",id=",".join(batch))["items"]:
+            cid = row["id"]
+            if cid not in batch:
+                continue
+            values = row.get("statistics",{})
+            record = dict(name=names[cid],checked=today)
+            if values.get("hiddenSubscriberCount"):
+                record["hidden"] = True
+            elif str(values.get("subscriberCount","")).isdigit():
+                record["count"] = int(values["subscriberCount"])
+            stats[cid] = record
+            pid = row.get("contentDetails",{}).get("relatedPlaylists",{}).get("uploads")
+            if pid and uploads.get(cid,{}).get("id") != pid:
+                uploads[cid] = {"id":pid}
+
+
+def sync(request, saved, candidates, existing, known, blocked, stats, now):
+    from public_lessons import merge, FORM, BROADCAST
+    old, atom = saved["official"], saved["atom"]
+    state = atom.setdefault("officialRead", {})
+    names = {**old["channels"], **json.loads((c.ROOT/"lesson-sources.json").read_text("utf8"))}
+    channels(request,names,stats,state,now)
+    by_id = {row["id"]:row for row in existing}
+    pending = atom["pending"]
+    checked = now.date().isoformat()
+    forms = state.setdefault("formats", {})
+    lookup = state.setdefault("formatQueue", {})
+    reviewed = state.setdefault("reviewed", {})
+    report = state["last"] = dict(added=0, refreshed=0, pages=0, searches=0)
+    def consume(ids, owner=None):
+        batch = list(dict.fromkeys(v for v in ids if c.ID.fullmatch(v) and v not in blocked))
+        rows = []
+        details = {}
+        for item in video_batch(request,batch):
+            vid = item["id"]
+            if vid not in batch or not public_video(item):
+                continue
+            sn = item["snippet"]
+            cid = sn["channelId"]
+            if owner and owner != cid:
+                continue
+            date = datetime.fromisoformat(sn["publishedAt"].replace("Z","+00:00")).astimezone(c.KST)
+            seconds = duration(item["contentDetails"]["duration"])
+            if date > now or not seconds:
+                continue
+            day = date.date().isoformat()
+            metrics = dict(seconds=seconds,published=day,metadataChecked=checked)
+            views = item.get("statistics",{}).get("viewCount")
+            if str(views).isdigit():
+                metrics.update(views=int(views), viewsChecked=checked)
+            if vid in known:
+                if vid in by_id and by_id[vid].get("channelId") == cid:
+                    by_id[vid].update(metrics)
+                    report["refreshed"] += 1
+                continue
+            if not relevant(sn["title"],sn["channelTitle"]) or BROADCAST.search(sn["title"]):
+                continue
+            pid = candidates.get(vid,"")
+            form = FORM.get(pid[:4]) if pid[4:] == cid[2:] else None
+            form = lesson_format(form or forms.get(vid),seconds,date.date())
+            if not form:
+                lookup[vid] = cid
+                continue
+            rows.append(dict(id=vid,title=sn["title"],channel=sn["channelTitle"],
+                             channelId=cid,published=day,forms=[form]))
+            details[vid] = metrics
+        additions = merge(rows,pending,known,blocked,now,all_years=True)
+        for vid,card in additions.items():
+            card.update(details[vid])
+            existing.append(card)
+            known.add(vid)
+            by_id[vid] = card
+            lookup.pop(vid,None)
+            report["added"] += 1
+
+    # Revisit missing durations and the oldest measurements first.
+    refresh = state.setdefault("refresh", {})
+    refresh_ids = sorted((v for v in by_id if c.ID.fullmatch(v) and v not in blocked
+                          and refresh.get(v,"") < checked),
+                         key=lambda v:(refresh.get(v,""),bool(by_id[v].get("seconds")),v))[:1250]
+    for i in range(0,len(refresh_ids),50):
+        batch = refresh_ids[i:i+50]
+        consume(batch)
+        refresh.update(dict.fromkeys(batch,checked))
+
+    # Resolve a limited number of uncertain Shorts. Never infer a Short from duration alone.
+    for vid in list(lookup)[:6]:
+        cid = lookup.pop(vid)
+        if vid in known or vid in blocked:
+            continue
+        lookup[vid] = cid
+        match = playlist_form(request,vid,cid)
+        if match:
+            forms[vid] = match
+            consume([vid],cid)
+    checks = [v for v in candidates if v not in known and v not in blocked and v not in reviewed][:500]
+    for i in range(0,len(checks),50):
+        batch = checks[i:i+50]
+        consume(batch)
+        reviewed.update(dict.fromkeys(batch,checked))
+
+    # Only advance an upload or search cursor after its video details have been processed.
+    uploads = state["uploads"]
+    for cid,entry in sorted(uploads.items(),key=lambda p:p[1].get("at",0)):
+        if report["pages"] >= 42:
+            break
+        if entry.get("next",0) > now.timestamp():
+            continue
+        entry["at"] = int(now.timestamp())
+        try:
+            result = request("playlistItems",part="contentDetails,status",playlistId=entry["id"],
+                             maxResults=50,pageToken=entry.get("cursor"))
+        except ApiError as exc:
+            if str(exc) in {"invalidPageToken","playlistNotFound","playlistItemsNotAccessible"}:
+                entry.pop("cursor",None)
+                entry.update(next=int(now.timestamp())+86400,done=False)
+                continue
+            raise
+        ids = [x["contentDetails"]["videoId"] for x in result["items"]
+               if x.get("status",{}).get("privacyStatus")=="public"]
+        consume([v for v in ids if v not in known],cid)
+        cursor = result.get("nextPageToken")
+        entry.update(cursor=cursor,done=not cursor,next=0 if cursor else int(now.timestamp())+7*86400)
+        report["pages"] += 1
+    report.update(completed=sum(bool(x.get("done")) for x in uploads.values()),channels=len(names))
+
+    pages = old.setdefault("pages",{})
+    touched = old.setdefault("historyPageReadAt",{})
+    dense = old.setdefault("denseSearch",{})
+    windows = old.setdefault("searchWindows",{})
+    jobs = list(historical_search_jobs(now.date()-timedelta(days=3652),now.date(),QUERIES,dense))
+    queue = resume_queue(jobs,pages,touched) + [job for job in jobs if job[0] not in pages]
+    for task,query,left,right in queue[:4]:
+        after,before = windows.setdefault(task,[left.isoformat(),(right+timedelta(days=1)).isoformat()])
+        try:
+            result = request("search",part="snippet",type="video",q=query,order="date",maxResults=50,
+                             publishedAfter=after+"T00:00:00+09:00",publishedBefore=before+"T00:00:00+09:00",
+                             pageToken=pages.get(task))
+        except ApiError as exc:
+            if str(exc)=="invalidPageToken":
+                pages.pop(task,None)
+                continue
+            raise
+        consume([x["id"]["videoId"] for x in result["items"] if x["id"].get("videoId")])
+        if task.count("/")<4 and result.get("pageInfo",{}).get("totalResults",0)>=450:
+            dense[task] = True
+        pages[task] = result.get("nextPageToken") or False
+        touched[task] = now.isoformat()
+        if pages[task] is False:
+            windows.pop(task,None)
+        report["searches"] += 1
+    return report
+
+
+def run_optional(saved, candidates, existing, known, blocked, now):
+    from collection_updates import js_value
+    from lesson_history import packed, atomic
+    config = os.getenv(SECRET)
+    if not config:
+        return {"status":"off"}
+    state = saved["atom"].setdefault("officialRead", {})
+    if state.get("after",0)>now.timestamp():
+        return {"status":"paused"}
+    stats_path = c.ROOT/"channel-stats.js"
+    stats = js_value(stats_path.read_text("utf8"))
+    state["last"] = {}
+    try:
+        reader = Reader(json.loads(config),state.setdefault("budget",{}),now)
+        sync(reader,saved,candidates,existing,known,blocked,stats,now)
+        status = "ok"
+    except (ApiError, OSError, ValueError, KeyError, TypeError, AttributeError, IndexError) as exc:
+        status = "paused" if isinstance(exc, ApiError) and str(exc) in {
+            "quotaExceeded","dailyLimitExceeded","localLimit","429","rateLimitExceeded"} else "error"
+        until = resume_time(str(exc),getattr(exc,"retry_after",None),1,now)
+        state["after"] = max(int(now.timestamp())+3600,int(until.timestamp()))
+        print("Read-only collection interrupted:",type(exc).__name__,status)
+    atomic(stats_path,b"window.HANDI_CHANNEL_STATS = "+packed(stats)+b";\n")
+    return dict(state["last"],status=status)
+
+
+def confirm_live(data, prior, request, now):
+    """Only positive public video evidence, with Billiboard taking precedence."""
+    import broadcasts as b
+    protected = b.protected_ids(data)
+    roster = dict(b.CHANNELS.values())
+    records = {}
+    for item in [*prior.get("items",[]),*data.get("candidates",[])]:
+        key = item.get("id","")
+        if key.startswith("yt:") and c.ID.fullmatch(key[3:]) and key not in protected and not item.get("table"):
+            records[key[3:]] = item
+    # Include the most recent upload IDs for the configured channels, even when Atom is stale.
+    if prior.get("uploadNext",0) <= now.timestamp():
+        ids = []
+        for cid in roster:
+            try:
+                result = request("playlistItems",part="contentDetails,status",playlistId="UU"+cid[2:],maxResults=6)
+            except ApiError as exc:
+                if str(exc) in {"playlistNotFound","playlistItemsNotAccessible"}:
+                    continue
+                raise
+            ids.extend(r["contentDetails"]["videoId"] for r in result["items"]
+                       if r.get("status",{}).get("privacyStatus")=="public")
+        prior.update(uploadNext=int(now.timestamp())+900,ids=ids)
+    for vid in prior.get("ids",[]):
+        if "yt:"+vid not in protected and c.ID.fullmatch(vid):
+            records.setdefault(vid,None)
+    found = []
+    ended = []
+    for i in range(0,min(100,len(records)),50):
+        batch = list(records)[i:i+50]
+        for item in video_batch(request,batch):
+            vid = item["id"]
+            sn, stream = item.get("snippet",{}), item.get("liveStreamingDetails",{})
+            cid = sn.get("channelId")
+            if vid not in batch or cid not in roster or item.get("status",{}).get("privacyStatus")!="public":
+                continue
+            if stream.get("actualEndTime"):
+                ended.append(vid)
+                continue
+            if sn.get("liveBroadcastContent")!="live" or not stream.get("actualStartTime"):
+                continue
+            started = datetime.fromisoformat(stream["actualStartTime"].replace("Z","+00:00"))
+            if started > now:
+                continue
+            row = b.youtube_row(vid,sn["title"],roster[cid],started.astimezone(c.KST).date().isoformat(),
+                                sn.get("description",""),confirmed_stream=True)
+            if row:
+                row.update(thumb=f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg",airedAt=stream["actualStartTime"])
+                found.append(row)
+    prior.update(items=found,ended=ended,checked=int(now.timestamp()),failed=False)
+
+
+def supplement_live(data, previous):
+    import broadcasts as b
+    if not os.getenv(SECRET):
+        return
+    now = datetime.fromisoformat(data["checked"])
+    epoch = int(now.timestamp())
+    prior = dict(previous.get("verifiedStreams",{}))
+    if epoch >= prior.get("next",0):
+        prior["next"] = epoch+120
+        try:
+            request = Reader(json.loads(os.environ[SECRET]),prior.setdefault("budget",{}),now,8)
+            confirm_live(data,prior,request,now)
+        except (ApiError,OSError,KeyError,TypeError,ValueError,AttributeError,IndexError) as exc:
+            prior.update(failed=True,next=max(epoch+300,int(resume_time(str(exc),getattr(exc,"retry_after",None),1,now).timestamp())))
+    data["verifiedStreams"] = prior
+    if prior.get("failed") or epoch-prior.get("checked",0)>150:
+        data["errors"].append("YouTube 방송 상태")
+        return
+    data["officialChecked"] = prior["checked"]
+    protected = b.protected_ids(data)
+    data["items"].extend(x for x in prior["items"] if x["id"] not in protected)
+    data["youtubeState"]["endedStreams"] = prior.get("ended",[])
+    visible = b.protected_ids(data)
+    data["candidates"] = [x for x in data["candidates"] if x["id"] not in visible]

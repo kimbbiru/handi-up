@@ -23,6 +23,9 @@ on:
       - 'system-tags.js'
       - 'lesson_history.py'
       - 'public_lessons.py'
+      - 'public_history.py'
+      - 'public-history-seed.json'
+      - 'youtube_readonly.py'
       - 'soop_lessons.py'
       - 'soop_station.py'
       - 'history_thumbnails.py'
@@ -92,7 +95,7 @@ jobs:
                 mode=regular
               else
                 collectors=(
-                  lesson-sources.json collect.py system-tags.js lesson_history.py public_lessons.py
+                  lesson-sources.json collect.py system-tags.js lesson_history.py public_lessons.py public_history.py youtube_readonly.py public-history-seed.json
                   soop_lessons.py soop_station.py history_thumbnails.py thumbnail-text.cjs
                   briefing.py dangumap.py pardus_posters.py tournament_notices.py reviewed-dangumap.json
                   reviewed-tournaments.json pardus-edition-links.json collection_updates.py
@@ -138,6 +141,8 @@ jobs:
         id: history
         if: env.MODE == 'regular' || env.MODE == 'resume'
         continue-on-error: true
+        env:
+          HANDI_YT_READONLY: ${{ github.ref == 'refs/heads/main' && !github.event.repository.private && secrets.HANDI_YT_READONLY || '' }}
         run: python3 public_lessons.py
       - name: Collect SOOP lesson videos
         id: soop_lessons
@@ -184,7 +189,7 @@ jobs:
       - name: Save verified records and collection progress
         run: |
           git add -- match-results/*.json
-          git add -- soop-lesson-stations.json soop-lessons.js archive.js history.js history-state.json.gz collection-updates.js thumbs/ briefing-data.js social-data.js pardus-poster-cache.json
+          git add -- channel-stats.js soop-lesson-stations.json soop-lessons.js archive.js history.js history-state.json.gz collection-updates.js thumbs/ briefing-data.js social-data.js pardus-poster-cache.json
           if ! git diff --cached --quiet; then
             git config --local user.name "Lesson archive"
             git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"

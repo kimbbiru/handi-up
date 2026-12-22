@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 mkdir site
-cp index.html lesson-tools.js system-tags.js channel-stats.js app.js soop-lessons.js archive.js history.js lessons.js collection-updates.js briefing.js briefing-data.js style.css app.webmanifest icon-192.png icon-512.png sw.js site/
+cp index.html privacy.html lesson-tools.js system-tags.js channel-stats.js app.js soop-lessons.js archive.js history.js lessons.js collection-updates.js briefing.js briefing-data.js style.css app.webmanifest icon-192.png icon-512.png sw.js site/
 cp -R thumbs site/
 cp -R match-results site/
 cp broadcasts.js social-data.js site/

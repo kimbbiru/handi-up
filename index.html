@@ -41,7 +41,7 @@
     </section>
     <details id="sync"><summary><b>6시간 수집 기록</b> <span id="syncLine"></span></summary><div class="syncBody">
       <p id="syncDetail"></p><p id="lessonHealth"></p><a id="scheduledRuns" href="https://github.com/kimbbiru/handi-up/actions/workflows/refresh.yml?query=event%3Aschedule" target="_blank" rel="noopener noreferrer">GitHub 예약 실행 기록 ↗</a><button id="checkSchedule" class="chip" type="button">GitHub 예약 상태 조회</button><div id="scheduleDiagnosis" role="status"></div><p id="retryStatus" role="status"></p>
-      <details id="coveragePanel" hidden><summary>연도·채널별 과거 수집 기록</summary><p>아래는 전환 전 검색 기록입니다. 현재는 지정 채널과 재생목록의 공개 피드에 올라온 영상을 수집합니다. 종료는 마지막 페이지까지 읽은 경우입니다. YouTube에서 제공하지 않는 재생목록은 미제공으로 표시합니다.</p><div id="historyCoverage"></div></details>
+      <details id="coveragePanel" hidden><summary>연도·채널별 과거 수집 기록</summary><p>아래는 누적 검색 기록입니다. 보관한 영상 ID의 확인 진행 상황은 위에 별도로 표시합니다. 종료는 마지막 페이지까지 읽은 경우입니다. YouTube에서 제공하지 않는 재생목록은 미제공으로 표시합니다.</p><div id="historyCoverage"></div></details>
       <div class="updateScroll"><table class="updateTable"><caption>한국시간 구간별 아카이브에 처음 추가된 영상</caption><thead><tr><th scope="col">구간 시작</th><th scope="col">숏폼</th><th scope="col">롱폼</th><th scope="col">수집 상태</th></tr></thead><tbody id="updateRows"></tbody></table></div>
       <button id="reread" type="button" class="chip">수집 결과 다시 읽기</button><span id="readStatus" role="status"></span></div></details>
     <div class="layout" id="library">
@@ -60,7 +60,7 @@
         <div id="cards"></div><div id="empty" hidden></div>
       </section></div>
   </main>
-  <footer><b>나혼자만핸디업</b><span>3쿠션 레슨 아카이브</span></footer>
+  <footer style="flex-wrap:wrap"><b>나혼자만핸디업</b><span>3쿠션 레슨 아카이브</span><a href="privacy.html">개인정보 처리방침</a><a href="privacy.html#terms">이용 조건</a><a href="https://www.youtube.com/t/terms">YouTube 약관</a></footer>
   <dialog id="lessonDialog" aria-labelledby="toolsTitle"><header><h2 id="toolsTitle"></h2><button class="chip" id="toolsClose" type="button" autofocus>닫기</button></header><div id="toolsBody"></div></dialog>
   <dialog id="installGuide" aria-labelledby="installTitle"><form method="dialog">
     <h2 id="installTitle">홈 화면에 앱 설치하기</h2>

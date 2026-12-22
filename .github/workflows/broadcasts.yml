@@ -22,6 +22,7 @@ on:
       - broadcasts.py
       - collect.py
       - public_lessons.py
+      - youtube_readonly.py
       - broadcast_feed.py
       - soop_replay_history.py
       - soop_station.py
@@ -72,6 +73,7 @@ jobs:
       - name: Check sources and publish feed
         env:
           GH_TOKEN: ${{ github.token }}
+          HANDI_YT_READONLY: ${{ matrix.mode == 'live' && github.ref == 'refs/heads/main' && !github.event.repository.private && secrets.HANDI_YT_READONLY || '' }}
           LIVE_HANDOFF: ${{ vars.LIVE_HANDOFF != 'off' && 'on' || 'off' }}
           RECENT_UNTIL: ${{ inputs.recent_until }}
         run: python3 broadcast_feed.py "${{ matrix.mode }}"

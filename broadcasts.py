@@ -247,6 +247,12 @@ def event_name(title, day, source, description=""):
                     continue
             if len(part) < 95:
                 return canonical(part, day)
+    # Some live titles place both players directly after the tournament and round.
+    prefix = re.split(r"\s+(?:결승|준결승|\d+강|예선)(?:전)?\s+", plain, maxsplit=1)
+    if len(prefix)==2 and EVENT_WORD.search(prefix[0]) and re.search(r"\bvs\.?\s",prefix[1],re.I):
+        event = tidy(prefix[0])
+        if 3 <= len(event) < 95 and not re.search(r"\bvs\.?\s",event,re.I):
+            return canonical(event, day)
     if source in ("PBA TV", "PBA LIVE") and day and MATCH.search(title):
         choices = {canonical(e["name"], day) for tour in ("PBA", "LPBA")
                    for e in calendar().get(tour, {}).get("items", [])
@@ -375,7 +381,7 @@ def live_fallback(data, previous):
 
 
 def keyless_live(previous):
-    """No Data API calls, even when an unrelated key is present."""
+    """Use public feeds and optionally supplement them with read-only OAuth."""
     data = {"checked": now(), "discovery": "atom", "items": [], "errors": [], "youtubeState": {}}
     try:
         data["items"] = list(soop_live())
@@ -387,6 +393,8 @@ def keyless_live(previous):
     board = data["billiboard"]
     active = set(board.get("tables", {}).values()) | set(board["pending"])
     data["candidates"] = [r for r in data["candidates"] if r["id"] not in active and r["id"] not in board["retired"]]
+    from youtube_readonly import supplement_live
+    supplement_live(data,previous)
     data["tableLastSuccess"] = board.get("checked") or previous.get("tableLastSuccess") or previous.get("billiboard", {}).get("checked")
     return data
 

@@ -1,8 +1,9 @@
-"""Bounded YouTube Atom collection. Only the public feed supplies video metadata."""
+"""Public feeds, archived playlist evidence and optional read-only metadata."""
 from datetime import datetime, timedelta
 import gzip
 import json
 import re
+import os
 import time
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
@@ -121,12 +122,12 @@ def scan(sources, state, now, fetcher=fetch, sleep=time.sleep):
     return rows, successful, failed
 
 
-def merge(rows, pending, known, blocked, now):
+def merge(rows, pending, known, blocked, now, *, all_years=False):
     from lesson_history import relevant
     merged = {}
     for item in rows:
         k = item["id"]
-        if k in known or k in blocked or item["published"] < (now.date()-timedelta(days=3652)).isoformat():
+        if k in known or k in blocked or (not all_years and item["published"] and item["published"] < (now.date()-timedelta(days=3652)).isoformat()):
             continue
         if BROADCAST.search(item["title"]) or not relevant(item["title"],item["channel"]):
             continue
@@ -190,7 +191,9 @@ def main():
     pending = state.setdefault("pending", {})
     checks = state.setdefault("checks", {})
     known = set(catalogue())
+    before = len(known)
     blocked = set(saved.get("rejected", [])) | set(saved.get("heldLessonRecords", {})) | set(saved.get("teamLeagueClips", {}))
+    blocked.update(set(saved.get("publicSourceReviews", {}))-known)
     for vid in list(pending):
         if vid in known or vid in blocked:
             del pending[vid]
@@ -201,13 +204,37 @@ def main():
     additions = merge(rows, pending, known, blocked, now)
     if not ok and not errors and state.get("retryAfter",0)>epoch:
         errors = 1
-    if additions:
-        # Preserve prior metadata, manual tags and the relative order of existing cards.
-        combined = existing + list(additions.values())
-        combined.sort(key=lambda row: row.get("published") or "", reverse=True)
-        atomic(LIBRARY, PREFIX.encode()+packed(combined)+b";\n")
+    import public_history
+    import youtube_readonly
+    candidates = public_history.evidence(old,json.loads((c.ROOT/"public-history-seed.json").read_text("utf8")))
+    candidates = {k:v for k,v in candidates.items() if k not in blocked}
+    existing.extend(additions.values())
+    known.update(additions)
+    # Complete missing metadata only from a matching channel and ID.
+    fresh = {r["id"]:r for r in rows}
+    changed = False
+    for item in existing:
+        info = fresh.get(item["id"])
+        if info and item.get("channelId")==info["channelId"] and not item.get("published"):
+            item["published"] = info["published"]
+            changed = True
+    extra = {}
+    oauth = {"status":"off"}
+    if os.getenv("MODE","regular") == "regular":
+        oauth = youtube_readonly.run_optional(saved,candidates,existing,known,blocked,now)
+        if oauth["status"]=="off" and ok and state.get("retryAfter",0)<=epoch:
+            extra = public_history.review(saved,candidates,known,blocked,now)
+            existing.extend(extra.values())
+            known.update(extra)
+    elif "last" in state:
+        oauth = state["last"].get("oauth",oauth)
+    if changed or additions or extra or oauth["status"]!="off":
+        existing.sort(key=lambda row:row.get("published") or "",reverse=True)
+        atomic(LIBRARY,PREFIX.encode()+packed(existing)+b";\n")
+    backfill = state.get("backfill",{}).get("last",{})
     state["last"] = dict(checked=now.isoformat(timespec="seconds"), success=ok, errors=errors,
-                         pending=len(pending), added=len(additions), feeds=len(checks))
+                         pending=len(pending), added=len(known)-before, feeds=len(checks),
+                         history=backfill,oauth=oauth)
     atomic(STATE, gzip.compress(packed(saved), mtime=0))
     print("Public YouTube Atom:", state["last"],flush=True)
 

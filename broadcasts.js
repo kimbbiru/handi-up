@@ -1071,7 +1071,7 @@ const tournamentFeed = (() => {
         +(error ? (live?" · 최신 목록을 불러오지 못했습니다.":" · 저장된 다시보기 목록 표시") : warnings.length ? " · 일부 출처 확인 지연" : "")
         +" · "+(live ? liveHealth(data) : collectionHealth(data.health,1))
       : error ? "영상 목록을 불러오지 못했습니다." : "영상 목록을 확인하고 있습니다.";
-    if(live && data?.discovery==="atom") $("broadcastStatus").textContent+=" · SOOP 및 빌리보드 확인 기준";
+    if(live && data?.discovery==="atom") $("broadcastStatus").textContent+=data.officialChecked ? " · SOOP · 빌리보드 · YouTube 확인 기준" : " · SOOP 및 빌리보드 확인 기준";
     if(!live && replayWindow()){
       const delayed=readFailed.recent || missingReplayTick();
       $("broadcastStatus").textContent+=(recent ? " · 최신 경기 확인 "+time(recent.checked) : "")
@@ -1173,7 +1173,7 @@ const tournamentFeed = (() => {
       : onlyFavorites && !favorites.player.size && !favorites.event.size ? "선수나 대회를 찜하면 여기에 경기가 표시됩니다."
       : query && rows.length ? "이 분류에는 검색어와 일치하는 경기가 없습니다."
       : onlyFavorites ? (live ? "현재 목록에 찜한 선수나 대회의 생중계가 없습니다." : "현재 분류에 찜한 선수나 대회의 영상이 없습니다.")
-      : live ? (data.discovery==="atom" ? "SOOP과 빌리보드에서 현재 확인된 생중계가 없습니다." : "현재 진행 중인 대회 중계가 없습니다.")
+      : live ? (data.discovery==="atom" && !data.officialChecked ? "SOOP과 빌리보드에서 현재 확인된 생중계가 없습니다." : "현재 진행 중인 대회 중계가 없습니다.")
       : "이 분류에 등록된 대회 영상이 없습니다."));
     $("broadcastGroups").replaceChildren(...sections);
   }
