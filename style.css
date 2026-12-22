@@ -334,3 +334,10 @@ body:has(.resultDialog[open]) { overflow:hidden }
   .drawTitle { font-size:.82rem }
   .drawDetail .resultTable :is(td,th) { padding:6px 2px; font-size:.76rem }
 }
+
+.channelCopy{min-width:0}
+.channelCopy h3 .lessonChannel{display:block;width:fit-content;max-width:100%;padding-block:3px}
+.channelCopy .lessonChannel+.lessonChannel{margin-top:3px}
+.channelPlatform{margin-left:.35em;color:var(--muted);font-size:.76em;letter-spacing:normal}
+.lessonChannel::after{content:"\00a0↗";color:var(--accent);font-size:.82em;white-space:nowrap}
+.lessonChannel:hover,.lessonChannel:focus-visible{color:var(--accent);text-decoration:underline;text-underline-offset:.18em}

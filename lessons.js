@@ -1,6 +1,7 @@
 const STARTER_LESSONS = [
   {
     "id": "ew07x5AIdj8",
+    "channelId": "UClAm2dYo76fXo8Kbf-4Dxdw",
     "title": "뒤돌리기 키스 날 때? 두께·당점 하나씩..",
     "channel": "양빵당구",
     "format": "short",
@@ -16,6 +17,7 @@ const STARTER_LESSONS = [
   },
   {
     "id": "WPwou-bUHaM",
+    "channelId": "UClAm2dYo76fXo8Kbf-4Dxdw",
     "title": "쿠션에 붙은 앞돌리기, 꼭 해야 할 루틴이 있다?! | 3쿠션 당구",
     "channel": "양빵당구",
     "format": "short",
@@ -30,6 +32,7 @@ const STARTER_LESSONS = [
   },
   {
     "id": "gbtuNErbzaM",
+    "channelId": "UClAm2dYo76fXo8Kbf-4Dxdw",
     "title": "옆돌리기 대회전 키스 피하려면?",
     "channel": "양빵당구",
     "format": "short",
@@ -44,6 +47,7 @@ const STARTER_LESSONS = [
   },
   {
     "id": "_2fn2Z6eP-o",
+    "channelId": "UCWSi0VEeaenYgzOtg9AoqEA",
     "title": "중대 초구 치는 방법 #당구 #중대 #3구",
     "channel": "중대당구박사",
     "format": "short",
@@ -58,6 +62,7 @@ const STARTER_LESSONS = [
   },
   {
     "id": "hiRuD6eZXoA",
+    "channelId": "UClAm2dYo76fXo8Kbf-4Dxdw",
     "title": "뒤돌리기 격자 시스템 응용 방법",
     "channel": "양빵당구",
     "format": "short",
@@ -72,6 +77,7 @@ const STARTER_LESSONS = [
   },
   {
     "id": "VazKJnUAm48",
+    "channelId": "UClAm2dYo76fXo8Kbf-4Dxdw",
     "title": "얇게 키스 난다면? 나머지 두께로 해결! 🎯",
     "channel": "양빵당구",
     "format": "short",
@@ -84,6 +90,7 @@ const STARTER_LESSONS = [
   },
   {
     "id": "-jMTvjS45n8",
+    "channelId": "UClAm2dYo76fXo8Kbf-4Dxdw",
     "title": "뒤돌리기 길~~~게 뽑아내기! 비결은??",
     "channel": "양빵당구",
     "format": "short",
@@ -98,6 +105,7 @@ const STARTER_LESSONS = [
   },
   {
     "id": "1HMH7-X7H7Q",
+    "channelId": "UClAm2dYo76fXo8Kbf-4Dxdw",
     "title": "뒤돌리기 1초 계산 끝! 1적구 숫자만 보세요!🎯",
     "channel": "양빵당구",
     "format": "short",
@@ -112,6 +120,7 @@ const STARTER_LESSONS = [
   },
   {
     "id": "WVkc3Aged_Q",
+    "channelId": "UClAm2dYo76fXo8Kbf-4Dxdw",
     "title": "🔥 뒤돌리기 격자 시스템｜응용·보정법 🔥 기울기·3쿠션 위치·당점·두께·스트록 보정 총정리!",
     "channel": "양빵당구",
     "format": "long",
@@ -130,6 +139,7 @@ const STARTER_LESSONS = [
   },
   {
     "id": "pUA5pbdZ_BA",
+    "channelId": "UClAm2dYo76fXo8Kbf-4Dxdw",
     "title": "옆돌리기 두껍게 치면서 짧게 만들어 내는 방법 / 3쿠션 공의 원리를 배우세요~~ 양빵당구 양샘레슨",
     "channel": "양빵당구",
     "format": "long",
@@ -144,6 +154,7 @@ const STARTER_LESSONS = [
   },
   {
     "id": "WqDb9bv-nFY",
+    "channelId": "UCYRm1Hg-zXpXNMeGNhLwZFg",
     "title": "앞돌리기 1-1 해설동영상 [당구 3쿠션 기본 기술 20] [BPS용 당구레슨 해설동영상]",
     "channel": "당구박사",
     "format": "long",
@@ -157,6 +168,7 @@ const STARTER_LESSONS = [
   },
   {
     "id": "PetllbumolQ",
+    "channelId": "UCYRm1Hg-zXpXNMeGNhLwZFg",
     "title": "초구 잘 치는 방법 (해설동영상) - 3쿠션 기본기술 20선 중 3번 #당구박사 #쓰리쿠션 #당구레슨",
     "channel": "당구박사",
     "format": "long",
@@ -171,6 +183,7 @@ const STARTER_LESSONS = [
   },
   {
     "id": "gwY5OkeVZB8",
+    "channelId": "UCYRm1Hg-zXpXNMeGNhLwZFg",
     "title": "옆돌리기 기본 개념 😋 당구 3구 기본 기술 20선 중 2번 ✋ 당점, 회전, 거리, 속도에 따른 차이",
     "channel": "당구박사",
     "format": "long",
@@ -188,6 +201,7 @@ const STARTER_LESSONS = [
   },
   {
     "id": "sqYv12s4Vmw",
+    "channelId": "UCYRm1Hg-zXpXNMeGNhLwZFg",
     "title": "빗겨치기 기본 - 3쿠션 기본기술 20선 (4/20) 회전을 만드는 스트로크 연습 #당구박사 #3쿠션 #당구레슨",
     "channel": "당구박사",
     "format": "long",
@@ -203,6 +217,7 @@ const STARTER_LESSONS = [
   },
   {
     "id": "Y2aFuVTufOw",
+    "channelId": "UCYRm1Hg-zXpXNMeGNhLwZFg",
     "title": "더블레일 기초 😋 당구 3구 기본기술 20선 중 10번 더블레일 ✋ 속도와 회전의 관계, 당점 선택의 원리",
     "channel": "당구박사",
     "format": "long",
@@ -219,6 +234,7 @@ const STARTER_LESSONS = [
   },
   {
     "id": "pIWAHU9S4kA",
+    "channelId": "UCYRm1Hg-zXpXNMeGNhLwZFg",
     "title": "뒤돌리기 얇게 치는 방법 😋 당구 3구 기본 기술 20선 중 14번 뒤돌리기 #당구박사 #당구레슨",
     "channel": "당구박사",
     "format": "long",
@@ -232,6 +248,7 @@ const STARTER_LESSONS = [
   },
   {
     "id": "TlRXh77XUmA",
+    "channelId": "UClAm2dYo76fXo8Kbf-4Dxdw",
     "title": "(30만뷰) 40시스템 / 1초면 계산이 끝나지만 아주 정확한 시스템 / 옆돌리기 뒤돌리기 적용 / 양빵당구 양샘 레슨 80",
     "channel": "양빵당구",
     "format": "long",
@@ -247,6 +264,7 @@ const STARTER_LESSONS = [
   },
   {
     "id": "lZidX4TLm48",
+    "channelId": "UClAm2dYo76fXo8Kbf-4Dxdw",
     "title": "뒤돌리기 볼 시스템 실전레슨 / 양빵당구 양샘레슨",
     "channel": "양빵당구",
     "format": "long",

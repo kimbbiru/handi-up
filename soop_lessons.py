@@ -43,6 +43,9 @@ def lesson(x, lower, upper):
     row = dict(id="soop:"+vid, title=title, channel=channel, published=day,
                format="short" if kind=="CATCH" else "long", caption="", remoteThumb=True,
                shots=c.tags(title,c.SHOTS), topics=c.tags(title,c.TOPICS))
+    owner = x.get("user_id")
+    if isinstance(owner, str) and re.fullmatch(r"[A-Za-z0-9_]+", owner):
+        row["stationId"] = owner
     thumb = urlsplit(x.get("thumbnail_path") or x.get("mobile_thumbnail_path") or "")
     if thumb.hostname and thumb.hostname.endswith((".sooplive.com",".sooplive.co.kr",".afreecatv.com")):
         row["thumbnailUrl"] = thumb._replace(scheme="https").geturl()
@@ -148,6 +151,10 @@ def main():
             records.update(found)
             if error:
                 errors.append(owner)
+    # Preserve verified ownership when a later search omits the station ID.
+    for prior in existing:
+        if prior.get("stationId"):
+            records[prior["id"]].setdefault("stationId", prior["stationId"])
     atomic(state_file, packed(states))
     atomic(FILE, PREFIX.encode() + packed(sorted(records.values(),key=lambda x:x["id"])) + b";\n")
     if errors:

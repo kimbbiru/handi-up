@@ -121,9 +121,11 @@ function openLessonRanking(format, items) {
     preview.append(cover,saveButton(item));
     const details = element("div","rankDetails");
     const tags = unique([...item.shots,...item.topics]);
+    const meta = element("small");
+    meta.append(lessonChannelLink(item), " · 조회수 " + item.views.toLocaleString("ko-KR") + "회");
     details.append(watchTitle(item),
       element("div","rankTags",tags.length ? tags.map(tag => "#"+tag).join(" ") : "등록된 태그 없음"),
-      element("small","",item.channel + " · 조회수 " + item.views.toLocaleString("ko-KR") + "회"));
+      meta);
     entry.append(preview,details);
     row.append(entry);
     list.append(row);
@@ -344,12 +346,49 @@ function card(item) {
   node.append(cover,save,info);
   return node;
 }
+function lessonChannelUrl(item) {
+  if (/^soop:\d+$/.test(item.id)) {
+    return /^[A-Za-z0-9_]+$/.test(item.stationId || "") ? "https://www.sooplive.com/station/" + item.stationId : "";
+  }
+  return /^[\w-]{11}$/.test(item.id) && /^UC[\w-]{22}$/.test(item.channelId || "")
+    ? "https://www.youtube.com/channel/" + item.channelId : "";
+}
+
+function lessonChannelLink(item, label = item.channel) {
+  const url = lessonChannelUrl(item);
+  if (!url) return document.createTextNode(label);
+  const platform = item.id.startsWith("soop:") ? "SOOP" : "YouTube";
+  const link = sourceLink(label,url,"lessonChannel");
+  link.title = item.channel + " · " + platform + " 채널 열기 (새 창)";
+  link.setAttribute("aria-label",link.title);
+  return link;
+}
+
+function channelHeading(name, videos) {
+  const heading = element("h3");
+  const channels = new Map();
+  for (const video of videos) {
+    const url = lessonChannelUrl(video);
+    if (url) channels.set(url,video);
+  }
+  if (!channels.size) heading.textContent = name;
+  for (const item of channels.values()) {
+    const link = lessonChannelLink(item,name);
+    if (channels.size > 1) {
+      const platform = item.id.startsWith("soop:") ? "SOOP" : "YouTube";
+      link.append(element("span","channelPlatform",platform));
+    }
+    heading.append(link);
+  }
+  return heading;
+}
+
 function channelShelf(name, videos, position, subscriber) {
   const section = element("section","shelf");
   const label = element("div","shelfLabel");
   const mark = element("span","monogram",Array.from(labelKey(name))[0] || "•");
   mark.setAttribute("aria-hidden","true");
-  const heading = element("h3","",name);
+  const heading = channelHeading(name,videos);
   const caption = element("div","channelCopy");
   caption.append(heading,element("small","","레슨 "+videos.length+"개"));
   const subscribers = subscriberLabel(subscriber);
