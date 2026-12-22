@@ -26,6 +26,34 @@ def xml(link="shorts/", source=CID, cid=CID, vid=VID):
 
 
 class TestAtom(unittest.TestCase):
+    def test_recent_rotation_and_format_budget(self):
+        ids = ["UC"+str(i).zfill(22) for i in range(100)]
+        primary = dict.fromkeys(ids)
+        recent = ids[-24:]
+        history = [dict(channelId=k) for k in recent]
+        pending = {k:dict(channelId=k) for k in ids[:30]}
+        queue = yt.lesson_queue(primary, {}, history, pending, {}, 100)
+        self.assertEqual(queue[:3], recent[:3])
+        self.assertEqual(queue[3:6], ["UULF"+k[2:] for k in recent[:3]])
+        self.assertEqual(len(set(queue)), 48+24)
+        self.assertIn(ids[0], queue)
+        checks = {k:{"at":100} for k in queue}
+        checks[recent[8]] = {"next":300}
+        second = yt.lesson_queue(primary, {}, history, pending, checks, 200)
+        self.assertEqual(second[:3], recent[9:12])
+        self.assertNotIn(recent[8], second)
+        self.assertIn(ids[40], second)
+
+    def test_late_outage_keeps_confirmed_formats(self):
+        queue = yt.lesson_queue({CID:"채널"}, {}, [dict(channelId=CID)], {}, {}, 100)
+        def fetch(key, at):
+            if key.startswith("bad"):
+                raise OSError()
+            return yt.parse(xml("watch?v=", key),key,at)
+        rows, ok, errors = yt.scan(queue+["bad"]+["bad"+str(i) for i in range(5)], {}, NOW, fetch, lambda n:None)
+        self.assertEqual((ok,errors),(2,4))
+        self.assertEqual(yt.merge(rows, {}, set(), set(), NOW)[VID]["format"], "long")
+
     def test_source_and_date(self):
         row, = yt.parse(xml(),CID,NOW)
         self.assertEqual((row['views'],row['published'],row['forms']),(17,'2026-12-21',['short']))

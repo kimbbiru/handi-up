@@ -152,6 +152,33 @@ def merge(rows, pending, known, blocked, now):
     return additions
 
 
+def lesson_queue(primary, old, history, pending, checks, epoch):
+    from itertools import zip_longest
+
+    def choose(keys, n):
+        valid = dict.fromkeys(k for k in keys if CHANNEL.fullmatch(k) or LIST.fullmatch(k))
+        return select(valid, checks, n, epoch)
+
+    # Reserve eight of the 48 channel slots for recently active publishers.
+    # The library is sorted newest first. Rotate within that group too.
+    recent = list(dict.fromkeys(r["channelId"] for r in history if r.get("channelId") in primary))[:24]
+    active = choose(recent, 8)
+    regular = choose([k for k in primary if k not in active], 48-len(active))
+    secondary = choose([k for k in old.get("channels", {}) if k not in primary], 20)
+    lists = choose(old.get("curatedDiscovery",{}).get("lists",{}), 12)
+
+    # A watch URL alone cannot confirm long form. Check the corresponding
+    # public playlist early, even on a first run with no pending entries.
+    long_lists = choose(["UULF"+cid[2:] for cid in active], 8)
+    waiting = [prefix+v["channelId"][2:] for v in pending.values() for prefix in FORM]
+    formats = choose([k for k in waiting if k not in long_lists], 24-len(long_lists))
+    # Interleave archive and format checks. An outage late in the queue
+    # shouldn't discard successful evidence or block all format checks.
+    start = active[:3] + long_lists[:3]
+    groups = zip_longest(regular[:20], secondary, lists, formats, active[3:], long_lists[3:], regular[20:])
+    return start + [k for group in groups for k in group if k]
+
+
 def main():
     from lesson_history import STATE, LIBRARY, PREFIX, atomic, packed
     from collection_updates import js_value, catalogue
@@ -168,27 +195,13 @@ def main():
         if vid in known or vid in blocked:
             del pending[vid]
     primary = json.loads((c.ROOT/"lesson-sources.json").read_text("utf8"))
-    def choose(keys, n):
-        return select([k for k in keys if CHANNEL.fullmatch(k) or LIST.fullmatch(k)], checks, n, epoch)
-    primary_ids = choose(primary, 48)
-    secondary = choose([k for k in old.get("channels", {}) if k not in primary], 20)
-    lists = choose(old.get("curatedDiscovery",{}).get("lists",{}), 12)
-    # Interleave sources so a failure streak never starves the secondary queues.
-    from itertools import zip_longest
-    queue = [key for group in zip_longest(primary_ids, secondary, lists) for key in group if key]
+    existing = js_value(LIBRARY.read_text("utf8"))
+    queue = lesson_queue(primary, old, existing, pending, checks, epoch)
     rows, ok, errors = scan(queue, state, now)
     additions = merge(rows, pending, known, blocked, now)
-    # Public format-specific playlist membership is evidence, a watch URL or hashtag alone is not.
-    if ok and errors < 4 and pending:
-        feeds = list(dict.fromkeys(prefix+v["channelId"][2:] for v in pending.values() for prefix in FORM))
-        formats, more, failed = scan(choose(feeds,24), state, now)
-        additions.update(merge(formats, pending, known | additions.keys(), blocked, now))
-        ok += more
-        errors += failed
     if not ok and not errors and state.get("retryAfter",0)>epoch:
         errors = 1
     if additions:
-        existing = js_value(LIBRARY.read_text("utf8"))
         # Preserve prior metadata, manual tags and the relative order of existing cards.
         combined = existing + list(additions.values())
         combined.sort(key=lambda row: row.get("published") or "", reverse=True)
