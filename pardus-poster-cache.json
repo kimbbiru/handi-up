@@ -11,6 +11,10 @@
   "facts": {},
   "version": 4
  },
+ "01e270c97db412c4d05b410b8dc1af469e910275d04a9267b20a30361323d034|2026-12-25": {
+  "facts": {},
+  "version": 4
+ },
  "01e270c97db412c4d05b410b8dc1af469e910275d04a9267b20a30361323d034|2027-01-09": {
   "facts": {},
   "version": 4
@@ -187,6 +191,14 @@
   "facts": {
    "start": "2026-12-27",
    "teamMax": 46
+  },
+  "version": 4
+ },
+ "98e78c5c7ced1cd147bd69933c134a3630b630833ea5f20a2834246906b52b46|2026-12-25": {
+  "facts": {
+   "entryUntil": "2027-01-08",
+   "start": "2027-01-10",
+   "teamMax": 58
   },
   "version": 4
  },
