@@ -250,7 +250,7 @@ def main():
             known.update(extra)
     elif "last" in state:
         oauth = state["last"].get("oauth",oauth)
-    if changed or audited or len(existing) != previous or oauth["status"]!="off":
+    if changed or audited or len(existing) != before or oauth["status"]!="off":
         existing.sort(key=lambda row:row.get("published") or "",reverse=True)
         atomic(LIBRARY,PREFIX.encode()+packed(existing)+b";\n")
     backfill = state.get("backfill",{}).get("last",{})

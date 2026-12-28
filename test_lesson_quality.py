@@ -67,6 +67,23 @@ class LessonQualityTests(unittest.TestCase):
         self.assertEqual(len(lib),1)
         self.assertFalse(gate.pending)
 
+    def test_followup_protects_lessons_and_independent_holds(self):
+        from lesson_quality import FOLLOWUP
+        for title in ("실전당구 출발+도착=당점", "3쿠션 90%두께 끌어치기", "초급 1 뒤돌리기"):
+            self.assertFalse(reason(card(title)))
+        a,b = FOLLOWUP["recover"][:2]
+        data = saved()
+        data.update(heldLessonRecords={a:card("A",a),b:card("B",b)},
+                    rejected=[b],lessonQuality={"reasons":{a:["first","shot"],b:["first","tags"]}})
+        lib, known, blocked = [],set(),{a,b}
+        for _ in range(2):
+            Screen(data,blocked,NOW).reconcile(lib,known)
+        self.assertEqual([r["id"] for r in lib],[a])
+        self.assertEqual(known,{a})
+        self.assertNotIn(a,blocked)
+        self.assertIn(b,blocked)
+        self.assertIn(b,data["heldLessonRecords"])
+
     def test_real_ocr_callback(self):
         gate = Screen(saved(),set(),NOW)
         batch = {VID:card("리버스")}

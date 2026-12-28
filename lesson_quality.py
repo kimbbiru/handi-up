@@ -12,22 +12,26 @@ AUDIT = {vid: group for group, ids in json.loads(
     Path(__file__).with_name("lesson-review-20261228.json").read_text("utf8")).items()
     for vid in ids}
 
+FOLLOWUP = json.loads(Path(__file__).with_name("lesson-review-followup.json").read_text("utf8"))
+AUDIT.update(dict.fromkeys(FOLLOWUP["extra"], "followup"))
+
 # Tags and channel names are discovery hints, not evidence of instruction.
 TAG = re.compile(r"#[^\s#]+")
 CHALLENGE = re.compile(r"챌린지|첼린지|챌린쥐|challenge|미션|성공할까|대결했|복수전|봉인해|맞출자신|예술구라인")
-SHOW = re.compile(r"하이라이트|명장면|굿샷|나이스샷|대역전|매치포인트|게임중잘친샷|득점영상|"
+SHOW = re.compile(r"어쩌다잘맞은|죽빵선수|하이런|최고의샷|bestshot|퍼펙트샷|하이라이트|명장면|굿샷|나이스샷|대역전|매치포인트|게임중잘친샷|득점영상|"
                   r"연습게임|개인연습중|잘친듯|절묘한|환상적|현란한|아슬아슬|멋지게|"
                   r"만나고왔|완벽한두께조절|고수는이렇게빠짐|해결하는재미|대박샷|놀라게|구장\d+점|화낼거야|highlights?|trickshots?|vlog")
 OTHER = re.compile(r"포켓팅|사이드포켓|바디턴기초|게임기록|실제게임영상|메뉴수정영상|당구게임|마스터즈.{0,10}업데이트")
-HOW = re.compile(r"방법|치는법|보는법|잡는법|활용법|사용법|연습법|조절법|계산|공식|공략|기준점|원리|이유|"
+HOW = re.compile(r"방법|치는법|보는법|잡는법|활용법|사용법|연습법|조절법|계산|공식|공략|기준점|원리|이유|가르쳐|키스제거|당점찾기|당점보정|"
                  r"해설|분석|교정|정리|비교|주의하|응용|겨냥하|해보세요|기억하세요|"
                  r"핵심|(?:당점|두께|회전)설정|간편|기준[+점]|만드는|만드려면|사용하세요|참조|중요|연장선|따라할|알려드|연습하세요|난구풀이|설명|기본기|"
                  r"howto|explained|tutorial|hướngdẫn|cáchđánh|解説|使い方|méthode")
 PARAM = re.compile(r"\d+(?:시(?:반)?|팁|두께|포인트|/\d+두께)|[상중하]단(?:당점|팁|효과)|"
-                   r"당점만반대로|(?:두께|당점|회전)(?:를|을|만)?(?:낮추|내리|줄이|바꾸|바꿔|빼보)|"
+                   r"\d+%두께|\d+칸기울|(?:출발|도착|당점)[+\-][가-힣\d]+=(?:출발|도착|당점|회전)|"
+                   r"당점(?:down|up)|두께부터줄|정면두께|두께빼고|무조건얇게|키스가납|당점만반대로|(?:두께|당점|회전)(?:를|을|만)?(?:낮추|내리|줄이|바꾸|바꿔|빼보)|"
                    r"(?:얇은|두꺼운)두께(?:로|하나로|와)|(?:큐를|큐대)깊|시스템사용|밀어주는스트|두께조절이어려|어떻게칠|"
                    r"(?:두께|당점)(?:의)?(?:별|하나로|차이|변화|선택)|(?:절반|반두께|맥시멈)당점|\d+[-+]\d+=\d+")
-LESSON = re.compile(r"레슨|강좌|강의|강습|입문|교본|법칙|기초|연습배치|연습방법|"
+LESSON = re.compile(r"레슨|강좌|강의|강습|초급|중급|입문|교본|법칙|기초|연습배치|연습방법|"
                     r"lessons?|practicestroke|lecci[oó]n|sistema|système|leçon|bàitập|kỹthuật|レッスン|練習")
 SHOT = re.compile(r"돌리기|돌려치기|리버스|더블|뱅크|바운딩|[가-힣]+치기|횡단|종단|대회전|"
                   r"앞돌|뒤돌|옆돌|스트로?크|스트록|두께|당점|시스템|키스|배치|당구|쿠션|회전|샷")
@@ -49,7 +53,11 @@ def reason(row, words=""):
         return ""
     if CHALLENGE.search(signals):
         return "challenge"
+    if re.search(r"레슨문의|불꽃슛|전국대회\d+부|이게들어가네|난구먹방", title):
+        return "highlight"
     if PARAM.search(title) or PARAM.search(thumb):
+        return ""
+    if re.search(r"기울기|입사각|반사각|분리각|연장선|[0-9]/[248]두께|시스템응용", thumb):
         return ""
     if "레슨" in thumb and "레슨" in title:
         return ""
@@ -77,6 +85,8 @@ class Screen:
         self.reasons = quality.setdefault("reasons", {})
         self.pending = quality.setdefault("pending", {})
         self.counts = quality["last"] = Counter()
+        self.protected = (set(saved.get("rejected", [])) | set(saved.get("teamLeagueClips", {}))
+                          | set(saved.get("publicSourceReviews", {})))
         self.blocked = blocked
         self.blocked.update(AUDIT)
         self.blocked.update(self.held)
@@ -102,6 +112,19 @@ class Screen:
                 kept.append(row)
         removed = len(existing) - len(kept)
         existing[:] = kept
+        # Reverse only our own automated holds. Preserve older or independent exclusions.
+        for vid in FOLLOWUP["recover"]:
+            if vid in known or vid not in self.held or vid in AUDIT:
+                continue
+            if self.reasons.get(vid, [None, None])[1] not in ("shot", "tags"):
+                continue
+            if vid in self.protected:
+                continue
+            existing.append(self.held.pop(vid))
+            self.reasons[vid] = [self.stamp, "restored"]
+            known.add(vid)
+            self.blocked.discard(vid)
+            self.counts["restored"] += 1
         for vid in list(self.pending):
             if vid in known or vid in self.blocked:
                 del self.pending[vid]
