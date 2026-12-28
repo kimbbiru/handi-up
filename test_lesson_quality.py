@@ -65,6 +65,46 @@ class LessonQualityTests(unittest.TestCase):
             self.assertFalse(more)
             self.assertIn(VID,gate.pending)
 
+    def test_resumed_batch_and_instructional_context(self):
+        from lesson_quality import REVIEW224
+        restored, removed = map(set, (REVIEW224["recover"], REVIEW224["extra"]))
+        self.assertEqual((len(restored),len(removed)),(35,20))
+        self.assertTrue(removed <= set(AUDIT))
+        self.assertTrue(restored.isdisjoint(AUDIT))
+        for title in ("스트로크 체크포인트", "위치합으로 당점 결정", "백스윙은 작게",
+                      "키스를 볼 줄 알아야 합니다", "두께 스트록 둘다 신경써야하는 배치",
+                      "미션 배치 공략법", "연습LOG 그립 교정"):
+            self.assertFalse(reason(card(title)),title)
+        for title in ("LPBA 김예은 두께 당점 조합이 완벽하네요", "난구풀이 2",
+                      "당구는 연습이 9할 [연습LOG]", "당구의 신 - 하단당점",
+                      "밀어치기를 완벽히 성공시키는 가수", "6시 당점의 매력", "하단 당점으로"):
+            self.assertTrue(reason(dict(card(title),seconds=18)),title)
+        self.assertFalse(reason(dict(card("난구풀이 2"),seconds=16),"조준점, 두께 조절법"))
+        self.assertTrue(reason(card("스트로크 체크포인트 #챌린지")))
+        self.assertTrue(reason(card("당구 연습"),"예술구 도전"))
+        for tag in ("#45도당점", "#비껴치기플러스2", "#기울기는두께", "#수직당점"):
+            row = dict(card(tag+" #당구"),seconds=60)
+            self.assertTrue(reason(row))
+            row["thumbnailReviewed"] = True
+            self.assertFalse(reason(row))
+            self.assertTrue(reason(row,"예술구 도전"))
+        self.assertTrue(reason(dict(card("#당구 #레슨"),seconds=62,thumbnailReviewed=True)))
+        self.assertTrue(reason(dict(card("#45도당점"),seconds=8,thumbnailReviewed=True)))
+
+    def test_caption_retry_image(self):
+        from history_thumbnails import caption_retry_image
+        from io import BytesIO
+        self.assertEqual(caption_retry_image(b"bad"),b"bad")
+        try:
+            from PIL import Image
+        except ImportError:
+            self.skipTest("Pillow is optional")
+        buf = BytesIO()
+        Image.new("RGB",(480,360)).save(buf,"JPEG")
+        with Image.open(BytesIO(caption_retry_image(buf.getvalue()))) as image:
+            self.assertEqual(image.size,(960,720))
+            self.assertEqual(image.mode,"L")
+
     def test_review171_and_challenges(self):
         from lesson_quality import REVIEW171
         self.assertEqual(len(set(REVIEW171["recover"])),15)

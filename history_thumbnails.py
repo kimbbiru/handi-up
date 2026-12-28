@@ -78,6 +78,23 @@ def teaching_diagram(raw):
     return False
 
 
+def caption_retry_image(raw):
+    """Enlarge small captions on portrait videos without another download."""
+    from io import BytesIO
+    try:
+        from PIL import Image, ImageOps
+        with Image.open(BytesIO(raw)) as source:
+            w, h = source.size
+            if 240 <= w <= 640 and 120 <= h <= 480:
+                buf = BytesIO()
+                frame = ImageOps.autocontrast(source.convert("L"))
+                frame.resize((2*w, 2*h), Image.Resampling.LANCZOS).save(buf, "PNG")
+                return buf.getvalue()
+    except (ImportError, AttributeError, OSError, ValueError):
+        pass
+    return raw
+
+
 def inspect(row, on_text=None, retry_text=None):
     try:
         with urlopen(review_url(row), timeout=8) as response:
@@ -98,7 +115,7 @@ def inspect(row, on_text=None, retry_text=None):
         if retry_text and not second_pass(row) and retry_text(words):
             try:
                 retry = subprocess.run(["tesseract", "stdin", "stdout", "-l", "kor+eng", "--psm", "6"],
-                                       input=image, capture_output=True, timeout=10,
+                                       input=caption_retry_image(image), capture_output=True, timeout=10,
                                        env={"PATH":os.getenv("PATH", os.defpath), "OMP_THREAD_LIMIT": "1"})
                 if not retry.returncode:
                     words += "\n" + retry.stdout.decode("utf8", "replace")
