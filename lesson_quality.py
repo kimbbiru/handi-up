@@ -24,6 +24,10 @@ AUDIT.update(dict.fromkeys(REVIEW171["extra"], "review171"))
 REVIEW224 = json.loads(Path(__file__).with_name("lesson-review-224.json").read_text("utf8"))
 AUDIT.update(dict.fromkeys(REVIEW224["extra"], "review224"))
 
+REVIEW181 = json.loads(Path(__file__).with_name("lesson-review-181.json").read_text("utf8"))
+AUDIT.update(dict.fromkeys(REVIEW181["extra"], "review181"))
+RECOVER = FOLLOWUP["recover"] + REVIEW357["recover"] + REVIEW171["recover"] + REVIEW224["recover"] + REVIEW181["recover"]
+
 # Tags and channel names are discovery hints, not evidence of instruction.
 TAG = re.compile(r"#[^\s#]+")
 CHALLENGE = re.compile(r"챌린지|첼린지|챌린쥐|challenge|미션|성공할까|대결했|복수전|봉인해|맞출자신|예술구라인")
@@ -83,7 +87,7 @@ COACHING = re.compile(
     r"(?:엄브렐러|플러스투).{0,10}(?:라인|코너)|시스템보정|fullplussystem|"
     r"바운딩기본배치|당점.{0,4}힘.{0,5}느낌|역회전.{0,4}빠른속도|두께.{0,2}당점.{0,2}스트로크")
 # Only use a technical hashtag as the subject of an otherwise empty title.
-TAG_SUBJECT = re.compile(r"#(?:\d{1,3}도당점|기울기는(?:회전|두께)|수직당점|비껴치기플러스(?:투|2))(?=#|$)")
+TAG_SUBJECT = re.compile(r"#(?:\d{1,3}도당점|기울기는(?:회전|두께)|수직당점|정확한코너출발|칸수가당점|비껴치기플러스(?:투|2))(?=#|$)")
 SHOWCASE = re.compile(
     r"(?:당점|두께).{0,8}(?:완벽하네요|예술입니다|정확합니다)|멋지게해결|완벽히성공|"
     r"놀라게만든|당점의매력|실력검토|실력은[!?]|연습(?:log|브이로그)|"
@@ -92,6 +96,23 @@ BARE_DEMO = re.compile(
     r"\W*난구풀이\W*(?:\d+|자주뜨는배치)?\W*|"
     r"(?:역?[상하]단당점(?:으로|을줬더니))\W*(?:applyingtopspin\W*)?|"
     r".{0,10}배치난구풀이\w{0,4}|.{0,8}짧게보내는기술\W*(?:thetechniqueofsendingitshort\W*)?|.{0,15}(?:짧게|길게)[상하]단효과\W*")
+
+
+# Challenges may appear only in thumbnail lettering while the title gives
+# an extreme cut fraction. Technique breakdowns still take precedence.
+TRIES = re.compile(r"(?:열|\d+)번(?:쳐서|중|시도).{0,6}몇(?:번|개)|몇번(?:이나)?(?:가능|성공)|한판승부|실전.{0,10}제자.{0,6}대결")
+REACTION = re.compile(r"멋진난구풀이|난구(?:풀이|문제).{0,6}완벽히해결|오늘(?:의)?득점|"
+                      r"두께씨(?:가|는|를|때문)|두께로만돌려버리기")
+INSTRUCTION = re.compile(
+    r"두께.{0,5}맞추는요령|브릿?지길이조절|절반두께.{0,10}이동거리|"
+    r"속도보다(?:는)?두께|당점과회전만알면|당점의?수정제안|당점.{0,3}두께만으로|당점무시두께로만각만들기|"
+    r"포지션플레이.{0,4}연습|초이스.{0,8}빅볼|잡고뒤돌리기치는공|같은배치난구풀이|쿠션에붙어.{0,15}밀어쳐서|"
+    r"(?:뱅크|걸어치기|돌리기).{0,6}이렇게(?:쉽게|쳐야)|장단장은이렇게|죽은공의특징|"
+    r"(?:뱅크|시스템).{0,4}보정편|다운샷.{0,8}짧은각|"
+    r"팔로[우오].{0,5}길게|역회전이끝까지|느리게미는분리|파이브[앤엔]하프로|칸수가당점")
+# A collection of shot names with tip counts may be a scoreboard clip.
+SHOT_LIST = re.compile(r"더블|뒤돌|앞돌|옆돌|아코디언|접시|파앤합|대회전|넣어|뱅크|단(?:[역정]회전)?\d팁")
+PAIRED = re.compile(r"(?:slice[&+]speed|당점[&+]speed|두께[&+]당점)\d*")
 
 
 def compact(value):
@@ -112,12 +133,20 @@ def reason(row, words=""):
         return ""
     if "🆚" in row["title"] or re.search(r"\s+vs\.?\s+", full, re.I):
         return "match"
+    if TRIES.search(signals) or (0 < (row.get("seconds") or 0) <= 20
+                                 and re.search(r"100분의(?:99|1)두께", title)
+                                 and not (HOW.search(title) or DIAGRAM.search(thumb))):
+        return "challenge"
     if CHALLENGE.search(signals) or CONTEST.search(signals):
         return "challenge"
     if re.search(r"레슨문의|불꽃슛|전국대회\d+부|이게들어가네|난구먹방", title):
         return "highlight"
     if SHOWCASE.search(title) or SHOWCASE.search(thumb):
         return "highlight"
+    if REACTION.search(title) or REACTION.search(thumb):
+        return "highlight"
+    if INSTRUCTION.search(title.replace("두깨", "두께")) or INSTRUCTION.search(thumb):
+        return ""
     if COACHING.search(title) or COACHING.search(thumb):
         return ""
     if (row.get("thumbnailReviewed") and not re.search(r"\w", title)
@@ -127,7 +156,11 @@ def reason(row, words=""):
         return ""
     if DISPLAY.search(title) or DISPLAY.search(thumb):
         return "highlight"
-    if row.get("cueDiagram") and re.search(r"당점|회전|두께", title):
+    if row.get("strikePanel") and re.search(r"당점|두께|스피드|speed|slice|position|회전", signals):
+        return ""
+    if row.get("thumbnailReviewed") and PAIRED.fullmatch(title):
+        return ""
+    if row.get("cueDiagram") and re.search(r"당점|회전|두께|뱅크|걸어치기", title):
         return ""
     if DIAGRAM.search(thumb) or STUDY.search(thumb):
         return ""
@@ -139,8 +172,13 @@ def reason(row, words=""):
             and re.search(r"^\w{0,2}단(?:역회전)?\d팁", title))):
         if not (PARAM.search(thumb) and thumb not in title and title not in thumb):
             return "shot"
+    if short and re.search(r"#대대\d+점", signals) and re.search(r"오늘.{0,8}위주로", title):
+        return "shot"
     if HOW.search(title) or HOW.search(thumb):
         return ""
+    if (short and re.search(r"\d팁", title) and ("_" in title or "과" in title)
+            and len(SHOT_LIST.findall(title)) >= 2 and not (PARAM.search(thumb) and thumb not in title and title not in thumb)):
+        return "shot"
     if PARAM.search(title) or PARAM.search(thumb):
         return ""
     if "레슨" in thumb and "레슨" in title:
@@ -203,7 +241,7 @@ class Screen:
         removed = len(existing) - len(kept)
         existing[:] = kept
         # Reverse only our own automated holds. Preserve older or independent exclusions.
-        for vid in FOLLOWUP["recover"] + REVIEW357["recover"] + REVIEW171["recover"] + REVIEW224["recover"]:
+        for vid in RECOVER:
             if vid in known or vid not in self.held or vid in AUDIT:
                 continue
             if self.reasons.get(vid, [None, None])[1] not in ("shot", "tags"):

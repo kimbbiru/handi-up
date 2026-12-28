@@ -66,13 +66,48 @@ def cue_diagram(image):
     return False
 
 
-def teaching_diagram(raw):
+def strike_panel(image):
+    """A separate tip/speed illustration below a landscape table in a vertical clip."""
+    from PIL import ImageChops
+    # Find the lower edge of the graphic against its dark background. A red
+    # ball on the cloth alone, or two players on a horizontal feed, is insufficient.
+    image = image.resize((160, 120))
+    r, g, b = image.split()
+    blue = ImageChops.subtract(b, r).point(lambda x: 255 if x >= 90 else 0)
+    gold = ImageChops.subtract(r, b).point(lambda x: 255 if x >= 75 else 0)
+    dot = ImageChops.subtract(r, ImageChops.lighter(g, b)).point(lambda x: 255 if x >= 65 else 0)
+    dark = ImageChops.lighter(r, ImageChops.lighter(g, b)).point(lambda x: 255 if x < 25 else 0)
+
+    def counts(mask):
+        # A centered 9:16 clip within the 4:3 thumbnail spans ~66 columns.
+        data = mask.crop((47, 0, 113, 120)).tobytes()
+        return [data.count(255, y, y + 66) for y in range(0, len(data), 66)]
+
+    cloth, warm, red, black = map(counts, (blue, gold, dot, dark))
+    for y in range(53, 96):
+        # Dark area below a blue strip with a warm object and a red mark.
+        if sum(black[y:y+12]) < 430 or sum(cloth[y-9:y]) < 42:
+            continue
+        # A wooden rail can be red, but spans the frame. The tip marker
+        # must share a scanline with the blue background of the inset.
+        if sum(warm[y-9:y]) < 3 or not any(red[i] and cloth[i] >= 9 for i in range(y-9, y)):
+            continue
+        # The table above must be separated from the inset by a rail.
+        if sum(n >= 42 for n in cloth[y-48:y-12]) >= 13 and min(cloth[y-22:y-6]) < 22:
+            return True
+    return False
+
+
+def teaching_diagram(raw, row=None):
     from io import BytesIO
     try:
         from PIL import Image
         with Image.open(BytesIO(raw)) as source:
             if source.width * source.height <= 2_000_000 and source.width >= 240:
-                return cue_diagram(source.convert("RGB"))
+                image = source.convert("RGB")
+                if row is not None and strike_panel(image):
+                    row["strikePanel"] = True
+                return cue_diagram(image)
     except (ImportError, OSError, ValueError):
         pass  # Optional visual cue must not invalidate a successful OCR read.
     return False
@@ -122,7 +157,7 @@ def inspect(row, on_text=None, retry_text=None):
                     row["thumbnailRetried"] = True
             except (OSError, subprocess.TimeoutExpired):
                 pass  # A valid first pass is still usable.
-        if retry_text and retry_text(words) and teaching_diagram(image):
+        if retry_text and retry_text(words) and teaching_diagram(image, row):
             row["cueDiagram"] = True
         if on_text is not None:
             on_text(words)

@@ -65,6 +65,60 @@ class LessonQualityTests(unittest.TestCase):
             self.assertFalse(more)
             self.assertIn(VID,gate.pending)
 
+    def test_review181_has_no_conflicts(self):
+        from lesson_quality import REVIEW181, RECOVER
+        self.assertEqual(len(set(REVIEW181["extra"])),13)
+        self.assertEqual(len(set(REVIEW181["recover"])),41)
+        self.assertTrue(set(REVIEW181["extra"]) <= set(AUDIT))
+        self.assertTrue(set(RECOVER).isdisjoint(AUDIT))
+        self.assertEqual(len(RECOVER),len(set(RECOVER)))
+
+    def test_drills_and_technique_insets(self):
+        for name in ("절반 두께 맞추는 요령", "수구와 1적구 이동거리, 브릿지 길이 조절",
+                     "포지션 플레이도 연습해 보십시오", "죽은 공의 특징 알기",
+                     "당점 무시 두깨로만 각 만들기", "속도보다는 두께!",
+                     "투뱅크 장단장은 이렇게 쳐야합니다", "같은 배치 난구풀이"):
+            self.assertFalse(reason(card(name)),name)
+        self.assertFalse(reason(card("2025년 11월 2일"),"팔로우를 길게 해서 역회전이 끝까지"))
+        self.assertFalse(reason(dict(card("엄브렐러 투뱅크 걸어치기"),cueDiagram=True)))
+        row = dict(card("행운3 #당점 #speed"),evidence="specialist+technical-title")
+        self.assertTrue(reason(row))
+        self.assertFalse(reason(dict(row,strikePanel=True)))
+        self.assertTrue(reason(dict(row,strikePanel=True),"열 번 쳐서 몇 번 가능?"))
+        self.assertTrue(reason(dict(card("당구 #레슨"),strikePanel=True)))
+        self.assertFalse(reason(dict(card("#칸수가당점 #당구"),thumbnailReviewed=True,seconds=60)))
+
+    def test_attempts_clips_and_explanations(self):
+        for title in ("멋진 난구풀이! LPBA 선수", "프로의 난구풀이를 완벽히 해결하는 선수",
+                      "당구 초보 기본기, 두 제자들의 한 판 승부",
+                      "두께씨가 33점인 이유", "뒤돌 2팁_접시 1팁", "무회전 두께로만 돌려버리기"):
+            self.assertTrue(reason(card(title)),title)
+        clip = dict(card("100분의 99두께로 밀어치기"),seconds=13)
+        self.assertEqual(reason(clip),"challenge")
+        self.assertEqual(reason(card("3팁 밀어치기"),"10번 중 몇 개 성공?"),"challenge")
+        self.assertFalse(reason(card("뒤돌 2팁_접시 1팁"),"조준점 비교"))
+        self.assertFalse(reason(card("100분의 1두께 도전 분석")))
+        self.assertFalse(reason(dict(card("100분의 1두께 연습 방법"),seconds=17)))
+
+    def test_strike_panel_needs_inset_and_colored_mark(self):
+        try:
+            from PIL import Image, ImageDraw
+        except ImportError:
+            self.skipTest("Pillow is installed with server OCR")
+        from history_thumbnails import strike_panel
+        image = Image.new("RGB",(160,120),"black")
+        draw = ImageDraw.Draw(image)
+        draw.rectangle((49,20,110,48),fill="blue")
+        draw.ellipse((66,30,69,33),fill="red")
+        self.assertFalse(strike_panel(image))
+        draw.rectangle((59,54,102,64),fill="blue")
+        self.assertFalse(strike_panel(image))
+        rail = image.copy()
+        ImageDraw.Draw(rail).rectangle((46,61,113,64),fill="red")
+        self.assertFalse(strike_panel(rail))
+        draw.ellipse((66,58,69,61),fill="red")
+        self.assertTrue(strike_panel(image))
+
     def test_resumed_batch_and_instructional_context(self):
         from lesson_quality import REVIEW224
         restored, removed = map(set, (REVIEW224["recover"], REVIEW224["extra"]))
