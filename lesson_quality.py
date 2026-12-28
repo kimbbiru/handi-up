@@ -18,6 +18,9 @@ AUDIT.update(dict.fromkeys(FOLLOWUP["extra"], "followup"))
 REVIEW357 = json.loads(Path(__file__).with_name("lesson-review-357.json").read_text("utf8"))
 AUDIT.update(dict.fromkeys(REVIEW357["extra"], "review357"))
 
+REVIEW171 = json.loads(Path(__file__).with_name("lesson-review-171.json").read_text("utf8"))
+AUDIT.update(dict.fromkeys(REVIEW171["extra"], "review171"))
+
 # Tags and channel names are discovery hints, not evidence of instruction.
 TAG = re.compile(r"#[^\s#]+")
 CHALLENGE = re.compile(r"챌린지|첼린지|챌린쥐|challenge|미션|성공할까|대결했|복수전|봉인해|맞출자신|예술구라인")
@@ -55,6 +58,18 @@ BRIEF = re.compile(r"따라하기[초중상]+급\(.{1,20}\)|.{0,10}시스템응�
 DIAGRAM = re.compile(r"기울기|입사각|반사각|분리각|연장선|[0-9]/[248]두께|시스템응용(?!샷)|두께연습|당점표시|조준점|회전량|이미지볼|(?:얇은|두꺼운)두께로|(?:편한|편안한)(?:두께|당점)")
 
 
+# Numerical challenges, match titles and shot compilations also occur in long videos.
+CONTEST = re.compile(r"(?:두께|뱅크|샷|쿠션|득점|연속|성공|치기|돌리기)(?:에도?)?도전|^도전.{0,12}(?:샷|두께|득점)|retaliation")
+DISPLAY = re.compile(r"잘쳤습니다|기가막히|자신있게샷|당점은아름다움|극강의밀림|"
+                     r"샷모음|뱅크모음|마지막득점|[0-9]+득점\W*$|이게어렵다|지렸다|"
+                     r"과연결과는|각잡기참애매|감으로\W*$")
+PAIR = re.compile(r"(?:앞돌리기|뒤돌리기|옆돌리기|빗겨치기|세워치기|걸어치기|리버스(?:엔드)?|더블|뱅크|되돌아오기)")
+GUIDANCE = re.compile(r"(?:당점|회전)(?:을|를)?(?:너무|많이)?주지마|(?:장단장|단장단).{0,5}시스템|"
+                      r"당점표시|두께가조절하기|(?:두께|당점).{0,5}정해진선택|많이사용하는두께|"
+                      r"수평이기준|쿠션높이가기준|키스빼기위한|역회전.{0,5}찔러|얇게.{0,6}두껍게|"
+                      r"(?:당점|두께).{0,6}(?:조준선|기준선)|(?:같은당점|당점과|기준당점).{0,12}(?:반사각|입사각)|입사각\d+도|aprendea|ejercicio|bộsố")
+
+
 def compact(value):
     return re.sub(r"\s+", "", unicodedata.normalize("NFKC", value).casefold())
 
@@ -71,10 +86,18 @@ def reason(row, words=""):
     # Only instructional context can override a challenge, not a hashtag or "응용".
     if EXPLAIN.search(title) or EXPLAIN.search(thumb):
         return ""
-    if CHALLENGE.search(signals):
+    if "🆚" in row["title"] or re.search(r"\s+vs\.?\s+", full, re.I):
+        return "match"
+    if CHALLENGE.search(signals) or CONTEST.search(signals):
         return "challenge"
     if re.search(r"레슨문의|불꽃슛|전국대회\d+부|이게들어가네|난구먹방", title):
         return "highlight"
+    if GUIDANCE.search(title) or GUIDANCE.search(thumb):
+        return ""
+    if DISPLAY.search(title) or DISPLAY.search(thumb):
+        return "highlight"
+    if row.get("cueDiagram") and re.search(r"당점|회전|두께", title):
+        return ""
     if DIAGRAM.search(thumb) or STUDY.search(thumb):
         return ""
     if RECORDING.search(title) or RECORDING.search(thumb):
@@ -93,8 +116,15 @@ def reason(row, words=""):
         return ""
     if SHOW.search(signals):
         return "highlight"
+    if short and re.search(r"^.{0,12}cú.{0,16}kỹthuật\W*$", title):
+        return "shot"
     if STUDY.search(title) or LESSON.search(title) or LESSON.search(thumb):
         return ""
+    # Shot-only titles previously bypassed the check if uploaded as long form.
+    if not short and len(title) <= 30 and not re.search(r"시스템|연습|보정|기준|패턴|배우|꿀팁", title):
+        if (len(PAIR.findall(title)) >= 2 and re.search(r"와|과|그리고|,|종세트", title)
+                or re.fullmatch(r"(?:원|투|쓰리|[123])뱅크의정석\W*", title)):
+            return "shot"
     # A title consisting only of hashtags or a shot label is common on clips.
     if not re.search(r"\w", title):
         return "tags"
@@ -142,7 +172,7 @@ class Screen:
         removed = len(existing) - len(kept)
         existing[:] = kept
         # Reverse only our own automated holds. Preserve older or independent exclusions.
-        for vid in FOLLOWUP["recover"] + REVIEW357["recover"]:
+        for vid in FOLLOWUP["recover"] + REVIEW357["recover"] + REVIEW171["recover"]:
             if vid in known or vid not in self.held or vid in AUDIT:
                 continue
             if self.reasons.get(vid, [None, None])[1] not in ("shot", "tags"):

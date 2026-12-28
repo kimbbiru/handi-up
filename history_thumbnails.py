@@ -29,6 +29,55 @@ def needs_evidence(row):
             and bool(row.get("shots") or set(row.get("topics", [])) - {"종합 레슨"}))
 
 
+def cue_diagram(image):
+    """Look for a large circular white cue-tip diagram containing a red strike mark."""
+    from PIL import ImageChops
+    image = image.resize((240, 180))
+    red, green, blue = image.split()
+    white = ImageChops.darker(ImageChops.darker(red, green), blue).point(lambda n: 255 if n >= 160 else 0)
+    mark = ImageChops.subtract(red, ImageChops.lighter(green, blue)).point(lambda n: 255 if n >= 50 else 0)
+    if not mark.getbbox():
+        return False
+    pixels = bytearray(white.tobytes())
+    for start, value in enumerate(pixels):
+        if not value:
+            continue
+        x0 = x1 = start % 240
+        y0 = y1 = start // 240
+        pixels[start] = 0
+        stack, area = [start], 0
+        while stack:
+            pos = stack.pop()
+            x, y = pos % 240, pos // 240
+            area += 1
+            x0, x1, y0, y1 = min(x0, x), max(x1, x), min(y0, y), max(y1, y)
+            for p in (pos-240, pos+240, pos-1, pos+1):
+                if 0 <= p < len(pixels) and pixels[p] and abs(p % 240 - x) <= 1:
+                    pixels[p] = 0
+                    stack.append(p)
+        w, h = x1-x0+1, y1-y0+1
+        if not (14 <= w <= 52 and .85 <= w/h <= 1.15 and .54 <= area/(w*h) <= .84):
+            continue
+        bounds = mark.crop((x0, y0, x1+1, y1+1)).getbbox()
+        if bounds:
+            a, b, c, d = bounds
+            if 2 <= c-a <= w*.32 and 2 <= d-b <= h*.32 and ((a+c)/w-1)**2 + ((b+d)/h-1)**2 < .85:
+                return True
+    return False
+
+
+def teaching_diagram(raw):
+    from io import BytesIO
+    try:
+        from PIL import Image
+        with Image.open(BytesIO(raw)) as source:
+            if source.width * source.height <= 2_000_000 and source.width >= 240:
+                return cue_diagram(source.convert("RGB"))
+    except (ImportError, OSError, ValueError):
+        pass  # Optional visual cue must not invalidate a successful OCR read.
+    return False
+
+
 def inspect(row, on_text=None, retry_text=None):
     try:
         with urlopen(review_url(row), timeout=8) as response:
@@ -56,6 +105,8 @@ def inspect(row, on_text=None, retry_text=None):
                     row["thumbnailRetried"] = True
             except (OSError, subprocess.TimeoutExpired):
                 pass  # A valid first pass is still usable.
+        if retry_text and retry_text(words) and teaching_diagram(image):
+            row["cueDiagram"] = True
         if on_text is not None:
             on_text(words)
         # A later empty read must preserve an earlier OCR classification.

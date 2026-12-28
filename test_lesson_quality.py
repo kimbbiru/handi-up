@@ -65,6 +65,39 @@ class LessonQualityTests(unittest.TestCase):
             self.assertFalse(more)
             self.assertIn(VID,gate.pending)
 
+    def test_review171_and_challenges(self):
+        from lesson_quality import REVIEW171
+        self.assertEqual(len(set(REVIEW171["recover"])),15)
+        self.assertEqual(len(set(REVIEW171["extra"])),23)
+        self.assertTrue(set(REVIEW171["extra"]) <= set(AUDIT))
+        self.assertFalse(set(REVIEW171["recover"]) & set(AUDIT))
+        for title in ("집중해서 64분의1두께 도전!", "당점 조절이 기가막히네요!",
+                      "난구풀이는 이렇게! 잘 쳤습니다!!", "A 🆚 B | Lección de Billar",
+                      "뱅크샷 모음", "리버스 엔드와 더블", "뒤돌리기, 옆돌리기 그리고 이것은?"):
+            self.assertTrue(reason(dict(card(title),format="long",seconds=200)),title)
+        for title in ("스트로크는 수평이 기준! 쿠션 높이가 기준선", "당점을 많이 주지 마세요",
+                      "같은 당점인데 반사각이 달라진다", "두께 도전 분석", "뱅크샷 모음과 각도 해설",
+                      "세워치기와 앞돌리기 연습", "위치별 뱅크샷 모음 공략법"):
+            self.assertFalse(reason(dict(card(title),format="long",seconds=140)),title)
+        self.assertFalse(reason(card("#구독과좋아요"),"당점 9시반 3팁 빈쿠션"))
+        self.assertFalse(reason(card("남의손 굳샷"),"하단 역회전 느낌팁 찔러주기"))
+        self.assertTrue(reason(dict(card("얇은 두께 도전"),cueDiagram=True)))
+        self.assertFalse(reason(dict(card("두께 잘맞는 날"),cueDiagram=True)))
+
+    def test_diagram_requires_a_strike_mark_inside(self):
+        try:
+            from PIL import Image, ImageDraw
+        except ImportError:
+            self.skipTest("Pillow is installed with server OCR")
+        from history_thumbnails import cue_diagram
+        image = Image.new("RGB",(240,180),"black")
+        draw = ImageDraw.Draw(image)
+        draw.ellipse((50,50,72,72),fill="white")
+        draw.ellipse((74,50,78,54),fill="red")
+        self.assertFalse(cue_diagram(image))
+        draw.ellipse((60,55,64,59),fill="red")
+        self.assertTrue(cue_diagram(image))
+
     def test_review357(self):
         from lesson_quality import REVIEW357
         recover, drop = map(set,(REVIEW357["recover"],REVIEW357["extra"]))
