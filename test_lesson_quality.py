@@ -35,11 +35,12 @@ class LessonQualityTests(unittest.TestCase):
     def test_study_vs_practice_log(self):
         for title in ("103_4 당점의 이해", "공의 두께 조준법", "기울기=회전량?",
                       "뒤돌리기 어려운 배치 배워요", "당구 공부 세워치기 4가지 케이스",
-                      "당구 공부 튜즐시스템", "같은 배치 다른 스트로크", "회전 찾는 법"):
+                      "당구 공부 튜즐시스템", "스쿼트를 이용한 두께 조절", "같은 배치 다른 스트로크", "회전 찾는 법"):
             self.assertFalse(reason(card(title)),title)
         for title in ("[당구 공부 실전연습] 26년11월25일", "당구 공부 실전연습 투바운딩샷 등",
                       "유튜브 보고 따라 했어요 #당구레슨", "당구 챌린지 응용 #레슨",
-                      "구장 27점 회원님의 얇은 두께로 세워치기"):
+                      "구장 27점 회원님의 얇은 두께로 세워치기", "선수의 정교한 두께 조절",
+                      "세워치기 회전조절 성공", "당구 예술 두께조절 ㄷㄷ #pba"):
             self.assertTrue(reason(card(title)),title)
         self.assertFalse(reason(card("실전연습 26년11월25일 샷 분석")))
         clip = dict(card("베트남시스템 응용샷 #실전당구"),seconds=17)
