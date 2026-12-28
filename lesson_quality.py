@@ -30,8 +30,10 @@ REVIEW173 = json.loads(Path(__file__).with_name("lesson-review-173.json").read_t
 AUDIT.update(dict.fromkeys(REVIEW173["extra"], "review173"))
 REVIEW214 = json.loads(Path(__file__).with_name("lesson-review-214.json").read_text("utf8"))
 AUDIT.update(dict.fromkeys(REVIEW214["extra"], "review214"))
+REVIEW196 = json.loads(Path(__file__).with_name("lesson-review-196.json").read_text("utf8"))
+AUDIT.update(dict.fromkeys(REVIEW196["extra"], "review196"))
 VERIFIED_HOLDS = {vid: review["recoverReasons"].get(vid, "shot")
-                  for review in (REVIEW173, REVIEW214) for vid in review["recover"]}
+                  for review in (REVIEW173, REVIEW214, REVIEW196) for vid in review["recover"]}
 RECOVER = [vid for review in (FOLLOWUP, REVIEW357, REVIEW171, REVIEW224, REVIEW181)
            for vid in review["recover"]] + list(VERIFIED_HOLDS)
 
@@ -158,8 +160,21 @@ PLAY_CLIP = re.compile(
     r"두께와스트(?:록|로크).{0,12}샷들")
 SERIES_SHOT = re.compile(r"돌리기|뒤돌|앞돌|옆돌|걸치기|걸어치기|비[껴겨]|구멍|횡단|세워|"
                          r"더블|접시|바운딩|뱅|시스템|파앤하프|스네이크샷")
+# Short clips often use identical English training titles on every shot.
+# Compare the entire non-tag title. Keep concrete drills, not bare labels.
+TRAINING_LABEL = re.compile(
+    r"(?:(?:moreenglish|reversespin)\W*)?(?:billiards?(?:trick)?)?tipsandtechniques?|"
+    r"(?:(?:3cushion)?billiards?|3cushion|best|billiards?\W*fabulous)?training(?:time|shot)?\W*|"
+    r"homeshot/?billi?ards?\W*|\W*howtotrainbilliards?\W*")
+PRACTICE_LABEL = re.compile(
+    r"(?:입사)?반사계산해서하프시스템|시스템응용\d뱅크|(?:정밀하게)?계산해서굿샷|"
+    r"\W*난구풀이\W*(?:제가)?좋아하는배치.{0,6}|.{0,12}(?:두께|회전|당점)설정이중요했(?:음|다)\W*")
 # Require a relationship, instruction or placement, not a shot name by itself.
 TECHNIQUE = re.compile(
+    r"두께를?(?:먼저)?(?:정하|설정해).{0,12}(?:당점|나머지)|짧은스트(?:로크|록).{0,22}정확도|"
+    r"(?:1|2|3|4)쿠션위(?:치)?.{0,4}정하고|무회전입사반사|(?:단단장|장단장)더블쿠션으로|"
+    r"제1적구.{0,4}(?:단단장|장단장)|장단[으오]로걸려야|장축타[겟깃켓]팅|회전량으로.{0,2}장축타격|"
+    r"무회전.{0,10}(?:장더[블물]|두께에집중)|"
     r"두께.{0,3}당점.{0,3}큐각도|(?:키스|쫑)(?:를)?(?:내고치는배치|빼는두께)|"
     r"회전이.{0,5}있어야하는배치|\d+분의\d+시스템|\d+/\d+시스템.{0,6}알아야|"
     r"두께가.{0,5}확률을높|휘지않게(?:두|투|[12])팁|"
@@ -196,8 +211,9 @@ def reason(row, words=""):
     if OTHER.search(title):
         return "other"
     short = row.get("format") == "short" or 0 < (row.get("seconds") or 0) <= 90
+    training = short and TRAINING_LABEL.fullmatch(title)
     # Only instructional context can override a challenge, not a hashtag or "응용".
-    if EXPLAIN.search(REQUEST.sub("", title)) or EXPLAIN.search(REQUEST.sub("", thumb)):
+    if (not training and EXPLAIN.search(REQUEST.sub("", title))) or EXPLAIN.search(REQUEST.sub("", thumb)):
         return ""
     if (REEL.search(title) and EVENT.search(signals)) or REQUEST.search(title):
         return "highlight"
@@ -223,6 +239,24 @@ def reason(row, words=""):
         return "highlight"
     if REACTION.search(title) or REACTION.search(thumb):
         return "highlight"
+    if training:
+        if (row.get("cueDiagram") or PARAM.search(thumb) or DIAGRAM.search(thumb)
+                or HOW.search(thumb.replace(title, "")) or TECHNIQUE.search(thumb)):
+            return ""
+        return "shot"
+    if (short and PRACTICE_LABEL.fullmatch(title) and not row.get("cueDiagram")
+            and not (PARAM.search(thumb) or DIAGRAM.search(thumb) or TECHNIQUE.search(thumb)
+                     or HOW.search(thumb.replace("응용", "")))):
+        return "shot"
+    if "두께" in title and re.search(r"반팁|상단뿐|진행방향.{0,3}팁", thumb):
+        return ""
+    if not short and not (row.get("cueDiagram") or HOW.search(thumb) or PARAM.search(thumb)):
+        if (re.fullmatch(r"(?:첫|두|세)번째배치난구(?:입니다)?\W*", title)
+                or re.search(r"잘들어간날\W*$", title)):
+            return "shot"
+        if (not THREE_RAIL.search(signals) and re.search(r"4구|사구", row.get("channel") or "")
+                and re.search(r"공모으기|조단\(리버스\)", title)):
+            return "other"
     # A tiny two-colour caption may lose digits during OCR. Require both
     # an instructional context and shot-specific evidence. Never infer a tip value.
     if (row.get("instructionStrip") and re.search(r"난구풀이|당점오류|설계샷", signals)

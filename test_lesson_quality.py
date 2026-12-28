@@ -65,12 +65,117 @@ class LessonQualityTests(unittest.TestCase):
             self.assertFalse(more)
             self.assertIn(VID,gate.pending)
 
+    def test_training_labels_need_a_lesson_or_diagram(self):
+        for label in ("Billiards tips and techniques", "More english !#billiard Billiard trick tips and technique",
+                      "3 Cushion Training #viral", "Billiard Training Time", "Home Shot/Billard",
+                      "⚠️How to Train Billiard❓ #shorts", "Best Training SHOT 🔥"):
+            self.assertEqual(reason(card(label)), "shot", label)
+            self.assertFalse(reason(dict(card(label), cueDiagram=True)), label)
+            self.assertFalse(reason(card(label), "두께 2팁"), label)
+        self.assertFalse(reason(card("Billiards tips and techniques: how to aim")))
+        self.assertEqual(reason(dict(card("3 Cushion Training #challenge"), cueDiagram=True)), "challenge")
+        self.assertTrue(reason(card("How to Train Billiard #challenge")))
+        self.assertTrue(reason(card("Billiard Training #trickshots")))
+
+    def test_teaching_sequence_and_club_captions(self):
+        for title, words in [
+                ("두께를 먼저 설정해야 나머지가 설정된다", ""),
+                ("1적구 방향에 맞춰 두께를 정하고 그에 맞는 당점을 정하자", ""),
+                ("짧은 스트로크로 정확도를 올리는 배치", ""),
+                ("얇은 두께", "한 시 방향 반 팁"),
+                ("다른 결과 장더블 3뱅크", "2쿠션 위치만 정하고 무회전 입사 반사"),
+                ("한큐 편 #실전당구", "무회전으로 두께에 집중"),
+                ("한큐 편 #실전당구", "맥시멈 회전량으로 장축 타겟팅")]:
+            self.assertFalse(reason(card(title), words), title)
+        for title in ("#정밀하게 계산해서 굿샷", "#하프 시스템 응용 3뱅크", "키스제거를 위한 두께 설정이 중요했음",
+                      "[난구풀이]제가 좋아하는 배치입니다"):
+            self.assertEqual(reason(card(title)), "shot", title)
+            self.assertFalse(reason(card(title), "회전 2팁"), title)
+        self.assertTrue(reason(dict(card("첫번째 배치 난구입니다"), format="long", seconds=106)))
+        self.assertFalse(reason(dict(card("첫번째 배치 난구입니다"), format="long"), "공략법"))
+        self.assertTrue(reason(card("두께 설정 챌린지"), "한시 방향 반팁"))
+        self.assertTrue(reason(card("얇은두께 #반팁")))
+        self.assertFalse(reason(card("하프시스템 응용 3뱅크"), "위쪽 쿠션을 타고 올라가게"))
+
+    def test_yellow_tip_marker_and_clock_spokes(self):
+        try:
+            from PIL import Image, ImageDraw
+        except ImportError:
+            self.skipTest("Pillow is installed with server OCR")
+        from history_thumbnails import cue_diagram
+        for color in ("white", "gold"):
+            image = Image.new("RGB", (240, 180), "navy")
+            draw = ImageDraw.Draw(image)
+            draw.ellipse((90, 40, 118, 68), fill=color)
+            if color == "white":
+                draw.line((90,54,118,54), fill="black", width=2)
+                draw.line((104,40,104,68), fill="black", width=2)
+            draw.ellipse((119, 49, 124, 54), fill="red")
+            self.assertFalse(cue_diagram(image))
+            draw.ellipse((109, 47, 113, 51), fill="red")
+            self.assertTrue(cue_diagram(image))
+
+    def test_drill_requires_alternating_marks_on_cloth(self):
+        try:
+            from PIL import Image, ImageDraw
+        except ImportError:
+            self.skipTest("Pillow is installed with server OCR")
+        from history_thumbnails import practice_line
+        for cloth, expected in (("navy", True), ("grey", False)):
+            image = Image.new("RGB", (480,360), cloth)
+            draw = ImageDraw.Draw(image)
+            for i in range(-2,3):
+                x,y = 230+i*9, 180+i*2
+                draw.ellipse((x-4,y-4,x+4,y+4),fill="white" if i%2 else "black")
+            self.assertEqual(practice_line(image),expected)
+            draw.rectangle((215,160,245,200),fill=cloth)
+            self.assertFalse(practice_line(image))
+
+    def test_yellow_caption_uses_two_lines(self):
+        try:
+            from PIL import Image, ImageDraw
+        except ImportError:
+            self.skipTest("Pillow is installed with server OCR")
+        from history_thumbnails import yellow_caption
+        image = Image.new("RGB", (480,360), "navy")
+        draw = ImageDraw.Draw(image)
+        draw.ellipse((200,42,226,68), fill="yellow")
+        self.assertIsNone(yellow_caption(image))
+        for y in (45,77):
+            for x in range(165,317,14):
+                draw.rectangle((x,y,x+9,y+14), fill="gold")
+        band = yellow_caption(image)
+        self.assertIsNotNone(band)
+        self.assertGreater(band.width, image.width)
+        self.assertLess(band.height, image.height)
+
+    def test_review196_preserves_prior_decisions(self):
+        from lesson_quality import REVIEW196, VERIFIED_HOLDS
+        recover, extra = map(set, (REVIEW196["recover"], REVIEW196["extra"]))
+        self.assertEqual((len(recover),len(extra)), (14,20))
+        self.assertTrue(extra <= AUDIT.keys())
+        self.assertTrue(recover.isdisjoint(AUDIT))
+        self.assertTrue(all(VERIFIED_HOLDS[v]=="shot" for v in recover))
+        for why, protect, restore in [("shot",False,True), ("manual",False,False), ("shot",True,False)]:
+            s = saved()
+            if protect:
+                s["rejected"] = list(recover)
+            gate = Screen(s,set(),NOW)
+            for vid in recover:
+                gate.hold(card("두께",vid), why)
+            rows, known = [card("실전",v) for v in extra],set(extra)
+            self.assertEqual(gate.reconcile(rows, known),20)
+            self.assertEqual(gate.reconcile(rows, known),0)
+            self.assertEqual(known, recover if restore else set())
+            self.assertEqual({r["id"] for r in rows},known)
+            self.assertTrue(extra <= gate.held.keys())
+
     def test_review214_and_original_hold_reasons(self):
-        from lesson_quality import REVIEW214, REVIEW173, VERIFIED_HOLDS
+        from lesson_quality import REVIEW214, REVIEW173, REVIEW196, VERIFIED_HOLDS
         self.assertEqual(len(set(REVIEW214["extra"])), 30)
         self.assertEqual(len(set(REVIEW214["recover"])), 24)
         self.assertTrue(set(REVIEW214["extra"]) <= AUDIT.keys())
-        self.assertEqual(len(VERIFIED_HOLDS), len(REVIEW214["recover"])+len(REVIEW173["recover"]))
+        self.assertEqual(len(VERIFIED_HOLDS), sum(len(v["recover"]) for v in (REVIEW173, REVIEW214, REVIEW196)))
         self.assertTrue(REVIEW214["recoverReasons"].keys() <= set(REVIEW214["recover"]))
         for vid in REVIEW214["recover"]:
             why = REVIEW214["recoverReasons"].get(vid, "shot")

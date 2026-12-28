@@ -31,7 +31,7 @@ def needs_evidence(row):
 
 
 def cue_diagram(image):
-    """Look for a large circular white cue-tip diagram containing a red strike mark."""
+    """Look for a large white or yellow cue-tip diagram containing a red strike mark."""
     from PIL import ImageChops
     image = image.resize((240, 180))
     red, green, blue = image.split()
@@ -39,7 +39,21 @@ def cue_diagram(image):
     mark = ImageChops.subtract(red, ImageChops.lighter(green, blue)).point(lambda n: 255 if n >= 50 else 0)
     if not mark.getbbox():
         return False
-    pixels = bytearray(white.tobytes())
+    if marked_disc(white, mark):
+        return True
+    # Bridge the dark clock spokes inside white discs. On yellow discs
+    # require a deeper red dot so the disc itself cannot count as a mark.
+    from PIL import ImageFilter
+    yellow = ImageChops.subtract(ImageChops.darker(red, green), blue).point(lambda n: 255 if n >= 100 else 0)
+    dot = ImageChops.subtract(red, ImageChops.lighter(green, blue)).point(lambda n: 255 if n >= 145 else 0)
+    if dot.getbbox() and yellow.getbbox() and marked_disc(yellow, dot, yellow=True):
+        return True
+    clock = white.filter(ImageFilter.MaxFilter(5)).filter(ImageFilter.MinFilter(5))
+    return marked_disc(clock, mark)
+
+
+def marked_disc(mask, mark, yellow=False):
+    pixels = bytearray(mask.tobytes())
     for start, value in enumerate(pixels):
         if not value:
             continue
@@ -57,7 +71,8 @@ def cue_diagram(image):
                     pixels[p] = 0
                     stack.append(p)
         w, h = x1-x0+1, y1-y0+1
-        if not (14 <= w <= 52 and .85 <= w/h <= 1.15 and .54 <= area/(w*h) <= .84):
+        # A portrait crop may clip the side of a yellow inset.
+        if not (14 <= w <= 52 and (.7 if yellow else .84) <= w/h <= 1.15 and .54 <= area/(w*h) <= .84):
             continue
         bounds = mark.crop((x0, y0, x1+1, y1+1)).getbbox()
         if bounds:
@@ -132,6 +147,32 @@ def contact_illustration(image):
     return False
 
 
+def practice_line(image):
+    """Alternating dark and white practice balls on blue cloth, e.g. a drill overlay."""
+    # A row of dots in a scoreboard lacks the cloth above and below each ball.
+    # Limit this fallback to otherwise ambiguous training titles.
+    small = image.resize((480, 360)).crop((120, 30, 360, 330))
+    pixels = small.load()
+    for y in range(16, small.height-16, 2):
+        for x in range(26, small.width-26, 2):
+            if max(pixels[x, y]) > 42:
+                continue
+            if any(pixels[x, v][2]-pixels[x, v][0] < 85 for v in (y-9, y+9)):
+                continue
+            for step in (8, 9, 10, 11, 12):
+                for rise in (0, -1, 1, -2, 2, -3, 3):
+                    for i in (-1, 1, -2, 2):
+                        a, b = x+i*step, y+i*rise
+                        color = pixels[a, b]
+                        if (min(color) < 190 if abs(i)==1 else max(color) > 50):
+                            break
+                        if any(pixels[a, v][2]-pixels[a, v][0] < 85 for v in (b-9, b+9)):
+                            break
+                    else:
+                        return True
+    return False
+
+
 def teaching_diagram(raw, row=None):
     from io import BytesIO
     try:
@@ -143,7 +184,11 @@ def teaching_diagram(raw, row=None):
                     row["strikePanel"] = True
                 if row is not None and "두께" in row.get("title", "") and contact_illustration(image):
                     row["contactIllustration"] = True
-                return cue_diagram(image)
+                if cue_diagram(image):
+                    return True
+                if row and re.search("training", row.get("title", ""), re.I):
+                    return practice_line(image)
+                return False
     except (ImportError, OSError, ValueError):
         pass  # Optional visual cue must not invalidate a successful OCR read.
     return False
@@ -171,6 +216,32 @@ def caption_strip(image):
     return None
 
 
+def yellow_caption(image):
+    """Extract saturated lettering above the table in a vertical clip."""
+    from PIL import ImageChops, ImageOps, Image
+    if image.width < 360 or not 1.28 <= image.width / image.height <= 1.4:
+        return None
+    box = image.resize((480, 360)).crop((139, 18, 341, 135))
+    r, g, b = box.split()
+    ink = ImageChops.darker(ImageChops.darker(r, g), ImageChops.subtract(r, b))
+    mask = ink.point(lambda n: 255 if n >= 112 else 0)
+    data = mask.tobytes()
+    lines = [i for i in range(box.height) if data.count(255, i*box.width, (i+1)*box.width) >= 16]
+    if not 16 <= len(lines) <= 44 or not 28 <= lines[-1]-lines[0] <= 55:
+        return None
+    if not any(4 <= b-a <= 24 for a, b in zip(lines, lines[1:])):
+        return None
+    crop = (0, max(lines[0]-4, 0), box.width, min(lines[-1]+5, box.height))
+    band = ink.crop(crop)
+    bounds = mask.crop(crop).getbbox()
+    if bounds[2]-bounds[0] < 82:
+        return None
+    band = band.resize((4*band.width, 4*band.height), Image.Resampling.LANCZOS)
+    # Undo the rightward slant of the common two-line overlay before OCR.
+    band = band.transform(band.size, Image.Transform.AFFINE, (1, -.28, band.height*.14, 0, 1, 0), Image.Resampling.BILINEAR)
+    return ImageOps.expand(ImageOps.invert(band), 18, 255)
+
+
 def caption_retry_image(raw, row=None):
     """Enlarge small captions on portrait videos without another download."""
     from io import BytesIO
@@ -180,7 +251,11 @@ def caption_retry_image(raw, row=None):
             w, h = source.size
             if 240 <= w <= 640 and 120 <= h <= 480:
                 buf = BytesIO()
-                line = caption_strip(source.convert("RGB"))
+                rgb = source.convert("RGB")
+                line = caption_strip(rgb)
+                caption = None
+                if not line and row is not None and re.search("[가-힣]", row.get("title", "")):
+                    caption = yellow_caption(rgb)
                 if line:
                     if row is not None:
                         row["instructionStrip"] = True
@@ -189,6 +264,9 @@ def caption_retry_image(raw, row=None):
                     band = source.convert("L").resize((480, 360)).crop(line)
                     band = ImageOps.invert(ImageOps.autocontrast(band))
                     frame = ImageOps.expand(band.resize((1020, 90), Image.Resampling.LANCZOS), 12, 255)
+                elif caption is not None:
+                    row["yellowCaption"] = True
+                    frame = caption
                 else:
                     frame = ImageOps.autocontrast(source.convert("L"))
                     frame = frame.resize((2*w, 2*h), Image.Resampling.LANCZOS)
@@ -218,8 +296,10 @@ def inspect(row, on_text=None, retry_text=None):
         # when sparse-text OCR missed a teaching caption.
         if retry_text and not second_pass(row) and retry_text(words):
             try:
-                retry = subprocess.run(["tesseract", "stdin", "stdout", "-l", "kor+eng", "--psm", "6"],
-                                       input=caption_retry_image(image, row), capture_output=True, timeout=10,
+                retry_image = caption_retry_image(image, row)
+                lang = "kor" if row.pop("yellowCaption", False) else "kor+eng"
+                retry = subprocess.run(["tesseract", "stdin", "stdout", "-l", lang, "--psm", "6"],
+                                       input=retry_image, capture_output=True, timeout=10,
                                        env={"PATH":os.getenv("PATH", os.defpath), "OMP_THREAD_LIMIT": "1"})
                 if not retry.returncode:
                     words += "\n" + retry.stdout.decode("utf8", "replace")
