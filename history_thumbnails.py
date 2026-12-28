@@ -1,6 +1,7 @@
 """Add technical tags found in thumbnail lettering to archived lessons."""
 import json
 import os
+import re
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
@@ -98,6 +99,39 @@ def strike_panel(image):
     return False
 
 
+def contact_illustration(image):
+    """Large, overlapping white and red ball inset on the cloth."""
+    from PIL import ImageChops
+    if image.width < 360 or not 1.28 <= image.width / image.height <= 1.4:
+        return False
+    # Normalise to 480x360 and ignore the duplicated side panels.
+    im = image.resize((480, 360)).crop((134, 20, 346, 340))
+    r, g, b = im.split()
+    white = ImageChops.darker(r, ImageChops.darker(g, b)).point(lambda x: 255 if x >= 160 else 0)
+    red = ImageChops.subtract(r, ImageChops.lighter(g, b)).point(lambda x: 255 if x >= 60 else 0)
+    blue = ImageChops.subtract(b, r).point(lambda x: 255 if x >= 60 else 0)
+    # A broad contact edge between the two colours distinguishes a thickness
+    # graphic from separated game balls or a tiny red mark on a cue diagram.
+    mask = ImageChops.lighter(white, red)
+    scan = mask.tobytes()
+    for y in range(6, im.height-6, 3):
+        line = scan[y*im.width:(y+1)*im.width]
+        for run in re.finditer(b"\xff{21,59}", line):
+            x0, x1 = run.span()
+            if x0 < 4 or x1 > im.width-4:
+                continue
+            mid = (x0+x1)//2
+            band = (x0, y-5, x1, y+6)
+            if min(channel.crop(band).tobytes().count(255) for channel in (red,white)) < 48:
+                continue
+            # The graphic sits on blue cloth, not a red score banner.
+            if min(blue.crop((x-2,y-5,x+2,y+6)).tobytes().count(255) for x in (x0-2,x1+2)) < 30:
+                continue
+            if mask.crop((mid-4,y-5,mid+4,y+6)).tobytes().count(255) >= 66:
+                return True
+    return False
+
+
 def teaching_diagram(raw, row=None):
     from io import BytesIO
     try:
@@ -107,6 +141,8 @@ def teaching_diagram(raw, row=None):
                 image = source.convert("RGB")
                 if row is not None and strike_panel(image):
                     row["strikePanel"] = True
+                if row is not None and "두께" in row.get("title", "") and contact_illustration(image):
+                    row["contactIllustration"] = True
                 return cue_diagram(image)
     except (ImportError, OSError, ValueError):
         pass  # Optional visual cue must not invalidate a successful OCR read.

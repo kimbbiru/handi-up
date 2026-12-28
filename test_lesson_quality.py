@@ -65,6 +65,76 @@ class LessonQualityTests(unittest.TestCase):
             self.assertFalse(more)
             self.assertIn(VID,gate.pending)
 
+    def test_review214_and_original_hold_reasons(self):
+        from lesson_quality import REVIEW214, REVIEW173, VERIFIED_HOLDS
+        self.assertEqual(len(set(REVIEW214["extra"])), 30)
+        self.assertEqual(len(set(REVIEW214["recover"])), 24)
+        self.assertTrue(set(REVIEW214["extra"]) <= AUDIT.keys())
+        self.assertEqual(len(VERIFIED_HOLDS), len(REVIEW214["recover"])+len(REVIEW173["recover"]))
+        self.assertTrue(REVIEW214["recoverReasons"].keys() <= set(REVIEW214["recover"]))
+        for vid in REVIEW214["recover"]:
+            why = REVIEW214["recoverReasons"].get(vid, "shot")
+            for hold, allowed in [(why,True), ("manual",False), ("highlight",False)]:
+                gate = Screen(saved(),set(),NOW)
+                gate.hold(card("교습",vid), hold)
+                catalogue, known = [],set()
+                gate.reconcile(catalogue, known)
+                gate.reconcile(catalogue, known)
+                self.assertEqual(len(catalogue), int(allowed))
+                self.assertEqual(vid in gate.held, not allowed)
+
+    def test_highlight_and_requests_are_not_analysis(self):
+        from lesson_quality import PARAM
+        for title, words in [
+            ("역대급 난구 풀이 | 명장면 | 하이원리조트 PBA 챔피언십", "26-27시즌 몰아보기"),
+            ("왜 이렇게 쳐요? 아시는 분 설명 좀 해주세요", ""),
+            ("방법을 알아도 못 치는 공입니다", ""),
+            ("두께로 친 샷", "명품샷 레슨 장인"),
+            ("역회전 1팁 걸치기_임팩트 접시", ""),
+            ("대회전_하프시스템 투뱅_스네이크샷 응용", ""),
+            ("당점 10시30분 2팁 #당구스트록연습", ""),
+            ("90%두께로 강하게! #당린이", ""),
+        ]:
+            self.assertTrue(reason(dict(card(title),seconds=20), words), title)
+        self.assertFalse(PARAM.search("26-27시즌"))
+        self.assertFalse(PARAM.search("1/2시스템"))
+        self.assertTrue(PARAM.search("11시반2팁"))
+        for title in ("명장면 | 하이원리조트 PBA 챔피언십 해설", "대회 명장면 속 뱅크샷 원리 분석",
+                      "선수 경기 샷 분석_역회전 1팁_앞돌리기", "챌린지 배치 공략법"):
+            self.assertFalse(reason(card(title)),title)
+        self.assertTrue(reason(dict(card("2쿠션 공략법"),channel="4구 교육")))
+        self.assertFalse(reason(dict(card("2쿠션 공략법을 3쿠션에 적용"),channel="4구 교육")))
+
+    def test_diagrams_and_coaching_beyond_shot_names(self):
+        for title in ("2대1 비율의 기울기에서 단쿠션 1뱅크 넣어치기",
+                      "뒤돌리기 백스윙과 팔로우는 배치마다 다르게",
+                      "휘지 않게 투팁으로!", "보정할 때 쿠션날을 기준으로",
+                      "30°를 활용한 3뱅크샷", "#무회전코너각"):
+            self.assertFalse(reason(card(title)), title)
+        self.assertFalse(reason(dict(card("이 각도가 나오나? #뱅크샷"),cueDiagram=True)))
+        self.assertTrue(reason(dict(card("성공할까 #뱅크샷"),cueDiagram=True)))
+        self.assertTrue(reason(card("김영원샷 배우기_앞돌대회전")))
+
+    def test_overlap_graphic_is_not_a_pair_of_game_balls(self):
+        try:
+            from PIL import Image, ImageDraw
+        except ImportError:
+            self.skipTest("Pillow unavailable")
+        from io import BytesIO
+        from history_thumbnails import teaching_diagram
+        for offset, expected in [(13,True),(30,False)]:
+            im = Image.new("RGB",(480,360),"#347cdb")
+            draw = ImageDraw.Draw(im)
+            draw.ellipse((220,152,236,168),fill="red")
+            draw.ellipse((220+offset,152,236+offset,168),fill="white")
+            raw = BytesIO()
+            im.save(raw,"PNG")
+            r = card("적당한 두께로 부드럽게")
+            teaching_diagram(raw.getvalue(),r)
+            self.assertEqual(bool(r.get("contactIllustration")), expected)
+            self.assertEqual(not reason(r), expected)
+            self.assertTrue(reason(r, "챌린지"))
+
     def test_review173_restores_only_the_reviewed_hold(self):
         from lesson_quality import REVIEW173
         self.assertEqual(len(set(REVIEW173["recover"])), 21)
