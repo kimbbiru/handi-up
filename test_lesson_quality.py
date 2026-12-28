@@ -149,6 +149,101 @@ class LessonQualityTests(unittest.TestCase):
         self.assertGreater(band.width, image.width)
         self.assertLess(band.height, image.height)
 
+    def test_lesson_cues_beyond_shot_names(self):
+        for title in ("회전은 적게 두께는 두툼하게 #비껴치기", "샷을 짧게 하는 배치 볼",
+                      "사이드 앵글, 1적구 위치 이동별 스트로크 연습"):
+            self.assertFalse(reason(card(title)), title)
+        self.assertTrue(reason(card("[16점] 연속득점, 코너쪽 공략으로 성공!")))
+        self.assertTrue(reason(card("샷을 짧게 하는 배치 챌린지")))
+        self.assertTrue(reason(card("당점과 회전 스트로크 연습")))
+        self.assertTrue(reason(card("이런 배치는 기본이죠")))
+        self.assertFalse(reason(dict(card("이런 배치는 기본이죠"), cueDiagram=True)))
+        self.assertEqual(reason(dict(card("배치 챌린지"), cueDiagram=True)), "challenge")
+
+    def test_personal_scores_and_comic_clips_retry_for_explanations(self):
+        for title in ("어쩌다 이렇게 됐지? 미안해 친구 #shorts #당구",
+                      "What happened? Sorry, friend!", "[16점] #옆돌리기 얇게 공략 성공",
+                      "[20점] 연속2득점 코너 공략으로 성공", "동네당구 두께 당점 스트록이 어려워요"):
+            self.assertEqual(reason(card(title)), "shot", title)
+            self.assertFalse(reason(card(title), "1/2두께 2팁"), title)
+            self.assertFalse(reason(card(title+" 원리 분석")), title)
+
+    def test_match_day_outings_and_product_instructions(self):
+        for title, why in (("오늘의 40점 경기 승리", "match"),
+                           ("3 Bandas: sistema de A ⚔️ la magia de B", "match"),
+                           ("초보 3인방 등산 브이로그", "other"), ("감는 당구 큐그립 사용방법", "promotion")):
+            self.assertEqual(reason(dict(card(title),format="long")), why)
+        self.assertFalse(reason(card("기본 그립과 브리지 교정 방법")))
+        self.assertFalse(reason(card("3 Bandas Sistema de Mitades")))
+        self.assertFalse(reason(card("40점 경기 승리의 원리 분석")))
+        self.assertTrue(reason(dict(card("세리 연습"),channel="4구 강좌")))
+        self.assertFalse(reason(dict(card("세리 연습을 3쿠션에 적용하는 방법"),channel="4구 강좌")))
+
+    def test_contact_ball_and_guide_line(self):
+        try:
+            from PIL import Image, ImageDraw
+        except ImportError:
+            self.skipTest("Pillow is installed with server OCR")
+        from history_thumbnails import cue_diagram
+        image = Image.new("RGB", (240,180), (25,100,210))
+        draw = ImageDraw.Draw(image)
+        draw.ellipse((100,60,120,80), fill="gold")
+        draw.ellipse((79,60,99,80), fill="red")
+        self.assertFalse(cue_diagram(image))
+        draw.line((125,20,175,125), fill="red", width=2)
+        self.assertTrue(cue_diagram(image))
+        draw.ellipse((79,60,99,80), fill=(25,100,210))
+        self.assertFalse(cue_diagram(image))
+        draw.ellipse((79,60,99,80), fill="white")
+        self.assertTrue(cue_diagram(image))
+
+    def test_faint_ring_beside_red_object_ball(self):
+        try:
+            from PIL import Image, ImageDraw
+        except ImportError:
+            self.skipTest("Pillow is installed with server OCR")
+        from history_thumbnails import cue_diagram
+        image = Image.new("RGB", (240,180), "black")
+        draw = ImageDraw.Draw(image)
+        draw.ellipse((119,60,139,80), fill="red")
+        draw.ellipse((100,60,120,80), fill="white")
+        self.assertFalse(cue_diagram(image))
+        draw.ellipse((108,73,112,77), outline=(215,170,170))
+        self.assertTrue(cue_diagram(image))
+
+    def test_logo_with_marker_on_edge_is_not_a_cue_disc(self):
+        try:
+            from PIL import Image, ImageDraw
+        except ImportError:
+            self.skipTest("Pillow is installed with server OCR")
+        from history_thumbnails import marked_disc
+        mask = Image.new("L", (240,180))
+        ImageDraw.Draw(mask).polygon([(50,20),(68,20),(77,54),(43,54)],fill=255)
+        mark = Image.new("L", mask.size)
+        ImageDraw.Draw(mark).ellipse((50,49,58,55),fill=255)
+        self.assertFalse(marked_disc(mask,mark,faint=mark))
+
+    def test_review79_changes_only_exact_automatic_holds(self):
+        from lesson_quality import REVIEW79, VERIFIED_HOLDS
+        recover, extra = map(set, (REVIEW79["recover"], REVIEW79["extra"]))
+        self.assertEqual((len(recover),len(extra)), (6,11))
+        self.assertTrue(extra <= AUDIT.keys())
+        self.assertTrue(recover.isdisjoint(AUDIT))
+        self.assertTrue(all(VERIFIED_HOLDS[v]=="shot" for v in recover))
+        s = saved()
+        a,b,c,*allowed = REVIEW79["recover"]
+        s["publicSourceReviews"] = {a:{}}
+        s["teamLeagueClips"] = {b:{}}
+        gate = Screen(s,set(),NOW)
+        for vid in recover:
+            gate.hold(card("두께",vid), "manual" if vid==c else "shot")
+        rows, known = [card("실전",v) for v in extra],set(extra)
+        self.assertEqual(gate.reconcile(rows, known),11)
+        self.assertEqual(gate.reconcile(rows, known),0)
+        self.assertEqual(known, set(allowed))
+        self.assertEqual({r["id"] for r in rows},known)
+        self.assertTrue((extra|{a,b,c}) <= gate.held.keys())
+
     def test_review196_preserves_prior_decisions(self):
         from lesson_quality import REVIEW196, VERIFIED_HOLDS
         recover, extra = map(set, (REVIEW196["recover"], REVIEW196["extra"]))
@@ -171,11 +266,11 @@ class LessonQualityTests(unittest.TestCase):
             self.assertTrue(extra <= gate.held.keys())
 
     def test_review214_and_original_hold_reasons(self):
-        from lesson_quality import REVIEW214, REVIEW173, REVIEW196, VERIFIED_HOLDS
+        from lesson_quality import REVIEW214, REVIEW173, REVIEW196, REVIEW79, VERIFIED_HOLDS
         self.assertEqual(len(set(REVIEW214["extra"])), 30)
         self.assertEqual(len(set(REVIEW214["recover"])), 24)
         self.assertTrue(set(REVIEW214["extra"]) <= AUDIT.keys())
-        self.assertEqual(len(VERIFIED_HOLDS), sum(len(v["recover"]) for v in (REVIEW173, REVIEW214, REVIEW196)))
+        self.assertEqual(len(VERIFIED_HOLDS), sum(len(v["recover"]) for v in (REVIEW173, REVIEW214, REVIEW196, REVIEW79)))
         self.assertTrue(REVIEW214["recoverReasons"].keys() <= set(REVIEW214["recover"]))
         for vid in REVIEW214["recover"]:
             why = REVIEW214["recoverReasons"].get(vid, "shot")

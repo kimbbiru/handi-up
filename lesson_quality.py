@@ -32,8 +32,10 @@ REVIEW214 = json.loads(Path(__file__).with_name("lesson-review-214.json").read_t
 AUDIT.update(dict.fromkeys(REVIEW214["extra"], "review214"))
 REVIEW196 = json.loads(Path(__file__).with_name("lesson-review-196.json").read_text("utf8"))
 AUDIT.update(dict.fromkeys(REVIEW196["extra"], "review196"))
+REVIEW79 = json.loads(Path(__file__).with_name("lesson-review-79.json").read_text("utf8"))
+AUDIT.update(dict.fromkeys(REVIEW79["extra"], "review79"))
 VERIFIED_HOLDS = {vid: review["recoverReasons"].get(vid, "shot")
-                  for review in (REVIEW173, REVIEW214, REVIEW196) for vid in review["recover"]}
+                  for review in (REVIEW173, REVIEW214, REVIEW196, REVIEW79) for vid in review["recover"]}
 RECOVER = [vid for review in (FOLLOWUP, REVIEW357, REVIEW171, REVIEW224, REVIEW181)
            for vid in review["recover"]] + list(VERIFIED_HOLDS)
 
@@ -169,8 +171,18 @@ TRAINING_LABEL = re.compile(
 PRACTICE_LABEL = re.compile(
     r"(?:입사)?반사계산해서하프시스템|시스템응용\d뱅크|(?:정밀하게)?계산해서굿샷|"
     r"\W*난구풀이\W*(?:제가)?좋아하는배치.{0,6}|.{0,12}(?:두께|회전|당점)설정이중요했(?:음|다)\W*")
+# A creator may post unrelated outings, matches or product instructions.
+# Neither the channel name nor a word like "초보" or "sistema" proves a lesson.
+OUTING = re.compile(r"등산(?:초보|브이로그|일기|코스)|산행(?:브이로그|일기)")
+WRAP = re.compile(r"(?:감는|접착식|부착식)(?:당구)?큐?그립(?:사용|부착|설치)|큐그립(?:감는법|교체법)")
+VICTORY = re.compile(r"\d+점(?:경기|시합)(?:에서)?(?:의)?승리|(?:경기|시합)에서거둔승리")
+CLUB_SCORE = re.compile(r"\[\d+점\].{0,60}(?:연속\d*득점|공략(?:으로)?성공)")
+COMIC_SHOT = re.compile(r"어쩌다이렇게(?:됐|되었)지|미안해친구|whathappened\W*sorry\W*friend")
 # Require a relationship, instruction or placement, not a shot name by itself.
 TECHNIQUE = re.compile(
+    r"회전(?:은|을)?(?:적게|줄이고)[,·~]*(?:두께(?:는|를)?)?(?:두툼|두껍)하게|"
+    r"(?:샷|스트로크)을?짧게(?:하는배치|치는게|치는것이)|"
+    r"(?:1|제1)적구위치(?:이동|변화)?별.{0,6}스트(?:록|로크)연습|"
     r"두께를?(?:먼저)?(?:정하|설정해).{0,12}(?:당점|나머지)|짧은스트(?:로크|록).{0,22}정확도|"
     r"(?:1|2|3|4)쿠션위(?:치)?.{0,4}정하고|무회전입사반사|(?:단단장|장단장)더블쿠션으로|"
     r"제1적구.{0,4}(?:단단장|장단장)|장단[으오]로걸려야|장축타[겟깃켓]팅|회전량으로.{0,2}장축타격|"
@@ -197,6 +209,10 @@ def reason(row, words=""):
     title = compact(TAG.sub(" ", full)).replace("하이원리조트", "")
     thumb = compact(words).replace("하이원리조트", "")
     signals = compact(full) + "|" + thumb
+    if OUTING.search(title) and not re.search(r"당구|쿠션|스트로크|당점", title):
+        return "other"
+    if WRAP.search(title) and not THREE_RAIL.search(title):
+        return "promotion"
     if PROMOTION.search(title) or PROMOTION.search(thumb):
         return "promotion"
     if (re.search(r"\bpool\s+lessons?\b", full, re.I) or "poolplayers.com" in thumb
@@ -215,6 +231,8 @@ def reason(row, words=""):
     # Only instructional context can override a challenge, not a hashtag or "응용".
     if (not training and EXPLAIN.search(REQUEST.sub("", title))) or EXPLAIN.search(REQUEST.sub("", thumb)):
         return ""
+    if VICTORY.search(title) or ("⚔" in title and re.search(r"3bandas|tresbandas|duelo", title)):
+        return "match"
     if (REEL.search(title) and EVENT.search(signals)) or REQUEST.search(title):
         return "highlight"
     if ("🆚" in row["title"] or re.search(r"\s+vs\.?\s+", full, re.I)
@@ -239,6 +257,17 @@ def reason(row, words=""):
         return "highlight"
     if REACTION.search(title) or REACTION.search(thumb):
         return "highlight"
+    if not THREE_RAIL.search(signals) and re.search(r"4구|사구", row.get("channel") or ""):
+        if re.search(r"세리연습|실력.{0,5}늘.{0,6}착각|4구당구의", title+"|"+thumb):
+            return "other"
+    # Let the second OCR pass and a genuine diagram rescue vague titles.
+    if ((short and (CLUB_SCORE.search(title) or COMIC_SHOT.search(title)))
+            or ("동네당구" in title and re.search(r"(?:당점|스트로크|스트록)이?어려워요", title))):
+        if not (row.get("cueDiagram") or HOW.search(thumb) or PARAM.search(thumb)
+                or DIAGRAM.search(thumb) or TECHNIQUE.search(thumb) or TECHNIQUE.search(title)):
+            return "shot"
+    if row.get("cueDiagram") and re.search(r"배치|세우기|장쿠션|단쿠션", title):
+        return ""
     if training:
         if (row.get("cueDiagram") or PARAM.search(thumb) or DIAGRAM.search(thumb)
                 or HOW.search(thumb.replace(title, "")) or TECHNIQUE.search(thumb)):

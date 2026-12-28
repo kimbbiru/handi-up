@@ -36,23 +36,37 @@ def cue_diagram(image):
     image = image.resize((240, 180))
     red, green, blue = image.split()
     white = ImageChops.darker(ImageChops.darker(red, green), blue).point(lambda n: 255 if n >= 160 else 0)
-    mark = ImageChops.subtract(red, ImageChops.lighter(green, blue)).point(lambda n: 255 if n >= 50 else 0)
-    if not mark.getbbox():
+    contrast = ImageChops.subtract(red, ImageChops.lighter(green, blue))
+    mark = contrast.point(lambda n: 255 if n >= 50 else 0)
+    faint = contrast.point(lambda n: 255 if n >= 35 else 0)
+    if not faint.getbbox():
         return False
-    if marked_disc(white, mark):
+    if marked_disc(white, mark, faint=faint):
         return True
     # Bridge the dark clock spokes inside white discs. On yellow discs
     # require a deeper red dot so the disc itself cannot count as a mark.
     from PIL import ImageFilter
-    yellow = ImageChops.subtract(ImageChops.darker(red, green), blue).point(lambda n: 255 if n >= 100 else 0)
-    dot = ImageChops.subtract(red, ImageChops.lighter(green, blue)).point(lambda n: 255 if n >= 145 else 0)
+    gold = ImageChops.subtract(ImageChops.darker(red, green), blue)
+    yellow = gold.point(lambda n: 255 if n >= 100 else 0)
+    dot = contrast.point(lambda n: 255 if n >= 145 else 0)
     if dot.getbbox() and yellow.getbbox() and marked_disc(yellow, dot, yellow=True):
         return True
+    # A marked yellow ball beside a contact ball can have black tick
+    # marks instead of a red dot. Require an actual line over the cloth.
+    if yellow.getbbox():
+        cloth = ImageChops.subtract(blue, red).point(lambda n: 255 if n >= 60 else 0)
+        horizontal = ImageChops.darker(ImageChops.offset(cloth, 4, 0), ImageChops.offset(cloth, -4, 0))
+        vertical = ImageChops.darker(ImageChops.offset(cloth, 0, 4), ImageChops.offset(cloth, 0, -4))
+        path = ImageChops.darker(mark, ImageChops.lighter(horizontal, vertical)).crop((4,4,236,176))
+        if path.tobytes().count(255) >= 45:
+            face = gold.point(lambda n: 255 if n >= 85 else 0)
+            if marked_disc(face, dot, yellow=True, companion=ImageChops.lighter(white, mark)):
+                return True
     clock = white.filter(ImageFilter.MaxFilter(5)).filter(ImageFilter.MinFilter(5))
     return marked_disc(clock, mark)
 
 
-def marked_disc(mask, mark, yellow=False):
+def marked_disc(mask, mark, yellow=False, companion=None, faint=None):
     pixels = bytearray(mask.tobytes())
     for start, value in enumerate(pixels):
         if not value:
@@ -74,11 +88,25 @@ def marked_disc(mask, mark, yellow=False):
         # A portrait crop may clip the side of a yellow inset.
         if not (14 <= w <= 52 and (.7 if yellow else .84) <= w/h <= 1.15 and .54 <= area/(w*h) <= .84):
             continue
-        bounds = mark.crop((x0, y0, x1+1, y1+1)).getbbox()
-        if bounds:
-            a, b, c, d = bounds
-            if 2 <= c-a <= w*.32 and 2 <= d-b <= h*.32 and ((a+c)/w-1)**2 + ((b+d)/h-1)**2 < .85:
-                return True
+        if companion is not None:
+            # Check the middle half of the neighbouring disc, not the rail.
+            for left in (x0-w, x0+w):
+                center = companion.crop((left+w//4, y0+h//4, left+3*w//4, y0+3*h//4))
+                if center.tobytes().count(255) >= center.width*center.height*.8:
+                    return True
+            continue
+        # Faint rings can be adjacent to a red object ball. Trim its fringe
+        # only on a solid face, and require clear space around the target.
+        for ink, inset in ((mark, 0), (faint, 1)):
+            if ink is None or (inset and area/(w*h) < .65):
+                continue
+            bounds = ink.crop((x0+inset, y0+inset, x1+1-inset, y1+1-inset)).getbbox()
+            if bounds:
+                a, b, c, d = (n+inset for n in bounds)
+                if min(a, b, w-c, h-d) < 1+inset:
+                    continue
+                if 2 <= c-a <= w*.32 and 2 <= d-b <= h*.32 and ((a+c)/w-1)**2 + ((b+d)/h-1)**2 < .85:
+                    return True
     return False
 
 
