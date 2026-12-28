@@ -29,7 +29,7 @@ def needs_evidence(row):
             and bool(row.get("shots") or set(row.get("topics", [])) - {"종합 레슨"}))
 
 
-def inspect(row):
+def inspect(row, on_text=None):
     try:
         with urlopen(review_url(row), timeout=8) as response:
             image = response.read(2_000_001)
@@ -44,6 +44,8 @@ def inspect(row):
         if second_pass(row):
             row["thumbnailRetried"] = True
         words = proc.stdout.decode("utf8", "replace")
+        if on_text is not None:
+            on_text(words)
         # A later empty read must preserve an earlier OCR classification.
         found = []
         if words.strip() or row.get("tagReview") != "ocr":

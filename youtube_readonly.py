@@ -131,7 +131,7 @@ def channels(request, names, stats, state, now):
                 uploads[cid] = {"id":pid}
 
 
-def sync(request, saved, candidates, existing, known, blocked, stats, now):
+def sync(request, saved, candidates, existing, known, blocked, stats, now, *, screen=None):
     from public_lessons import merge, FORM, BROADCAST
     old, atom = saved["official"], saved["atom"]
     state = atom.setdefault("officialRead", {})
@@ -237,6 +237,14 @@ def sync(request, saved, candidates, existing, known, blocked, stats, now):
         report["skips"]["conflict"] += len(rows)-len(additions)
         for vid,card in additions.items():
             card.update(details[vid])
+        if screen is not None:
+            original = set(additions)
+            screen.filter(additions)
+            for vid in original - additions.keys():
+                lookup.pop(vid,None)
+                scout.reason(vid,source,"quality")
+                report["skips"]["quality"] += 1
+        for vid,card in additions.items():
             scout.reason(vid,source,"added")
             if vid in proofs:
                 report["specialist" if proofs[vid].get("specialist") else "recovered"] += 1
@@ -357,7 +365,7 @@ def sync(request, saved, candidates, existing, known, blocked, stats, now):
     return report
 
 
-def run_optional(saved, candidates, existing, known, blocked, now):
+def run_optional(saved, candidates, existing, known, blocked, now, *, screen=None):
     from collection_updates import js_value
     from lesson_history import packed, atomic
     config = os.getenv(SECRET)
@@ -371,7 +379,7 @@ def run_optional(saved, candidates, existing, known, blocked, now):
     state["last"] = {}
     try:
         reader = Reader(json.loads(config),state.setdefault("budget",{}),now)
-        sync(reader,saved,candidates,existing,known,blocked,stats,now)
+        sync(reader,saved,candidates,existing,known,blocked,stats,now,screen=screen)
         status = "ok"
     except (ApiError, OSError, ValueError, KeyError, TypeError, AttributeError, IndexError) as exc:
         status = "paused" if isinstance(exc, ApiError) and str(exc) in {

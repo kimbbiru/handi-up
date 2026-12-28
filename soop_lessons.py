@@ -9,6 +9,7 @@ from urllib.parse import urlencode, urlsplit
 import broadcasts
 import collect as c
 from lesson_history import atomic, relevant, packed
+from lesson_quality import reason
 
 QUERIES = ("당구 레슨", "당구 강좌", "3쿠션 레슨", "3구 레슨", "당구 시스템", "당구 기초", "당구 난구",
            "뒤돌리기", "앞돌리기", "옆돌리기", "제각돌리기", "비껴치기", "당구 당점", "당구 두께", "파이브앤하프",
@@ -53,6 +54,8 @@ def lesson(x, lower, upper):
         row["seconds"] = int(x["vod_duration"]) // 1000
     if str(x.get("view_cnt")).isdigit():
         row["views"] = int(x["view_cnt"])
+    if reason(row):
+        return None
     return row
 
 

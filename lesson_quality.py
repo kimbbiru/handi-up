@@ -1,0 +1,155 @@
+"""Review only incoming YouTube lessons and an explicitly audited historical batch."""
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+import json
+from pathlib import Path
+import re
+import unicodedata
+
+import collect as c
+
+AUDIT = {vid: group for group, ids in json.loads(
+    Path(__file__).with_name("lesson-review-20261228.json").read_text("utf8")).items()
+    for vid in ids}
+
+# Tags and channel names are discovery hints, not evidence of instruction.
+TAG = re.compile(r"#[^\s#]+")
+CHALLENGE = re.compile(r"챌린지|첼린지|챌린쥐|challenge|미션|성공할까|대결했|복수전|봉인해|맞출자신|예술구라인")
+SHOW = re.compile(r"하이라이트|명장면|굿샷|나이스샷|대역전|매치포인트|게임중잘친샷|득점영상|"
+                  r"연습게임|개인연습중|잘친듯|절묘한|환상적|현란한|아슬아슬|멋지게|"
+                  r"만나고왔|완벽한두께조절|고수는이렇게빠짐|해결하는재미|대박샷|놀라게|구장\d+점|화낼거야|highlights?|trickshots?|vlog")
+OTHER = re.compile(r"포켓팅|사이드포켓|바디턴기초|게임기록|실제게임영상|메뉴수정영상|당구게임|마스터즈.{0,10}업데이트")
+HOW = re.compile(r"방법|치는법|보는법|잡는법|활용법|사용법|연습법|조절법|계산|공식|공략|기준점|원리|이유|"
+                 r"해설|분석|교정|정리|비교|주의하|응용|겨냥하|해보세요|기억하세요|"
+                 r"핵심|(?:당점|두께|회전)설정|간편|기준[+점]|만드는|만드려면|사용하세요|참조|중요|연장선|따라할|알려드|연습하세요|난구풀이|설명|기본기|"
+                 r"howto|explained|tutorial|hướngdẫn|cáchđánh|解説|使い方|méthode")
+PARAM = re.compile(r"\d+(?:시(?:반)?|팁|두께|포인트|/\d+두께)|[상중하]단(?:당점|팁|효과)|"
+                   r"당점만반대로|(?:두께|당점|회전)(?:를|을|만)?(?:낮추|내리|줄이|바꾸|바꿔|빼보)|"
+                   r"(?:얇은|두꺼운)두께(?:로|하나로|와)|(?:큐를|큐대)깊|시스템사용|밀어주는스트|두께조절이어려|어떻게칠|"
+                   r"(?:두께|당점)(?:의)?(?:별|하나로|차이|변화|선택)|(?:절반|반두께|맥시멈)당점|\d+[-+]\d+=\d+")
+LESSON = re.compile(r"레슨|강좌|강의|강습|입문|교본|법칙|기초|연습배치|연습방법|"
+                    r"lessons?|practicestroke|lecci[oó]n|sistema|système|leçon|bàitập|kỹthuật|レッスン|練習")
+SHOT = re.compile(r"돌리기|돌려치기|리버스|더블|뱅크|바운딩|[가-힣]+치기|횡단|종단|대회전|"
+                  r"앞돌|뒤돌|옆돌|스트로?크|스트록|두께|당점|시스템|키스|배치|당구|쿠션|회전|샷")
+
+
+def compact(value):
+    return re.sub(r"\s+", "", unicodedata.normalize("NFKC", value).casefold())
+
+
+def reason(row, words=""):
+    """A concrete explanation can override a sensational title or a game still."""
+    full = unicodedata.normalize("NFKC", row["title"])
+    title = compact(TAG.sub(" ", full))
+    thumb = compact(words)
+    signals = compact(full) + "|" + thumb
+    if OTHER.search(title):
+        return "other"
+    if HOW.search(title) or HOW.search(thumb):
+        return ""
+    if CHALLENGE.search(signals):
+        return "challenge"
+    if PARAM.search(title) or PARAM.search(thumb):
+        return ""
+    if "레슨" in thumb and "레슨" in title:
+        return ""
+    if SHOW.search(signals):
+        return "highlight"
+    if LESSON.search(title) or LESSON.search(thumb):
+        return ""
+    # A title consisting only of hashtags or a shot label is common on clips.
+    short = row.get("format") == "short" or 0 < (row.get("seconds") or 0) <= 90
+    if not re.search(r"\w", title):
+        return "tags"
+    if short and re.search(r"각도알면|힘빼고|분리각|기술|비밀|고른다|범인은|몇번당점|연습편|"
+                           r"중상단|키스가위험|두께와당점|시스템은|당점과두께|두께.?당점[?]", title):
+        return ""
+    if short and (SHOT.search(title) or title.endswith("system") or row.get("shots")
+                  or row.get("evidence") == "specialist+technical-title"):
+        return "shot"
+    return ""
+
+
+class Screen:
+    def __init__(self, saved, blocked, now, limit=450):
+        self.held = saved.setdefault("heldLessonRecords", {})
+        quality = saved.setdefault("lessonQuality", {})
+        self.reasons = quality.setdefault("reasons", {})
+        self.pending = quality.setdefault("pending", {})
+        self.counts = quality["last"] = Counter()
+        self.blocked = blocked
+        self.blocked.update(AUDIT)
+        self.blocked.update(self.held)
+        self.stamp = now.isoformat(timespec="seconds")
+        self.limit = limit
+
+    def hold(self, row, why):
+        vid = row["id"]
+        self.held.setdefault(vid, row)
+        self.reasons.setdefault(vid, [self.stamp, why])
+        self.blocked.add(vid)
+        self.counts[why] += 1
+
+    def reconcile(self, existing, known):
+        # Only exact reviewed IDs may change old catalogue rows.
+        kept = []
+        for row in existing:
+            vid = row["id"]
+            if vid in AUDIT:
+                self.hold(row, "audit/" + AUDIT[vid])
+                known.discard(vid)
+            else:
+                kept.append(row)
+        removed = len(existing) - len(kept)
+        existing[:] = kept
+        for vid in list(self.pending):
+            if vid in known or vid in self.blocked:
+                del self.pending[vid]
+        # Rotate transient failures so one inaccessible thumbnail cannot stall others.
+        retry = {vid: self.pending.pop(vid) for vid in list(self.pending)[:min(100, self.limit)]}
+        self.filter(retry)
+        self.blocked.update(self.pending)
+        existing.extend(retry.values())
+        known.update(retry)
+        self.counts["retriedAccepted"] = len(retry)
+        return removed
+
+    def read(self, row):
+        from history_thumbnails import inspect
+        row["thumbnailUrl"] = "https://i.ytimg.com/vi/" + row["id"] + "/hqdefault.jpg"
+        row["thumbnailAttempt"] = self.stamp
+        letters = []
+        if inspect(row, letters.append):
+            return "".join(letters)
+        return None
+
+    def filter(self, additions):
+        # Run before publisher enrollment and source counts, including Atom and seed fallback.
+        candidates = []
+        for vid, row in list(additions.items()):
+            if vid in self.blocked or not c.ID.fullmatch(vid):
+                del additions[vid]
+            else:
+                candidates.append(row)
+        candidates.sort(key=lambda row: not reason(row))
+        if not candidates:
+            return
+        todo = candidates[:self.limit]
+        self.limit -= len(todo)
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            results = list(pool.map(self.read, todo))
+        for i, row in enumerate(candidates):
+            vid = row["id"]
+            words = results[i] if i < len(results) else None
+            if words is not None:
+                self.counts["checked"] += 1
+            why = reason(row, words or "")
+            if words is None and why:
+                self.pending[vid] = row
+                self.blocked.add(vid)
+                self.counts["deferred"] += 1
+            elif why:
+                self.hold(row, why)
+            else:
+                continue
+            del additions[vid]

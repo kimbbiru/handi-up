@@ -201,14 +201,19 @@ def main():
     pending = state.setdefault("pending", {})
     checks = state.setdefault("checks", {})
     known = set(catalogue())
-    before = len(known)
+    from lesson_quality import Screen
     blocked = set(saved.get("rejected", [])) | set(saved.get("heldLessonRecords", {})) | set(saved.get("teamLeagueClips", {}))
     blocked.update(set(saved.get("publicSourceReviews", {}))-known)
+    regular = os.getenv("MODE","regular") == "regular"
+    screen = Screen(saved, blocked, now, limit=450 if regular else 0)
+    existing = js_value(LIBRARY.read_text("utf8"))
+    previous = len(existing)
+    audited = screen.reconcile(existing, known)
+    before = previous - audited
     for vid in list(pending):
         if vid in known or vid in blocked:
             del pending[vid]
     primary = json.loads((c.ROOT/"lesson-sources.json").read_text("utf8"))
-    existing = js_value(LIBRARY.read_text("utf8"))
     queue = lesson_queue(primary, old, existing, pending, checks, epoch)
     rows, ok, errors = scan(queue, state, now)
     # Failed and unattempted feeds also get an authenticated public-list lookup.
@@ -216,6 +221,7 @@ def main():
     retry = [k for k,v in checks.items() if v.get("error") and v.get("next",0)>epoch and v.get("error") not in (404,410)]
     state["failedFeeds"] = list(dict.fromkeys(missed+retry))
     additions = merge(rows, pending, known, blocked, now)
+    screen.filter(additions)
     if not ok and not errors and state.get("retryAfter",0)>epoch:
         errors = 1
     import public_history
@@ -234,15 +240,17 @@ def main():
             changed = True
     extra = {}
     oauth = {"status":"off"}
-    if os.getenv("MODE","regular") == "regular":
-        oauth = youtube_readonly.run_optional(saved,candidates,existing,known,blocked,now)
+    if regular:
+        oauth = youtube_readonly.run_optional(saved,candidates,existing,known,blocked,now,screen=screen)
         if oauth["status"]=="off" and ok and state.get("retryAfter",0)<=epoch:
             extra = public_history.review(saved,candidates,known,blocked,now)
+            screen.filter(extra)
+            state["backfill"]["last"]["added"] = len(extra)
             existing.extend(extra.values())
             known.update(extra)
     elif "last" in state:
         oauth = state["last"].get("oauth",oauth)
-    if changed or additions or extra or oauth["status"]!="off":
+    if changed or audited or len(existing) != previous or oauth["status"]!="off":
         existing.sort(key=lambda row:row.get("published") or "",reverse=True)
         atomic(LIBRARY,PREFIX.encode()+packed(existing)+b";\n")
     backfill = state.get("backfill",{}).get("last",{})
@@ -252,9 +260,10 @@ def main():
         backfill = dict(total=len(candidates), processed=len(candidates)-remaining,
                         remaining=remaining, added=oauth.get("sources", {}).get("seed", 0))
     state["last"] = dict(checked=now.isoformat(timespec="seconds"), success=ok, errors=errors,
-                         pending=len(pending), added=len(known)-before, feeds=len(checks),
+                         pending=len(pending), added=len(existing)-before, feeds=len(checks),
                          history=backfill,oauth=oauth)
     atomic(STATE, gzip.compress(packed(saved), mtime=0))
+    print("Lesson quality:", dict(screen.counts), "pending:", len(screen.pending),flush=True)
     print("Public YouTube Atom:", state["last"],flush=True)
 
 
