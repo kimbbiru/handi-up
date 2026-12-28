@@ -14,6 +14,13 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 site = Path("site")
+import gzip, json
+from discovery import merge_replays
+state = json.loads(gzip.decompress(Path("history-state.json.gz").read_bytes()))
+rows = state.get("atom", {}).get("officialRead", {}).get("replays", {})
+if rows:
+    merge_replays(site / "match-results/extra/replays.json", rows)
+del state
 index = (site / "index.html").read_text(encoding="utf8")
 worker = (site / "sw.js").read_text(encoding="utf8")
 # Older installed pages can still request the separate ranking helpers by hash.

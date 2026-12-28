@@ -38,7 +38,7 @@ def inspect(row):
             return False
         proc = subprocess.run(["tesseract", "stdin", "stdout", "-l", "kor+eng", "--psm", "6" if second_pass(row) else "11"],
                               input=image, capture_output=True, timeout=15,
-                              env={**os.environ, "OMP_THREAD_LIMIT": "1"})
+                              env={"PATH":os.getenv("PATH", os.defpath), "OMP_THREAD_LIMIT": "1"})
         if proc.returncode:
             return False
         if second_pass(row):

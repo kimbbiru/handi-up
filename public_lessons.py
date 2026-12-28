@@ -122,14 +122,14 @@ def scan(sources, state, now, fetcher=fetch, sleep=time.sleep):
     return rows, successful, failed
 
 
-def merge(rows, pending, known, blocked, now, *, all_years=False):
+def merge(rows, pending, known, blocked, now, *, all_years=False, proofs=None):
     from lesson_history import relevant
     merged = {}
     for item in rows:
         k = item["id"]
         if k in known or k in blocked or (not all_years and item["published"] and item["published"] < (now.date()-timedelta(days=3652)).isoformat()):
             continue
-        if BROADCAST.search(item["title"]) or not relevant(item["title"],item["channel"]):
+        if BROADCAST.search(item["title"]) or (k not in (proofs or {}) and not relevant(item["title"],item["channel"])):
             continue
         prior = merged.get(k) or pending.get(k, {})
         if prior and prior["channelId"] != item["channelId"]:
@@ -149,6 +149,14 @@ def merge(rows, pending, known, blocked, now, *, all_years=False):
                     thumbnailUrl=f"https://i.ytimg.com/vi/{k}/hqdefault.jpg")
         if row.get("views") is not None:
             card.update(views=row["views"],viewsChecked=now.date().isoformat())
+        if proofs and k in proofs:
+            proof = proofs[k]
+            for key in ("shots", "topics"):
+                card[key] = list(dict.fromkeys(card[key]+proof[key]))
+            if card["shots"] or len(card["topics"]) > 1:
+                card["topics"] = [t for t in card["topics"] if t != "종합 레슨"]
+            card.update(tagReview="ocr", thumbnailReviewed=True, thumbnailEvidenceChecked=True,
+                        thumbnailEvidence=proof["thumbnailEvidence"], evidence="title+thumbnail")
         additions[k] = card
     return additions
 
@@ -232,6 +240,11 @@ def main():
         existing.sort(key=lambda row:row.get("published") or "",reverse=True)
         atomic(LIBRARY,PREFIX.encode()+packed(existing)+b";\n")
     backfill = state.get("backfill",{}).get("last",{})
+    if oauth.get("status") != "off":
+        official = state.get("officialRead", {})
+        remaining = len(set(candidates)-known-set(official.get("reviewed", {})))
+        backfill = dict(total=len(candidates), processed=len(candidates)-remaining,
+                        remaining=remaining, added=oauth.get("sources", {}).get("seed", 0))
     state["last"] = dict(checked=now.isoformat(timespec="seconds"), success=ok, errors=errors,
                          pending=len(pending), added=len(known)-before, feeds=len(checks),
                          history=backfill,oauth=oauth)

@@ -71,6 +71,7 @@ def history_coverage(state, today):
         if task.count("/") == 4:
             tally(daily, task)
     channels = []
+    reader = state.get("atom", {}).get("officialRead", {})
     for cid, name in api.get("channels", {}).items():
         if len(cid) != 24 or not cid.startswith("UC"):
             continue
@@ -78,6 +79,13 @@ def history_coverage(state, today):
         playlists = {}
         for prefix, kind in (("UU","uploads"),("UUSH","short"),("UULF","long")):
             key = prefix + cid[2:]
+            upload = reader.get("uploads", {}).get(cid, {})
+            if kind == "uploads" and upload.get("at"):
+                status = "ended" if upload.get("done") else "started"
+                counts["done" if status == "ended" else "started"] += 1
+                counts["total"] += 1
+                playlists[kind] = status
+                continue
             if api.get("missingPlaylists", {}).get(key):
                 playlists[kind] = "unavailable"
                 counts["unavailable"] = counts.get("unavailable", 0) + 1
@@ -92,10 +100,10 @@ def history_coverage(state, today):
     lists = api.get("curatedDiscovery", {}).get("lists", {})
     curated = dict(known=len(lists), checked=sum(bool(v.get("checked")) for v in lists.values()),
                    continuing=sum(bool(v.get("token")) for v in lists.values()))
-    unopened = next_unstarted_year(jobs, pages)
+    unopened = None if reader.get("cycle") else next_unstarted_year(jobs, pages)
     next_year = dict(query=unopened[1], start=unopened[2].isoformat(), end=unopened[3].isoformat()) if unopened else None
-    return dict(years=years, channels=channels, curated=curated, nextUnstartedYear=next_year, daily=daily, resumeQueue=resume, awaitingFormat=len(api.get("awaitingFormat", {})),
-                membership=api.get("lastMembershipCheck"), formatReview=api.get("lastFormatReview"), playlistScan=api.get("lastPlaylistScan"), progress=api.get("historicalProgress", {}))
+    return dict(years=years, channels=channels, curated=curated, nextUnstartedYear=next_year, daily=daily, resumeQueue=resume, awaitingFormat=len(reader.get("formatQueue", api.get("awaitingFormat", {}))),
+                membership=api.get("lastMembershipCheck"), formatReview=api.get("lastFormatReview"), playlistScan=None if reader.get("cycle") else api.get("lastPlaylistScan"), progress=api.get("historicalProgress", {}))
 
 
 def load_state():

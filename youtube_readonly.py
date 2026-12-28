@@ -9,8 +9,10 @@ from urllib.error import HTTPError
 from zoneinfo import ZoneInfo
 
 import collect as c
-from lesson_history import QUERIES, relevant
-from youtube_history_api import (duration, historical_search_jobs, lesson_format, resume_queue,
+import discovery
+from collections import Counter
+from lesson_history import relevant
+from youtube_history_api import (duration, lesson_format,
                                  ApiError, playlist_form, resume_time)
 
 SCOPE = "https://www.googleapis.com/auth/youtube.readonly"
@@ -45,7 +47,7 @@ def token(config):
 
 
 class Reader:
-    def __init__(self, config, budget, now, limit=180):
+    def __init__(self, config, budget, now, limit=660):
         self.budget = budget
         self.limit = limit
         self.used = 0
@@ -62,7 +64,7 @@ class Reader:
                                   "q","order","publishedAfter","publishedBefore","type"}):
             raise ValueError("Unsupported request")
         group = "search" if endpoint == "search" else "data"
-        if self.used >= self.limit or self.budget[group] >= (20 if group == "search" else (2200 if self.limit==8 else 1100)):
+        if self.used >= self.limit or self.budget[group] >= (discovery.DAILY_SEARCH if group == "search" else (2200 if self.limit==8 else discovery.DAILY_DATA)):
             raise ApiError("localLimit")
         if not self.access:
             self.access = token(self.config)
@@ -72,7 +74,7 @@ class Reader:
         data = read_json(Request("https://www.googleapis.com/youtube/v3/"+endpoint+"?"+query,
                                  headers={"Authorization":"Bearer "+self.access}))
         # Some empty list responses omit items. Never advance on a truncated page.
-        empty_kind = {"channels":"youtube#channelListResponse", "videos":"youtube#videoListResponse"}
+        empty_kind = {"playlistItems":"youtube#playlistItemListResponse", "search":"youtube#searchListResponse", "channels":"youtube#channelListResponse", "videos":"youtube#videoListResponse"}
         if (endpoint in empty_kind and isinstance(data,dict) and "items" not in data
                 and data.get("kind") == empty_kind[endpoint] and not data.get("nextPageToken")
                 and isinstance(data.get("pageInfo"),dict) and data["pageInfo"].get("totalResults") == 0):
@@ -140,22 +142,41 @@ def sync(request, saved, candidates, existing, known, blocked, stats, now):
     forms = state.setdefault("formats", {})
     lookup = state.setdefault("formatQueue", {})
     reviewed = state.setdefault("reviewed", {})
-    report = state["last"] = dict(added=0, refreshed=0, pages=0, searches=0)
-    def consume(ids, owner=None):
+    report = state["last"] = dict(added=0, refreshed=0, pages=0, searches=0, queries=[],
+        checked=now.isoformat(timespec="seconds"), skips=Counter(), sources=Counter(), formats=Counter(),
+        replayPages=0, replayFound=0, ocrChecks=0, recovered=0, newChannels=0, candidates=0)
+    seen = set()
+    enroll = {}
+    publisher_counts = Counter(row.get("channelId") for row in existing)
+    def consume(ids, owner=None, source="uploads"):
         batch = list(dict.fromkeys(v for v in ids if c.ID.fullmatch(v) and v not in blocked))
+        if source != "refresh":
+            report["skips"]["blocked"] += sum(v in blocked for v in ids)
+            report["skips"]["duplicate"] += sum(v in known or v in seen for v in batch)
+            batch = [v for v in batch if v not in known and v not in seen]
+            report["candidates"] += len(batch)
         rows = []
         details = {}
+        proofs = {}
+        returned = set()
         for item in video_batch(request,batch):
             vid = item["id"]
-            if vid not in batch or not public_video(item):
+            if vid not in batch or vid in returned:
+                continue
+            returned.add(vid)
+            if not public_video(item):
+                if source != "refresh":
+                    report["skips"]["notPublicOrStream"] += 1
                 continue
             sn = item["snippet"]
             cid = sn["channelId"]
             if owner and owner != cid:
+                report["skips"]["wrongChannel"] += 1
                 continue
             date = datetime.fromisoformat(sn["publishedAt"].replace("Z","+00:00")).astimezone(c.KST)
             seconds = duration(item["contentDetails"]["duration"])
             if date > now or not seconds:
+                report["skips"]["missingDurationOrFuture"] += 1
                 continue
             day = date.date().isoformat()
             metrics = dict(seconds=seconds,published=day,metadataChecked=checked)
@@ -167,38 +188,75 @@ def sync(request, saved, candidates, existing, known, blocked, stats, now):
                     by_id[vid].update(metrics)
                     report["refreshed"] += 1
                 continue
-            if not relevant(sn["title"],sn["channelTitle"]) or BROADCAST.search(sn["title"]):
+            seen.add(vid)
+            if BROADCAST.search(sn["title"]):
+                report["skips"]["broadcast"] += 1
+                continue
+            if not relevant(sn["title"],sn["channelTitle"]):
+                proof = discovery.recover(sn, vid, report)
+                if not proof:
+                    report["skips"]["notLesson"] += 1
+                    continue
+                proofs[vid] = proof
+            if not re.fullmatch(r"UC[\w-]{22}", cid, re.ASCII):
+                report["skips"]["wrongChannel"] += 1
                 continue
             pid = candidates.get(vid,"")
             form = FORM.get(pid[:4]) if pid[4:] == cid[2:] else None
             form = lesson_format(form or forms.get(vid),seconds,date.date())
             if not form:
+                report["skips"]["formatPending"] += 1
                 lookup[vid] = cid
                 continue
             rows.append(dict(id=vid,title=sn["title"],channel=sn["channelTitle"],
                              channelId=cid,published=day,forms=[form]))
             details[vid] = metrics
-        additions = merge(rows,pending,known,blocked,now,all_years=True)
+        if source != "refresh":
+            report["skips"]["unavailable"] += len(batch)-len(returned)
+        additions = merge(rows,pending,known,blocked,now,all_years=True,proofs=proofs)
+        report["skips"]["conflict"] += len(rows)-len(additions)
         for vid,card in additions.items():
             card.update(details[vid])
+            if vid in proofs:
+                report["recovered"] += 1
+            report["sources"][source] += 1
+            report["formats"][card["format"]] += 1
+            cid = card["channelId"]
+            publisher_counts[cid] += 1
+            if cid not in names and publisher_counts[cid] >= 2:
+                enroll[cid] = card["channel"]
             existing.append(card)
             known.add(vid)
             by_id[vid] = card
             lookup.pop(vid,None)
             report["added"] += 1
 
-    # Revisit missing durations and the oldest measurements first.
-    refresh = state.setdefault("refresh", {})
-    refresh_ids = sorted((v for v in by_id if c.ID.fullmatch(v) and v not in blocked
-                          and refresh.get(v,"") < checked),
-                         key=lambda v:(refresh.get(v,""),bool(by_id[v].get("seconds")),v))[:1250]
-    for i in range(0,len(refresh_ids),50):
-        batch = refresh_ids[i:i+50]
-        consume(batch)
-        refresh.update(dict.fromkeys(batch,checked))
+    channels_budget = getattr(request, "budget", {})
+    def room():
+        return min(getattr(request, "limit", 660) - getattr(request, "used", 0),
+                   discovery.DAILY_DATA - channels_budget.get("data", 0))
+
+    def refresh_metrics():
+        # Only spend the remaining allowance after discovery.
+        refresh = state.setdefault("refresh", {})
+        refresh_ids = sorted((v for v in by_id if c.ID.fullmatch(v) and v not in blocked
+                             and refresh.get(v,"") < checked and by_id[v].get("metadataChecked") != checked),
+                             key=lambda v:(refresh.get(v,""),bool(by_id[v].get("seconds")),v))[:min(1000, max(0, room()-1)*50)]
+        for i in range(0,len(refresh_ids),50):
+            batch = refresh_ids[i:i+50]
+            consume(batch,source="refresh")
+            refresh.update(dict.fromkeys(batch,checked))
+
+
+    for task, args in ((discovery.search, (request, old, state, now, consume, report)),
+                       (discovery.replays, (request, state, now, report))):
+        try:
+            task(*args)
+        except (OSError, ValueError, KeyError, TypeError, IndexError):
+            report["skips"][task.__name__+"Interrupted"] += 1
 
     # Resolve a limited number of uncertain Shorts. Never infer a Short from duration alone.
-    for vid in list(lookup)[:6]:
+    for vid in list(lookup)[:24]:
         cid = lookup.pop(vid)
         if vid in known or vid in blocked:
             continue
@@ -206,17 +264,23 @@ def sync(request, saved, candidates, existing, known, blocked, stats, now):
         match = playlist_form(request,vid,cid)
         if match:
             forms[vid] = match
-            consume([vid],cid)
-    checks = [v for v in candidates if v not in known and v not in blocked and v not in reviewed][:500]
+            seen.discard(vid)
+            consume([vid],cid,"format")
+    checks = [v for v in candidates if v not in known and v not in blocked and v not in reviewed][:1000]
     for i in range(0,len(checks),50):
         batch = checks[i:i+50]
-        consume(batch)
+        consume(batch,source="seed")
         reviewed.update(dict.fromkeys(batch,checked))
 
     # Only advance an upload or search cursor after its video details have been processed.
+    old["channels"].update(enroll)
+    report["newChannels"] = len(enroll)
+    names.update(enroll)
+    if enroll:
+        channels(request,enroll,stats,state,now)
     uploads = state["uploads"]
     for cid,entry in sorted(uploads.items(),key=lambda p:p[1].get("at",0)):
-        if report["pages"] >= 42:
+        if report["pages"] >= 150 or room() < 3:
             break
         if entry.get("next",0) > now.timestamp():
             continue
@@ -232,38 +296,18 @@ def sync(request, saved, candidates, existing, known, blocked, stats, now):
             raise
         ids = [x["contentDetails"]["videoId"] for x in result["items"]
                if x.get("status",{}).get("privacyStatus")=="public"]
-        consume([v for v in ids if v not in known],cid)
+        consume(ids,cid)
         cursor = result.get("nextPageToken")
         entry.update(cursor=cursor,done=not cursor,next=0 if cursor else int(now.timestamp())+7*86400)
         report["pages"] += 1
     report.update(completed=sum(bool(uploads.get(cid,{}).get("done")) for cid in names),
                   channels=len(names),pendingChannels=sum(cid not in uploads for cid in names))
 
-    pages = old.setdefault("pages",{})
-    touched = old.setdefault("historyPageReadAt",{})
-    dense = old.setdefault("denseSearch",{})
-    windows = old.setdefault("searchWindows",{})
-    jobs = list(historical_search_jobs(now.date()-timedelta(days=3652),now.date(),QUERIES,dense))
-    queue = resume_queue(jobs,pages,touched) + [job for job in jobs if job[0] not in pages]
-    for task,query,left,right in queue[:4]:
-        after,before = windows.setdefault(task,[left.isoformat(),(right+timedelta(days=1)).isoformat()])
-        try:
-            result = request("search",part="snippet",type="video",q=query,order="date",maxResults=50,
-                             publishedAfter=after+"T00:00:00+09:00",publishedBefore=before+"T00:00:00+09:00",
-                             pageToken=pages.get(task))
-        except ApiError as exc:
-            if str(exc)=="invalidPageToken":
-                pages.pop(task,None)
-                continue
-            raise
-        consume([x["id"]["videoId"] for x in result["items"] if x["id"].get("videoId")])
-        if task.count("/")<4 and result.get("pageInfo",{}).get("totalResults",0)>=450:
-            dense[task] = True
-        pages[task] = result.get("nextPageToken") or False
-        touched[task] = now.isoformat()
-        if pages[task] is False:
-            windows.pop(task,None)
-        report["searches"] += 1
+    report["waitingFormat"] = len(lookup)
+    report["remaining"] = len(set(candidates)-known-set(reviewed)-blocked)
+    report["total"] = len(candidates)
+    report["reviewed"] = len(reviewed)
+    refresh_metrics()
     return report
 
 
@@ -289,6 +333,9 @@ def run_optional(saved, candidates, existing, known, blocked, now):
         until = resume_time(str(exc),getattr(exc,"retry_after",None),1,now)
         state["after"] = max(int(now.timestamp())+3600,int(until.timestamp()))
         print("Read-only collection interrupted:",type(exc).__name__,status)
+    if any(k.endswith("Interrupted") for k in state["last"].get("skips", {})) and status == "ok":
+        status = "partial"
+    state["last"]["budget"] = dict(state.get("budget", {}))
     atomic(stats_path,b"window.HANDI_CHANNEL_STATS = "+packed(stats)+b";\n")
     return dict(state["last"],status=status)
 

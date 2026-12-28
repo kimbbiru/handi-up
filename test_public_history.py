@@ -101,13 +101,13 @@ class History(unittest.TestCase):
             if endpoint == "channels":
                 self.assertIn(other, params["id"])
                 raise ValueError("Incomplete list")
-            if endpoint == "playlistItems":
+            if endpoint == "playlistItems" and params["playlistId"] == uploads[CID]["id"]:
                 self.assertEqual(params["pageToken"], "next")
             return response(endpoint,**params)
         with patch("pathlib.Path.read_text", return_value="{}"):
             report = yt.sync(fake,saved_state,{},[],set(),set(),stats,NOW)
         self.assertEqual(report["completed"],1)
-        self.assertEqual(report["searches"],4)
+        self.assertEqual(report["searches"],16)
         self.assertEqual(report["pendingChannels"],1)
         self.assertEqual(stats[other]["count"],38)
         self.assertNotIn(other,uploads)
@@ -137,7 +137,7 @@ class History(unittest.TestCase):
         stats = {}
         existing = [{"id":"b"*11,"channelId":CID,"tagReview":"manual"}]
         result = yt.sync(response,s,{},existing,{"b"*11},set(),stats,NOW)
-        self.assertEqual((result["pages"],result["completed"],result["searches"]),(1,1,4))
+        self.assertEqual((result["pages"],result["completed"],result["searches"]),(1,1,16))
         self.assertEqual(stats[CID]["count"],36)
         self.assertEqual(existing[0]["tagReview"],"manual")
         self.assertEqual(existing[0]["seconds"],200)

@@ -721,7 +721,7 @@ function syncDisplay() {
   if (feed?.oauth?.status === "ok") {
     const o=feed.oauth;
     if (o.pendingChannels) $("retryStatus").textContent+=" · 업로드 목록 재확인 대기 "+o.pendingChannels+"곳";
-    $("retryStatus").textContent+=" · 공개 업로드 목록 순회 완료 "+o.completed+"/"+o.channels+"곳 · 과거 검색 "+o.searches+"페이지 · 영상 정보 갱신 "+o.refreshed+"편";
+    $("retryStatus").textContent+=" · 공개 업로드 목록 순회 완료 "+o.completed+"/"+o.channels+"곳 · 검색 "+o.searches+"페이지 · 영상 정보 갱신 "+o.refreshed+"편";
   } else if (feed?.oauth?.status && feed.oauth.status!=="off") {
     $("retryStatus").textContent+=" · YouTube 읽기 전용 조회 지연";
   } else if (feed?.history?.total) {
@@ -756,6 +756,21 @@ function syncDisplay() {
       channels.append(byChannel);
       const progress=coverage.progress || {};
       const messages=[];
+      const discovery=feed?.oauth;
+      if(discovery?.queries){
+        const d=discovery, skipped=d.skips || {}, formats=d.formats || {};
+        const details=element("details");
+        details.append(element("summary","","YouTube 자동 수집 상세 · "+stamp(d.checked)));
+        details.append(element("p","","읽기 전용 조회에서 숏폼 "+(formats.short||0)+"편 · 롱폼 "+(formats.long||0)+"편 추가 · 신규 채널 "+d.newChannels+"곳"));
+        details.append(element("p","","업로드 목록 "+d.pages+"페이지 · 대회 다시보기 "+d.replayPages+"페이지 · 다시보기 확인 "+d.replayFound+"편 · 썸네일로 복구 "+d.recovered+"편"));
+        details.append(element("p","","중복 "+(skipped.duplicate||0)+"건 · 레슨 근거 부족 "+(skipped.notLesson||0)+"건 · 비공개·방송 등 "+((skipped.notPublicOrStream||0)+(skipped.broadcast||0)+(skipped.unavailable||0))+"건 · 형식 판정 대기 "+(d.waitingFormat??"확인 중")));
+        if(feed.history?.total)details.append(element("p","","보관 후보 "+feed.history.total+"편 중 미검토 "+feed.history.remaining+"편"));
+        const kinds={recent:"최신",creators:"채널 발굴",history:"과거"};
+        const searches=element("ul");
+        for(const [kind,q,start,count] of d.queries)searches.append(element("li","",kinds[kind]+" · "+q+(start?" · "+start+"부터":"")+" · 검색 결과 "+count+"건"));
+        details.append(searches);
+        messages.push(details);
+      }
       if(coverage.nextUnstartedYear){
         const j=coverage.nextUnstartedYear;
         messages.push(element("p","","미시작 연도 검색 우선 대상 · "+j.start+" ~ "+j.end+" · "+j.query));
