@@ -149,7 +149,9 @@ def merge(rows, pending, known, blocked, now, *, all_years=False, proofs=None):
                     thumbnailUrl=f"https://i.ytimg.com/vi/{k}/hqdefault.jpg")
         if row.get("views") is not None:
             card.update(views=row["views"],viewsChecked=now.date().isoformat())
-        if proofs and k in proofs:
+        if proofs and k in proofs and proofs[k].get("specialist"):
+            card["evidence"] = "specialist+technical-title"
+        elif proofs and k in proofs:
             proof = proofs[k]
             for key in ("shots", "topics"):
                 card[key] = list(dict.fromkeys(card[key]+proof[key]))
@@ -209,6 +211,10 @@ def main():
     existing = js_value(LIBRARY.read_text("utf8"))
     queue = lesson_queue(primary, old, existing, pending, checks, epoch)
     rows, ok, errors = scan(queue, state, now)
+    # Failed and unattempted feeds also get an authenticated public-list lookup.
+    missed = [k for k in queue if checks.get(k, {}).get("at") != epoch or checks.get(k, {}).get("error")]
+    retry = [k for k,v in checks.items() if v.get("error") and v.get("next",0)>epoch and v.get("error") not in (404,410)]
+    state["failedFeeds"] = list(dict.fromkeys(missed+retry))
     additions = merge(rows, pending, known, blocked, now)
     if not ok and not errors and state.get("retryAfter",0)>epoch:
         errors = 1

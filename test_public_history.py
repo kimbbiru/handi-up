@@ -107,7 +107,7 @@ class History(unittest.TestCase):
         with patch("pathlib.Path.read_text", return_value="{}"):
             report = yt.sync(fake,saved_state,{},[],set(),set(),stats,NOW)
         self.assertEqual(report["completed"],1)
-        self.assertEqual(report["searches"],16)
+        self.assertEqual(report["searches"],20)
         self.assertEqual(report["pendingChannels"],1)
         self.assertEqual(stats[other]["count"],38)
         self.assertNotIn(other,uploads)
@@ -137,7 +137,7 @@ class History(unittest.TestCase):
         stats = {}
         existing = [{"id":"b"*11,"channelId":CID,"tagReview":"manual"}]
         result = yt.sync(response,s,{},existing,{"b"*11},set(),stats,NOW)
-        self.assertEqual((result["pages"],result["completed"],result["searches"]),(1,1,16))
+        self.assertEqual((result["pages"],result["completed"],result["searches"]),(1,1,20))
         self.assertEqual(stats[CID]["count"],36)
         self.assertEqual(existing[0]["tagReview"],"manual")
         self.assertEqual(existing[0]["seconds"],200)

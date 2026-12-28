@@ -17,11 +17,14 @@ DAILY_DATA = 5000
 def search_plan(old, state, today):
     """Rotate both language groups and unfinished (query, year) pairs."""
     tick = state.get("cycle", 0)
-    for lane, group, slots in (("recent", LOCAL, 2), ("recent", FOREIGN, 2),
-                               ("creators", LOCAL, 1), ("creators", FOREIGN, 2)):
+    from creator_scan import video_queries
+    for lane, group, slots in (("recent", LOCAL, 2), ("recent", FOREIGN, 2)):
         for i in range(slots):
-            offset = slots * tick + i + (3 if lane == "creators" else 0)
+            offset = slots * tick + i
             yield lane, None, group[offset % len(group)], today - timedelta(days=14) if lane == "recent" else None, today
+
+    for query in video_queries(tick):
+        yield "creators", None, query, None, today
 
     pages = old.setdefault("pages", {})
     touched = old.setdefault("historyPageReadAt", {})
@@ -111,7 +114,7 @@ CONTEXT = re.compile(r"3\s*쿠션|쓰리쿠션|3구|three.?cushion|3.?cushion|�
 def recover(sn, vid, report):
     """Require billiard context AND independent instructional thumbnail evidence."""
     title, channel = sn["title"], sn["channelTitle"]
-    if (report["ocrChecks"] >= 48 or not CONTEXT.search(title+" "+channel)
+    if (report["ocrChecks"] >= 1000 or not CONTEXT.search(title+" "+channel)
             or UNSUITABLE.search(title) or product_review(title) or is_team_league_clip(title, channel)
             or c.EXCLUDED.search(title) or not c.ID.fullmatch(vid)):
         return None

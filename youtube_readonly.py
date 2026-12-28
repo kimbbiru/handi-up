@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 
 import collect as c
 import discovery
+import creator_scan
 from collections import Counter
 from lesson_history import relevant
 from youtube_history_api import (duration, lesson_format,
@@ -47,7 +48,7 @@ def token(config):
 
 
 class Reader:
-    def __init__(self, config, budget, now, limit=660):
+    def __init__(self, config, budget, now, limit=1200):
         self.budget = budget
         self.limit = limit
         self.used = 0
@@ -148,10 +149,22 @@ def sync(request, saved, candidates, existing, known, blocked, stats, now):
     seen = set()
     enroll = {}
     publisher_counts = Counter(row.get("channelId") for row in existing)
+    scout = creator_scan.Scout(state, names, now, report)
+    for row in existing:
+        cid = row.get("channelId")
+        if cid and cid not in names and creator_scan.CHANNEL.fullmatch(cid):
+            scout.track(cid,"prior",row.get("channel",""),0)
+            if publisher_counts[cid] >= 2:
+                enroll[cid] = row["channel"]
+    for cid in lookup.values():
+        scout.track(cid,"pending",priority=0)
     def consume(ids, owner=None, source="uploads"):
         batch = list(dict.fromkeys(v for v in ids if c.ID.fullmatch(v) and v not in blocked))
         if source != "refresh":
             report["skips"]["blocked"] += sum(v in blocked for v in ids)
+            for vid in batch:
+                if vid not in known and vid not in seen:
+                    scout.reason(vid,source,"unavailable")
             report["skips"]["duplicate"] += sum(v in known or v in seen for v in batch)
             batch = [v for v in batch if v not in known and v not in seen]
             report["candidates"] += len(batch)
@@ -167,16 +180,19 @@ def sync(request, saved, candidates, existing, known, blocked, stats, now):
             if not public_video(item):
                 if source != "refresh":
                     report["skips"]["notPublicOrStream"] += 1
+                    scout.reason(vid,source,"notPublicOrStream")
                 continue
             sn = item["snippet"]
             cid = sn["channelId"]
-            if owner and owner != cid:
+            if not creator_scan.CHANNEL.fullmatch(cid) or (owner and owner != cid):
+                scout.reason(vid,source,"wrongChannel")
                 report["skips"]["wrongChannel"] += 1
                 continue
             date = datetime.fromisoformat(sn["publishedAt"].replace("Z","+00:00")).astimezone(c.KST)
             seconds = duration(item["contentDetails"]["duration"])
             if date > now or not seconds:
                 report["skips"]["missingDurationOrFuture"] += 1
+                scout.reason(vid,source,"missingDurationOrFuture")
                 continue
             day = date.date().isoformat()
             metrics = dict(seconds=seconds,published=day,metadataChecked=checked)
@@ -190,24 +206,28 @@ def sync(request, saved, candidates, existing, known, blocked, stats, now):
                 continue
             seen.add(vid)
             if BROADCAST.search(sn["title"]):
+                scout.reason(vid,source,"broadcast")
                 report["skips"]["broadcast"] += 1
                 continue
             if not relevant(sn["title"],sn["channelTitle"]):
-                proof = discovery.recover(sn, vid, report)
-                if not proof:
+                if vid in scout.proofs and scout.proofs[vid][0] == cid:
+                    proofs[vid] = scout.proofs[vid][1]
+                elif creator_scan.specialty(sn,publisher_counts[cid]):
+                    proofs[vid] = {"specialist":True}
+                else:
+                    scout.queue(sn,vid,cid,source)
                     report["skips"]["notLesson"] += 1
                     continue
-                proofs[vid] = proof
-            if not re.fullmatch(r"UC[\w-]{22}", cid, re.ASCII):
-                report["skips"]["wrongChannel"] += 1
-                continue
+            scout.track(cid,source,sn["channelTitle"],0)
             pid = candidates.get(vid,"")
             form = FORM.get(pid[:4]) if pid[4:] == cid[2:] else None
             form = lesson_format(form or forms.get(vid),seconds,date.date())
             if not form:
                 report["skips"]["formatPending"] += 1
                 lookup[vid] = cid
+                scout.reason(vid,source,"formatPending")
                 continue
+            scout.reason(vid,source,"conflict")
             rows.append(dict(id=vid,title=sn["title"],channel=sn["channelTitle"],
                              channelId=cid,published=day,forms=[form]))
             details[vid] = metrics
@@ -217,8 +237,9 @@ def sync(request, saved, candidates, existing, known, blocked, stats, now):
         report["skips"]["conflict"] += len(rows)-len(additions)
         for vid,card in additions.items():
             card.update(details[vid])
+            scout.reason(vid,source,"added")
             if vid in proofs:
-                report["recovered"] += 1
+                report["specialist" if proofs[vid].get("specialist") else "recovered"] += 1
             report["sources"][source] += 1
             report["formats"][card["format"]] += 1
             cid = card["channelId"]
@@ -233,7 +254,7 @@ def sync(request, saved, candidates, existing, known, blocked, stats, now):
 
     channels_budget = getattr(request, "budget", {})
     def room():
-        return min(getattr(request, "limit", 660) - getattr(request, "used", 0),
+        return min(getattr(request, "limit", 1200) - getattr(request, "used", 0),
                    discovery.DAILY_DATA - channels_budget.get("data", 0))
 
     def refresh_metrics():
@@ -248,24 +269,18 @@ def sync(request, saved, candidates, existing, known, blocked, stats, now):
             refresh.update(dict.fromkeys(batch,checked))
 
 
-    for task, args in ((discovery.search, (request, old, state, now, consume, report)),
+    for task, args in ((scout.find, (request,)),
+                       (discovery.search, (request, old, state, now, consume, report)),
                        (discovery.replays, (request, state, now, report))):
         try:
             task(*args)
         except (OSError, ValueError, KeyError, TypeError, IndexError):
             report["skips"][task.__name__+"Interrupted"] += 1
 
-    # Resolve a limited number of uncertain Shorts. Never infer a Short from duration alone.
-    for vid in list(lookup)[:24]:
-        cid = lookup.pop(vid)
-        if vid in known or vid in blocked:
-            continue
-        lookup[vid] = cid
-        match = playlist_form(request,vid,cid)
-        if match:
-            forms[vid] = match
-            seen.discard(vid)
-            consume([vid],cid,"format")
+    scout.playlists(request,consume,room)
+    scout.probe(request,consume,room)
+    scout.fallback(request,consume,room,atom.get("failedFeeds",[]))
+    scout.revisit(reviewed,known,blocked,seen,consume,room)
     checks = [v for v in candidates if v not in known and v not in blocked and v not in reviewed][:1000]
     for i in range(0,len(checks),50):
         batch = checks[i:i+50]
@@ -273,11 +288,6 @@ def sync(request, saved, candidates, existing, known, blocked, stats, now):
         reviewed.update(dict.fromkeys(batch,checked))
 
     # Only advance an upload or search cursor after its video details have been processed.
-    old["channels"].update(enroll)
-    report["newChannels"] = len(enroll)
-    names.update(enroll)
-    if enroll:
-        channels(request,enroll,stats,state,now)
     uploads = state["uploads"]
     for cid,entry in sorted(uploads.items(),key=lambda p:p[1].get("at",0)):
         if report["pages"] >= 150 or room() < 3:
@@ -300,6 +310,42 @@ def sync(request, saved, candidates, existing, known, blocked, stats, now):
         cursor = result.get("nextPageToken")
         entry.update(cursor=cursor,done=not cursor,next=0 if cursor else int(now.timestamp())+7*86400)
         report["pages"] += 1
+    scout.thumbnails(consume, room, seen)
+    # Probe leads found by rechecks and OCR even if the first search had no hits.
+    scout.probe(request,consume,room,20)
+    # Re-read matched IDs in batches. A short duration alone is not format evidence.
+    resolved = []
+    for vid in list(lookup)[:200]:
+        if room() < 8:
+            break
+        cid = lookup.pop(vid)
+        if vid in known or vid in blocked:
+            continue
+        lookup[vid] = cid
+        report["formatChecks"] += 1
+        try:
+            match = playlist_form(request,vid,cid)
+        except ApiError as exc:
+            if str(exc) not in {"backendError","503","404","forbidden"}:
+                raise
+            report["retryErrors"]["format"] += 1
+            continue
+        except (OSError, ValueError, KeyError):
+            report["retryErrors"]["format"] += 1
+            continue
+        if match:
+            forms[vid] = match
+            seen.discard(vid)
+            resolved.append(vid)
+    for i in range(0,len(resolved),50):
+        consume(resolved[i:i+50],source="format")
+    old["channels"].update(enroll)
+    report["newChannels"] = len(enroll)
+    names.update(enroll)
+    scout.finish(enroll,known,blocked)
+    # Fetch public stats for newly enrolled channels.
+    if enroll and room()>len(enroll)//50+1:
+        channels(request,enroll,stats,state,now)
     report.update(completed=sum(bool(uploads.get(cid,{}).get("done")) for cid in names),
                   channels=len(names),pendingChannels=sum(cid not in uploads for cid in names))
 
