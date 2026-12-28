@@ -65,6 +65,77 @@ class LessonQualityTests(unittest.TestCase):
             self.assertFalse(more)
             self.assertIn(VID,gate.pending)
 
+    def test_review173_restores_only_the_reviewed_hold(self):
+        from lesson_quality import REVIEW173
+        self.assertEqual(len(set(REVIEW173["recover"])), 21)
+        self.assertEqual(len(set(REVIEW173["extra"])), 25)
+        self.assertTrue(set(REVIEW173["extra"]) <= set(AUDIT))
+        self.assertTrue(REVIEW173["recoverReasons"].keys() <= set(REVIEW173["recover"]))
+        highlight, = [k for k,v in REVIEW173["recoverReasons"].items() if v=="highlight"]
+        for vid, why, protected, restore in [
+            (highlight, "highlight", False, True),
+            (highlight, "highlight", True, False),
+            (highlight, "shot", False, False),
+            (highlight, "manual", False, False),
+            (REVIEW173["recover"][0], "shot", False, True),
+            (REVIEW173["recover"][0], "highlight", False, False),
+        ]:
+            state = saved()
+            if protected:
+                state["rejected"] = [vid]
+            gate = Screen(state, set(), NOW)
+            row = card("하단 당점",vid)
+            gate.hold(row,why)
+            catalogue, known = [], set()
+            for _ in range(2):
+                self.assertEqual(gate.reconcile(catalogue,known),0)
+                self.assertEqual(catalogue,[row] if restore else [])
+                self.assertEqual(vid in gate.held,not restore)
+
+    def test_technical_captions_and_out_of_scope_clips(self):
+        for title, words in [
+            ("아코디언 시스템", "같은 당점, 같은 속도로"),
+            ("실전당구 접시", "출발 위치 + 도착 위치 = 당점"),
+            ("#회전량찾기", "45도"),
+            ("#횡단샷", "11시 30분 3팁 상하 쿠션 활용"),
+            ("신비로운 하단 당점", "6시 3팁"),
+            ("4구 당구 기초 연습에서 3큐션으로 연결하는 방법",""),
+            ("입문자를 위한 레슨", "두꺼운 두께로 키스 제거"),
+        ]:
+            self.assertFalse(reason(dict(card(title),seconds=46,thumbnailReviewed=True),words),title)
+        for title, words, expected in [
+            ("당구 입문 2회차 쓰리쿠션 성공 #레슨","","highlight"),
+            ("하단 당점의 활용", "하단 당점의 활용", "shot"),
+            ("#횡단샷", "챌린지 11시 30분 3팁 상하 쿠션 활용","challenge"),
+            ("당구 레슨 프로그램 안내", "개인 레슨 50만원","promotion"),
+            ("당구 레슨", "구매 문의 문자 먼저","promotion"),
+            ("Dr. Cue Pool Lesson #2", "","other"),
+            ("공 모으기 연습", "4구 당구 기초 연습", "other"),
+        ]:
+            self.assertEqual(reason(dict(card(title),seconds=20),words),expected,title)
+        self.assertFalse(reason(dict(card("하단 당점의 활용"),seconds=20,cueDiagram=True)))
+
+    def test_instruction_strip_retry(self):
+        from io import BytesIO
+        from history_thumbnails import caption_retry_image
+        try:
+            from PIL import Image, ImageDraw
+        except ImportError:
+            self.skipTest("Pillow unavailable")
+        image = Image.new("RGB",(480,360),"black")
+        draw = ImageDraw.Draw(image)
+        draw.rectangle((145,45,205,51),fill="yellow")
+        draw.rectangle((235,45,318,51),fill="white")
+        buf = BytesIO()
+        image.save(buf,"PNG")
+        row = dict(card("#난구풀이 #투뱅크"),seconds=10)
+        self.assertTrue(reason(row,"코너 밀집 난구"))
+        with Image.open(BytesIO(caption_retry_image(buf.getvalue(),row))) as stripe:
+            self.assertEqual(stripe.size,(1044,114))
+        self.assertFalse(reason(row,"코너 밀집 난구"))
+        self.assertTrue(reason(row,"코너 밀집 난구 챌린지"))
+        self.assertTrue(reason(row,"대회 장면"))
+
     def test_review181_has_no_conflicts(self):
         from lesson_quality import REVIEW181, RECOVER
         self.assertEqual(len(set(REVIEW181["extra"])),13)

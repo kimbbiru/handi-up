@@ -113,7 +113,29 @@ def teaching_diagram(raw, row=None):
     return False
 
 
-def caption_retry_image(raw):
+def caption_strip(image):
+    """Find a two-tone instruction line over a portrait table, not a scoreboard."""
+    if image.width < 320 or not 1.28 <= image.width / image.height <= 1.4:
+        return None
+    # Work in hqdefault coordinates and bound the cost even for large images.
+    strip = image.resize((480, 360)).crop((138, 16, 342, 96))
+    pixels = strip.load()
+    for y in range(5, strip.height - 8):
+        left, right = [], []
+        for x in range(strip.width):
+            r, g, b = pixels[x, y]
+            if x < 85 and r > 160 and g > 120 and r-b >= 48:
+                left.append(x)
+            elif x >= 85 and min(r, g, b) > 150:
+                right.append(x)
+        if len(left) < 8 or len(right) < 14 or right[-1] - left[0] < 126:
+            continue
+        if all(sum(max(pixels[x, v]) < 65 for x in range(strip.width)) >= 174 for v in (y - 5, y + 7)):
+            return (138, y + 8, 342, y + 26)
+    return None
+
+
+def caption_retry_image(raw, row=None):
     """Enlarge small captions on portrait videos without another download."""
     from io import BytesIO
     try:
@@ -122,8 +144,19 @@ def caption_retry_image(raw):
             w, h = source.size
             if 240 <= w <= 640 and 120 <= h <= 480:
                 buf = BytesIO()
-                frame = ImageOps.autocontrast(source.convert("L"))
-                frame.resize((2*w, 2*h), Image.Resampling.LANCZOS).save(buf, "PNG")
+                line = caption_strip(source.convert("RGB"))
+                if line:
+                    if row is not None:
+                        row["instructionStrip"] = True
+                    # Fine lettering is often only 7px high. Keep the original
+                    # full-image OCR, but use the retry on the line in isolation.
+                    band = source.convert("L").resize((480, 360)).crop(line)
+                    band = ImageOps.invert(ImageOps.autocontrast(band))
+                    frame = ImageOps.expand(band.resize((1020, 90), Image.Resampling.LANCZOS), 12, 255)
+                else:
+                    frame = ImageOps.autocontrast(source.convert("L"))
+                    frame = frame.resize((2*w, 2*h), Image.Resampling.LANCZOS)
+                frame.save(buf, "PNG")
                 return buf.getvalue()
     except (ImportError, AttributeError, OSError, ValueError):
         pass
@@ -150,7 +183,7 @@ def inspect(row, on_text=None, retry_text=None):
         if retry_text and not second_pass(row) and retry_text(words):
             try:
                 retry = subprocess.run(["tesseract", "stdin", "stdout", "-l", "kor+eng", "--psm", "6"],
-                                       input=caption_retry_image(image), capture_output=True, timeout=10,
+                                       input=caption_retry_image(image, row), capture_output=True, timeout=10,
                                        env={"PATH":os.getenv("PATH", os.defpath), "OMP_THREAD_LIMIT": "1"})
                 if not retry.returncode:
                     words += "\n" + retry.stdout.decode("utf8", "replace")
