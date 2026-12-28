@@ -135,7 +135,7 @@ jobs:
         if: env.MODE != 'social'
         run: python3 -m unittest discover
       - name: Install lesson and tournament poster OCR
-        if: env.BRIEFING_MODE != 'skip'
+        if: env.BRIEFING_MODE != 'skip' || env.MODE == 'resume'
         run: sudo apt-get update -qq && sudo apt-get install -y tesseract-ocr tesseract-ocr-kor tesseract-ocr-eng python3-pil poppler-utils
       - name: Collect lessons from public YouTube feeds
         id: history

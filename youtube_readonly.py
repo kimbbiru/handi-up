@@ -365,6 +365,26 @@ def sync(request, saved, candidates, existing, known, blocked, stats, now, *, sc
     return report
 
 
+def read_retry_at(state):
+    """Respect both the service backoff and the local Pacific-day allowance."""
+    after = state.get("after", 0)
+    budget = state.get("budget", {})
+    if budget.get("data", 0) >= discovery.DAILY_DATA and budget.get("day"):
+        midnight = datetime.fromisoformat(budget["day"]).replace(tzinfo=PACIFIC) + timedelta(days=1)
+        return max(after, int(midnight.timestamp()))
+    return after
+
+
+def resume_due(atom, now):
+    reader = atom.get("officialRead", {})
+    due = read_retry_at(reader)
+    last = atom.get("last", {}).get("oauth", {})
+    return bool(due and now.timestamp() >= due and
+                (last.get("status") == "paused" or (
+                    last.get("status") in ("ok", "partial") and
+                    reader.get("budget", {}).get("data", 0) >= discovery.DAILY_DATA)))
+
+
 def run_optional(saved, candidates, existing, known, blocked, now, *, screen=None):
     from collection_updates import js_value
     from lesson_history import packed, atomic
@@ -372,8 +392,10 @@ def run_optional(saved, candidates, existing, known, blocked, now, *, screen=Non
     if not config:
         return {"status":"off"}
     state = saved["atom"].setdefault("officialRead", {})
-    if state.get("after",0)>now.timestamp():
-        return {"status":"paused"}
+    due = read_retry_at(state)
+    if due > now.timestamp():
+        return {"status":"paused", "retryAt":datetime.fromtimestamp(due, c.KST).isoformat()}
+    state.pop("after", None)
     stats_path = c.ROOT/"channel-stats.js"
     stats = js_value(stats_path.read_text("utf8"))
     state["last"] = {}
@@ -385,7 +407,11 @@ def run_optional(saved, candidates, existing, known, blocked, now, *, screen=Non
         status = "paused" if isinstance(exc, ApiError) and str(exc) in {
             "quotaExceeded","dailyLimitExceeded","localLimit","429","rateLimitExceeded"} else "error"
         until = resume_time(str(exc),getattr(exc,"retry_after",None),1,now)
-        state["after"] = max(int(now.timestamp())+3600,int(until.timestamp()))
+        if str(exc) == "localLimit" and read_retry_at(state) > now.timestamp():
+            state["after"] = read_retry_at(state)
+        else:
+            state["after"] = max(int(now.timestamp())+3600,int(until.timestamp()))
+        state["last"]["retryAt"] = datetime.fromtimestamp(read_retry_at(state), c.KST).isoformat()
         print("Read-only collection interrupted:",type(exc).__name__,status)
     if any(k.endswith("Interrupted") for k in state["last"].get("skips", {})) and status == "ok":
         status = "partial"

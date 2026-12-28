@@ -130,6 +130,8 @@ def choose_mode(event, state, report, now):
         if last.get("errors") and last.get("checked"):
             due = datetime.fromisoformat(last["checked"]) + timedelta(hours=1)
             retry_due = now >= due and now.timestamp() >= atom.get("retryAfter", 0)
+        from youtube_readonly import resume_due
+        retry_due = retry_due or resume_due(atom, now)
     if event in ("schedule", "push") and report.get("lastRegularWindow") != window_start(now, report):
         return "regular"
     if retry_due:

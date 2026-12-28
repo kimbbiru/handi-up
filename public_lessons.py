@@ -204,8 +204,11 @@ def main():
     from lesson_quality import Screen
     blocked = set(saved.get("rejected", [])) | set(saved.get("heldLessonRecords", {})) | set(saved.get("teamLeagueClips", {}))
     blocked.update(set(saved.get("publicSourceReviews", {}))-known)
-    regular = os.getenv("MODE","regular") == "regular"
-    screen = Screen(saved, blocked, now, limit=450 if regular else 0)
+    import youtube_readonly
+    mode = os.getenv("MODE","regular")
+    regular = mode == "regular"
+    resume_read = mode == "resume" and youtube_readonly.resume_due(state, now)
+    screen = Screen(saved, blocked, now, limit=450 if regular or mode == "resume" else 0)
     existing = js_value(LIBRARY.read_text("utf8"))
     previous = len(existing)
     audited = screen.reconcile(existing, known)
@@ -225,7 +228,6 @@ def main():
     if not ok and not errors and state.get("retryAfter",0)>epoch:
         errors = 1
     import public_history
-    import youtube_readonly
     candidates = public_history.evidence(old,json.loads((c.ROOT/"public-history-seed.json").read_text("utf8")))
     candidates = {k:v for k,v in candidates.items() if k not in blocked}
     existing.extend(additions.values())
@@ -240,7 +242,7 @@ def main():
             changed = True
     extra = {}
     oauth = {"status":"off"}
-    if regular:
+    if regular or resume_read:
         oauth = youtube_readonly.run_optional(saved,candidates,existing,known,blocked,now,screen=screen)
         if oauth["status"]=="off" and ok and state.get("retryAfter",0)<=epoch:
             extra = public_history.review(saved,candidates,known,blocked,now)
