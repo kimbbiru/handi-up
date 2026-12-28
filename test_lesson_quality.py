@@ -32,6 +32,45 @@ class LessonQualityTests(unittest.TestCase):
             ("[당구][레슨] 당점", "알짜배기 당구 레슨 하이라이트")]:
             self.assertFalse(reason(card(title),words), title)
 
+    def test_study_vs_practice_log(self):
+        for title in ("103_4 당점의 이해", "공의 두께 조준법", "기울기=회전량?",
+                      "뒤돌리기 어려운 배치 배워요", "당구 공부 세워치기 4가지 케이스",
+                      "당구 공부 튜즐시스템", "같은 배치 다른 스트로크", "회전 찾는 법"):
+            self.assertFalse(reason(card(title)),title)
+        for title in ("[당구 공부 실전연습] 26년11월25일", "당구 공부 실전연습 투바운딩샷 등",
+                      "유튜브 보고 따라 했어요 #당구레슨", "당구 챌린지 응용 #레슨",
+                      "구장 27점 회원님의 얇은 두께로 세워치기"):
+            self.assertTrue(reason(card(title)),title)
+        self.assertFalse(reason(card("실전연습 26년11월25일 샷 분석")))
+        clip = dict(card("베트남시스템 응용샷 #실전당구"),seconds=17)
+        self.assertEqual(reason(clip,"베트남 시스템 응용샷"),"shot")
+        self.assertFalse(reason(clip,"조준점 3칸, 두께 조절법"))
+        self.assertEqual(reason(dict(card("2시 3팁 정회전 투뱅크"),seconds=14)),"shot")
+
+    def test_second_ocr_pass_and_missing_thumbnail(self):
+        gate = Screen(saved(),set(),NOW)
+        batch = {VID:card("#기울기는회전 #당구")}
+        with patch("history_thumbnails.urlopen") as url, patch("history_thumbnails.subprocess.run") as proc:
+            from subprocess import CompletedProcess
+            url.return_value.__enter__.return_value.read.return_value = b"\xff\xd8mock"
+            proc.side_effect = [CompletedProcess([],0,b""),CompletedProcess([],0,"기울기=회전량".encode())]
+            gate.filter(batch)
+            self.assertEqual([c.args[0][-1] for c in proc.call_args_list],["11","6"])
+            url.assert_called_once()
+        self.assertIn(VID,batch)
+        with patch.object(gate,"read",return_value=None):
+            more = {VID:card("당구레슨 조준법")}
+            gate.filter(more)
+            self.assertFalse(more)
+            self.assertIn(VID,gate.pending)
+
+    def test_review357(self):
+        from lesson_quality import REVIEW357
+        recover, drop = map(set,(REVIEW357["recover"],REVIEW357["extra"]))
+        self.assertEqual((len(recover),len(drop)),(43,26))
+        self.assertFalse(recover.intersection(AUDIT))
+        self.assertTrue(drop.issubset(AUDIT))
+
     def test_idempotent_migration_and_blocking(self):
         blocked, data = set(), saved()
         original = card("old", next(iter(AUDIT)))

@@ -260,7 +260,8 @@ def main():
         backfill = dict(total=len(candidates), processed=len(candidates)-remaining,
                         remaining=remaining, added=oauth.get("sources", {}).get("seed", 0))
     state["last"] = dict(checked=now.isoformat(timespec="seconds"), success=ok, errors=errors,
-                         pending=len(pending), added=len(existing)-before, feeds=len(checks),
+                         pending=len(pending), added=len(existing)-before-screen.counts["restored"],
+                         restored=screen.counts["restored"], removed=audited, feeds=len(checks),
                          history=backfill,oauth=oauth)
     atomic(STATE, gzip.compress(packed(saved), mtime=0))
     print("Lesson quality:", dict(screen.counts), "pending:", len(screen.pending),flush=True)

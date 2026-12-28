@@ -15,6 +15,9 @@ AUDIT = {vid: group for group, ids in json.loads(
 FOLLOWUP = json.loads(Path(__file__).with_name("lesson-review-followup.json").read_text("utf8"))
 AUDIT.update(dict.fromkeys(FOLLOWUP["extra"], "followup"))
 
+REVIEW357 = json.loads(Path(__file__).with_name("lesson-review-357.json").read_text("utf8"))
+AUDIT.update(dict.fromkeys(REVIEW357["extra"], "review357"))
+
 # Tags and channel names are discovery hints, not evidence of instruction.
 TAG = re.compile(r"#[^\s#]+")
 CHALLENGE = re.compile(r"챌린지|첼린지|챌린쥐|challenge|미션|성공할까|대결했|복수전|봉인해|맞출자신|예술구라인")
@@ -37,6 +40,21 @@ SHOT = re.compile(r"돌리기|돌려치기|리버스|더블|뱅크|바운딩|[�
                   r"앞돌|뒤돌|옆돌|스트로?크|스트록|두께|당점|시스템|키스|배치|당구|쿠션|회전|샷")
 
 
+# Separate teaching evidence from loose promotional keywords such as "응용".
+EXPLAIN = re.compile(r"공략법|치는법|조준법|연습법|계산법|찾는법|분석|해설|교정|설명|원리|비교|tutorial|howto|hướngdẫn")
+STUDY = re.compile(r"(?:당점|두께|회전|스트로크)(?:의)?(?:이해|효과|차이|조절|조합|찾는법)|"
+                   r"당구공부.{0,18}(?:시스템|가지케이스)|배치배워|이미지볼.{0,6}큐선|"
+                   r"당구오답노트|기울기(?:는|=)회전|충돌에너지.{0,6}키스빼기|"
+                   r"정두께로?밀|낮은당점으로|업샷.{0,12}해주|같은배치.{0,5}다른스트로크|"
+                   r"두께.{0,4}당점.{0,4}스트로크|두께인가.{0,2}회전인가|칠때의당점|"
+                   r"^\d{1,4}\).{0,24}(?:수구|두가지샷|목적구|스트로크|이미지큐잉|당구의원인|배우면|샷을하면)")
+RECORDING = re.compile(r"실전연습.{0,5}(?:\d{2,4}년\d{1,2}월|.{0,10}샷등)|유튜브보고따라했|"
+                       r"엄살당구|구장\d+점.{0,15}님|당점의매력.{0,4}굿|(?:첫|두|세|네|다섯)번째샷")
+BRIEF = re.compile(r"따라하기[초중상]+급\(.{1,20}\)|.{0,10}시스템응용샷|(?:두꺼운|얇은)두께(?:에키스제거|와스피드)\W*|"
+                   r"(?:중?[상중하]단)?(?:\d시)?(?:\d팁)?(?:정회전|역회전|무회전)?(?:투뱅크|더블쿠션|키스대회전|되돌아오기|세워치기(?:응용)?)")
+DIAGRAM = re.compile(r"기울기|입사각|반사각|분리각|연장선|[0-9]/[248]두께|시스템응용(?!샷)|두께연습|당점표시|조준점|회전량|이미지볼|(?:얇은|두꺼운)두께로|(?:편한|편안한)(?:두께|당점)")
+
+
 def compact(value):
     return re.sub(r"\s+", "", unicodedata.normalize("NFKC", value).casefold())
 
@@ -49,24 +67,35 @@ def reason(row, words=""):
     signals = compact(full) + "|" + thumb
     if OTHER.search(title):
         return "other"
-    if HOW.search(title) or HOW.search(thumb):
+    short = row.get("format") == "short" or 0 < (row.get("seconds") or 0) <= 90
+    # Only instructional context can override a challenge, not a hashtag or "응용".
+    if EXPLAIN.search(title) or EXPLAIN.search(thumb):
         return ""
     if CHALLENGE.search(signals):
         return "challenge"
     if re.search(r"레슨문의|불꽃슛|전국대회\d+부|이게들어가네|난구먹방", title):
         return "highlight"
-    if PARAM.search(title) or PARAM.search(thumb):
+    if DIAGRAM.search(thumb) or STUDY.search(thumb):
         return ""
-    if re.search(r"기울기|입사각|반사각|분리각|연장선|[0-9]/[248]두께|시스템응용", thumb):
+    if RECORDING.search(title) or RECORDING.search(thumb):
+        return "highlight"
+    # In a brief game clip a label repeated in the thumbnail adds no evidence.
+    if 0 < (row.get("seconds") or 0) <= 30 and (
+            BRIEF.fullmatch(title) or ("#실전당구" in signals and len(title) <= 16
+            and re.search(r"^\w{0,2}단(?:역회전)?\d팁", title))):
+        if not (PARAM.search(thumb) and thumb not in title and title not in thumb):
+            return "shot"
+    if HOW.search(title) or HOW.search(thumb):
+        return ""
+    if PARAM.search(title) or PARAM.search(thumb):
         return ""
     if "레슨" in thumb and "레슨" in title:
         return ""
     if SHOW.search(signals):
         return "highlight"
-    if LESSON.search(title) or LESSON.search(thumb):
+    if STUDY.search(title) or LESSON.search(title) or LESSON.search(thumb):
         return ""
     # A title consisting only of hashtags or a shot label is common on clips.
-    short = row.get("format") == "short" or 0 < (row.get("seconds") or 0) <= 90
     if not re.search(r"\w", title):
         return "tags"
     if short and re.search(r"각도알면|힘빼고|분리각|기술|비밀|고른다|범인은|몇번당점|연습편|"
@@ -113,7 +142,7 @@ class Screen:
         removed = len(existing) - len(kept)
         existing[:] = kept
         # Reverse only our own automated holds. Preserve older or independent exclusions.
-        for vid in FOLLOWUP["recover"]:
+        for vid in FOLLOWUP["recover"] + REVIEW357["recover"]:
             if vid in known or vid not in self.held or vid in AUDIT:
                 continue
             if self.reasons.get(vid, [None, None])[1] not in ("shot", "tags"):
@@ -142,7 +171,7 @@ class Screen:
         row["thumbnailUrl"] = "https://i.ytimg.com/vi/" + row["id"] + "/hqdefault.jpg"
         row["thumbnailAttempt"] = self.stamp
         letters = []
-        if inspect(row, letters.append):
+        if inspect(row, letters.append, lambda words: reason(row, words) in ("shot", "tags")):
             return "".join(letters)
         return None
 
@@ -167,7 +196,8 @@ class Screen:
             if words is not None:
                 self.counts["checked"] += 1
             why = reason(row, words or "")
-            if words is None and why:
+            if words is None:
+                # Even promising titles can hide a challenge in the thumbnail.
                 self.pending[vid] = row
                 self.blocked.add(vid)
                 self.counts["deferred"] += 1

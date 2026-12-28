@@ -29,7 +29,7 @@ def needs_evidence(row):
             and bool(row.get("shots") or set(row.get("topics", [])) - {"종합 레슨"}))
 
 
-def inspect(row, on_text=None):
+def inspect(row, on_text=None, retry_text=None):
     try:
         with urlopen(review_url(row), timeout=8) as response:
             image = response.read(2_000_001)
@@ -44,6 +44,18 @@ def inspect(row, on_text=None):
         if second_pass(row):
             row["thumbnailRetried"] = True
         words = proc.stdout.decode("utf8", "replace")
+        # Reuse the validated image. Try block text for isolated shot labels
+        # when sparse-text OCR missed a teaching caption.
+        if retry_text and not second_pass(row) and retry_text(words):
+            try:
+                retry = subprocess.run(["tesseract", "stdin", "stdout", "-l", "kor+eng", "--psm", "6"],
+                                       input=image, capture_output=True, timeout=10,
+                                       env={"PATH":os.getenv("PATH", os.defpath), "OMP_THREAD_LIMIT": "1"})
+                if not retry.returncode:
+                    words += "\n" + retry.stdout.decode("utf8", "replace")
+                    row["thumbnailRetried"] = True
+            except (OSError, subprocess.TimeoutExpired):
+                pass  # A valid first pass is still usable.
         if on_text is not None:
             on_text(words)
         # A later empty read must preserve an earlier OCR classification.
