@@ -169,6 +169,10 @@
   "facts": {},
   "version": 4
  },
+ "61cfe345e01f85bbf3cf7a9e493ee097e6ecbe21fe2bd72b960078c73fea01fc|2026-12-29": {
+  "facts": {},
+  "version": 4
+ },
  "6cf3713e36ad68fbb2007198510d767e656f984ff621e27b6ccfb91d44f67746|2026-12-10": {
   "facts": {},
   "version": 4
@@ -244,6 +248,10 @@
   "facts": {},
   "version": 4
  },
+ "bbdaee727c9edaafa0ab538b551638d6d8d0fd9ab7672c7d19a8dc4eced2baf4|2026-12-29": {
+  "facts": {},
+  "version": 4
+ },
  "c3fb95a502b40667dcb89a385645f6463fcb8a8fddbb3df60a37eda7c1649c57|2026-12-08": {
   "facts": {},
   "version": 4
@@ -278,6 +286,20 @@
  },
  "c75f5badabe97fcf6197ea0b99dbd657210f8c94c9a8e00aa4b13674302897e8|2026-12-08": {
   "facts": {},
+  "version": 4
+ },
+ "ccd3b8b6940044574de3235dd5cda0d6a7269b181d4610b0d73c0fd733cabb39|2026-12-29": {
+  "facts": {
+   "entryUntil": "2027-01-08",
+   "start": "2027-01-17"
+  },
+  "version": 4
+ },
+ "cd1ed84772b266331d133c51f1327ec8739622c4c2ca5e69331845406d540939|2026-12-29": {
+  "facts": {
+   "fee": "50,000원 (팀당)",
+   "teamMax": 58
+  },
   "version": 4
  },
  "d30a7175afb5e806855ef7abf169ce62827cc35319eff8d0b268c0cca686afe1|2026-12-16": {
@@ -394,6 +416,12 @@
  },
  "f1d15d2ea8051915f8d0ccc4c00c45d4812df59b9e111823fd1037954a23a71c|2026-12-28": {
   "facts": {},
+  "version": 4
+ },
+ "f2cd84c372d4535506e540dfef80306c63c55bd0bb3762ee42e167817dddbad2|2026-12-29": {
+  "facts": {
+   "fee": "70,000원 (팀당)"
+  },
   "version": 4
  },
  "f3715800398d16599c0d5dc2da486358530c0d54717291bee79063840c96246a|2026-12-25": {
