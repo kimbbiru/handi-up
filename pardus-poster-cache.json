@@ -185,6 +185,10 @@
   "facts": {},
   "version": 4
  },
+ "92b965bcbfff04653e431410f1a1fafb1e18d124d09a0515ea4d5792e28858d8|2026-12-31": {
+  "facts": {},
+  "version": 4
+ },
  "945c8c59c8b60bc5997d56d5e739d2a3b7feff9a4724fb4ab47effea87690b83|2026-12-15": {
   "facts": {
    "start": "2026-12-27",
@@ -232,6 +236,13 @@
  },
  "9bff4b0235249ddba4535f2ed3f1ece421b87acb237480f36db57efd9042f3bf|2026-12-26": {
   "facts": {},
+  "version": 4
+ },
+ "9d3b102a461492c85c0b843ebbe7b5cc4f4205af11085e8300124dd8f94ec8b9|2026-12-24": {
+  "facts": {
+   "entryUntil": "2027-01-22",
+   "start": "2027-01-24"
+  },
   "version": 4
  },
  "9d3b102a461492c85c0b843ebbe7b5cc4f4205af11085e8300124dd8f94ec8b9|2026-12-29": {
